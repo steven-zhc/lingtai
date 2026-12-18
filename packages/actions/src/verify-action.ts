@@ -295,7 +295,8 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
 
         // A `brief` ticket (0132 §8) with no fix round left lands: what would be a red is a pass that says so (#1658).
         // An absent count means some are left, and an unknown mode is `spec`: neither is ever a pass.
-        const lands = deps.brief === true && context.fixRoundsLeft === 0
+        // #1859: or where the router told this build to land (`context.landing`), which is still never a spec ticket's.
+        const lands = deps.brief === true && (context.fixRoundsLeft === 0 || context.landing !== undefined)
         const landed = (
           failed: ActionResult,
           useCases: readonly VerifyUseCaseRead[],
@@ -307,7 +308,14 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
                 evidence: `acceptance not passed\n${failed.evidence}`,
                 findings: [],
                 // The lines a ticket holds go with it, so the PR lists them beside the red it landed with (#1826).
-                acceptance: notPassed(spec.environment, 'red', path, null, useCases, hits),
+                acceptance: notPassed(
+                  spec.environment,
+                  'red',
+                  path,
+                  context.landing === undefined || context.landing === '' ? null : context.landing,
+                  useCases,
+                  hits,
+                ),
               }
             : failed
 

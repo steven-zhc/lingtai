@@ -88,11 +88,14 @@ const acceptanceSection: PrSection = (pr) => {
             : a.why !== 'red'
               ? `${label(t, pr)}${env} — no acceptance cases: ${a.reason ?? 'no reason is recorded'}`
               : `${label(t, pr)}${env} — acceptance not passed`
+        // A landing's dispute and ruling (#1859): said under the red heading, where an older row has none.
+        const why =
+          a.why === 'red' && a.reason !== null && a.reason !== '' ? a.reason.split('\n').map((l) => `  > ${l}`) : []
         const lines = a.useCases.flatMap((u) => [
           `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot, pr.board)}`}`,
           ...(u.blocked ?? []).map((b) => `    - ${blockedWords(b)}`),
         ])
-        return [`- ${head}`, ...lines].join('\n')
+        return [`- ${head}`, ...why, ...lines].join('\n')
       })
       .join('\n')
   })

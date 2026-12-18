@@ -270,6 +270,11 @@ export interface AttemptState {
    * one: a continuation after a stop is handed them, as it is the visits and the spent reruns. Absent reads as none.
    */
   blockedLines?: BlockedLine[]
+  /**
+   * Set once a `land-not-passed` rerun was taken (#1859): every later `build` of the attempt lands a `brief` ticket's red as
+   * *acceptance not passed*. The string is what the PR says under the red heading ('' where nothing was said).
+   */
+  landing?: string
   /** The keys of the lines a judge ruled on a second time (a route whose proposal is an agent disputing its line, or a `StepStarted` of a visit that ruling split, #1827); absent is none. */
   reRuled?: readonly string[]
 
@@ -689,7 +694,9 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         ...at,
         failure: null,
         // A blocked rerun's `rerun` is its own ordinal and spends no step redo (#1826).
-        ...(d.cause === 'acceptance-blocked' ? {} : { stepRedos: Math.max(state.stepRedos ?? 0, d.rerun) }),
+        ...(d.cause === 'acceptance-blocked' || d.cause === 'acceptance-landing'
+          ? {}
+          : { stepRedos: Math.max(state.stepRedos ?? 0, d.rerun) }),
         // #1825: a flaky rerun is spent where its `StepRedone` is durable, not where its best-effort route is written,
         // so a continuation whose route append failed still has it. Idempotent, as `stepRedos` is: a replay cannot double it.
         ...(d.cause === 'acceptance-flaky' ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) } : {}),
@@ -698,6 +705,8 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         ...(d.cause === 'acceptance-blocked' && d.blocked !== undefined
           ? { blockedReruns: Math.max(state.blockedReruns ?? 0, d.blocked) }
           : {}),
+        // #1859: a landing rerun is sticky for the attempt, and its words are on the row that is durable.
+        ...(d.cause === 'acceptance-landing' ? { landing: d.landing ?? '' } : {}),
         // The lines held are on every redo's row, whichever route it was (#1826): a flaky rerun's too.
         ...(d.blockedLines === undefined || d.blockedLines.length === 0
           ? {}
@@ -767,14 +776,16 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
           ...settled,
           ...at,
           ...ruled,
-          ...(next.step === 'build' && next.blocked !== undefined
+          ...(next.step === 'build' && (next.blocked !== undefined || next.landing === true)
             ? {}
             : { stepRedos: Math.max(state.stepRedos ?? 0, next.retry) }),
-          ...(next.step === 'build' && next.blocked !== undefined
-            ? { blockedReruns: Math.max(state.blockedReruns ?? 0, next.blocked) }
-            : next.step === 'build'
-              ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) }
-              : {}),
+          ...(next.step === 'build' && next.landing === true
+            ? {}
+            : next.step === 'build' && next.blocked !== undefined
+              ? { blockedReruns: Math.max(state.blockedReruns ?? 0, next.blocked) }
+              : next.step === 'build'
+                ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) }
+                : {}),
           route: d,
         }
       }

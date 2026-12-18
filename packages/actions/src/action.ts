@@ -772,6 +772,12 @@ export interface ActionContext {
    */
   fixRoundsLeft?: number
   /**
+   * Set on a `build` told to land (#1859): a `brief` ticket's red lands as *acceptance not passed* though fix rounds are left, as
+   * it does once none is. The string is the dispute and the ruling the PR says under the red heading, `''` where there are none.
+   * Never a pass on its own: `verify` still lands only a ticket it knows to be `brief`.
+   */
+  landing?: string
+  /**
    * Which conflict resolution this pipeline is on — 0 before any was bought.
    * Counted apart from `round`, the way the recipe bounds them apart (0108 §8).
    */
