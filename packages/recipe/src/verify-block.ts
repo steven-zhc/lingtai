@@ -94,6 +94,19 @@ const environmentOf = (placeholders: boolean) =>
         ctx.addIssue({ code: 'custom', path: ['timeout'], message: 'must be a positive duration, like 120s' })
       }
       for (const [key, value] of Object.entries(environment.env ?? {})) {
+        // 0127 §15: the environment never gets a `LINGTAI_*` name, so declaring one is refused here, by name, rather
+        // than carried to a process that could not be handed it.
+        if (key.startsWith(PREFIX)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['env', key],
+            message:
+              `env.${key} is one of Lingtai's own names and cannot be declared for an environment — every name ` +
+              `Lingtai reads for itself begins "${PREFIX}" (#63), and an environment is never given one (0127 §15). ` +
+              'Name it without the prefix.',
+          })
+          continue
+        }
         const named = namesOneOfOurs(value)
         if (named === null) continue
         ctx.addIssue({
@@ -102,7 +115,7 @@ const environmentOf = (placeholders: boolean) =>
           message:
             `env.${key} passes ${named} through from the conductor — every name Lingtai reads for itself begins ` +
             `"${PREFIX}" (#63) and an environment holds one-off values only (0132 §6). Write the value out, ` +
-            `or use {run:dir} and {port:<name>}. A key that starts with ${PREFIX} is fine; a value that reads one is not.`,
+            `or use {run:dir} and {port:<name>}. A value that reads one is not allowed, and neither is a key that starts with it.`,
         })
       }
       if (!placeholders) return

@@ -402,9 +402,10 @@ import {
 } from './run-attempt.ts'
 import { RUN_LOG_END, claudeConfigDirFor, runLogEnd, runLogPath } from './run-log.ts'
 import { runtimesOf } from './runtimes-of.ts'
-import { decidePassSandbox, makeRunSandbox } from './sandbox-decision.ts'
+import { decidePassSandbox } from './sandbox-decision.ts'
 import {
   makeRefusalCollector,
+  recordRunBoundary,
   recordUnwrapped,
   recordingWrap,
   observedKindOf,
@@ -5162,21 +5163,6 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * for `build`. The instance is `baseCheckFor(store)`'s, shared with every other pass in
        * this conductor, which is what makes two asks about one commit one run (0122).
        */
-      /**
-       * **The `run:` commands' wrap** (#1153, S6a). The base check builds an identical one in `baseCheckQuestion`
-       * with no appends (its keys name no step, so it appends nothing here), so a command is wrapped one way.
-       */
-      const runSandbox =
-        sandboxDecision.kind === 'sandboxed' && passSandbox.service !== undefined
-          ? makeRunSandbox(passSandbox.service, {
-              appends: invocationAppends(runId),
-              project,
-              mirror: mirrorPathFor(project, home),
-              cache: join(home, 'cache', project),
-              additions: sandboxDecision.project_additions,
-              codexNamed: runtimesOf(recipe).includes('codex'),
-            })
-          : undefined
       const baseAbort = new AbortController()
       yield* Effect.addFinalizer(() => Effect.sync(() => baseAbort.abort()))
       const baseIsRed = (asked: { action: string; mergedOnto: string | null }) =>
@@ -5205,7 +5191,6 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             action: asked.action,
             env,
             home,
-            sandbox: passSandbox,
             checkId: runId,
             signal: baseAbort.signal,
             token: options.token,
@@ -5221,12 +5206,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             return { notRed: built.notBuilt }
           }
           if (baseSha === null) return { notRed: 'no base commit was cut' }
-          const { question, observed } = built
+          const { question } = built
           const answer = yield* baseCheckFor(store, log, home).ask(question)
-          // A command that ran is a run of the project's: observed from what the pass decided, never `BaseChecked.boundary`.
-          if (answer.verdict !== 'unknown' && answer.from === 'ran') {
-            if (observed !== null) yield* observeTheSandbox(observed, runId)
-          }
           if (answer.verdict === 'red') {
             return {
               red: {
@@ -5602,21 +5583,14 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           clean,
           keep: keepRun,
         },
-        // The twelfth: the pass's one decision, and the wrap only a sandboxed one gets (#1152). Absent
-        // `sandbox` under a *sandboxed* decision is refused by name in `actionPortsFromRecipe`.
-        sandboxDecision,
-        // A `run:` that is not wrapped has no wrap to record its boundary, so it is recorded here (#1164).
-        ...(sandboxDecision.kind === 'sandboxed'
-          ? {}
-          : {
-              recordUnwrapped: (keys: { step: Step; action: string }) =>
-                recordUnwrapped(
-                  sandboxDecision,
-                  { step: keys.step, action: keys.action, runId: null },
-                  invocationAppends(runId).before,
-                ),
-            }),
-        ...(runSandbox === undefined ? {} : { sandbox: runSandbox }),
+        // The twelfth: every `run:` runs on the host (0127 §15), so none has a wrap to record its boundary and
+        // each is recorded here, unsandboxed, under every decision (#1164).
+        recordUnwrapped: (keys: { step: Step; action: string }) =>
+          recordRunBoundary(
+            sandboxDecision,
+            { step: keys.step, action: keys.action, runId: null },
+            invocationAppends(runId).before,
+          ),
       }
 
       /**

@@ -69,14 +69,6 @@ export const observedKindOf = (boundary: {
             null
       : null
 
-/** The kind a decision the base check ran under means: the wrap was handed, or the unsandboxed boundary of it. */
-export const observedKindOfDecision = (decision: SandboxDecision, wrapped: boolean) =>
-  wrapped
-    ? ('sandboxed' as const)
-    : decision.kind === 'unsandboxed'
-      ? observedKindOf(boundaryOfDecision(decision))
-      : null
-
 const keysOf = (keys: InvocationKeys, commandId: string) => ({
   step: keys.step,
   action: keys.action,
@@ -85,25 +77,47 @@ const keysOf = (keys: InvocationKeys, commandId: string) => ({
   commandId,
 })
 
-/** A decided-but-not-wrapped invocation: its boundary, with an id of its own, and no refusals to read. */
-export const recordUnwrapped = (
-  decision: NotSandboxed,
-  keys: InvocationKeys,
-  append: AppendInvocation,
-): Effect.Effect<void> =>
+const appendBoundary = (keys: InvocationKeys, boundary: unknown, append: AppendInvocation): Effect.Effect<void> =>
   Effect.gen(function* () {
     const commandId = yield* Effect.sync(newCommandId)
     yield* append([
       {
         type: 'SandboxBoundaryRecorded',
         actor: 'conductor',
-        data: parsePayload('SandboxBoundaryRecorded', {
-          ...keysOf(keys, commandId),
-          boundary: boundaryOfDecision(decision),
-        }),
+        data: parsePayload('SandboxBoundaryRecorded', { ...keysOf(keys, commandId), boundary }),
       },
     ])
   })
+
+/** A decided-but-not-wrapped invocation: its boundary, with an id of its own, and no refusals to read. */
+export const recordUnwrapped = (
+  decision: NotSandboxed,
+  keys: InvocationKeys,
+  append: AppendInvocation,
+): Effect.Effect<void> => appendBoundary(keys, boundaryOfDecision(decision), append)
+
+/**
+ * A `run:` command's boundary: always unsandboxed, whatever the pass decided for its agents (0127 §15).
+ * Under a decision that is itself unsandboxed that is the decision's own boundary. Under a *sandboxed* or *refused*
+ * one it is `host command`, which `observedKindOf` reads as nothing: a `run:` says nothing about the project's
+ * sandbox state, which only an agent's invocation observes.
+ */
+export const recordRunBoundary = (
+  decision: SandboxDecision,
+  keys: InvocationKeys,
+  append: AppendInvocation,
+): Effect.Effect<void> =>
+  appendBoundary(
+    keys,
+    decision.kind === 'unsandboxed'
+      ? boundaryOfDecision(decision)
+      : {
+          kind: 'unsandboxed',
+          reason: 'host command',
+          why: 'a run: command runs on the host under every decision (0127 §15)',
+        },
+    append,
+  )
 
 /**
  * `api.wrap`, then the boundary, then a finalizer that reads the refusals.

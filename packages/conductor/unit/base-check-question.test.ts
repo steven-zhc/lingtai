@@ -3,18 +3,17 @@ import { join } from 'node:path'
 
 /**
  * **The base check's question is built from a project and its recipe, with no attempt in scope** (#1206, 0122 §2).
- * Over a fake `Sandbox`, a fake `Repo` and the memory store: no git, no srt.
+ * Over a fake `Repo` and the memory store: no git, no srt. It runs on the host whatever the pass decided for its
+ * agents (0127 §15, #1843), so the question takes no decision and no `Sandbox`.
  */
-import type { CommandOutcome } from '@lingtai/actions'
+import type { CommandOutcome, RunCommandOptions } from '@lingtai/actions'
 import { integrationStream } from '@lingtai/domain'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
-import type { SandboxApi } from '@lingtai/sandbox'
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { baseCheckQuestion, createBaseCheck, UNSANDBOXED } from '../src/base-check.ts'
 import { Repo } from '../src/ports.ts'
-import { makeRunSandbox, type PassSandbox } from '../src/sandbox-decision.ts'
 
 const SHA = 'c'.repeat(40)
 
@@ -31,25 +30,6 @@ const recipe = {
 
 const env = { merged: { A: '1' }, values: { A: '1' } } as never
 
-const service: SandboxApi = {
-  hostCanSandbox: Effect.void,
-  wrap: () => Effect.succeed({ argv: ['/w'], env: {}, commandId: 'c' }),
-  refusedConnections: () => Effect.succeed({ kind: 'unreadable', why: 'unused' } as never),
-  policyOf: () => {
-    throw new Error('unused')
-  },
-  fingerprintOf: () => 'fp-policy',
-}
-
-const sandboxed: PassSandbox = {
-  decision: { kind: 'sandboxed', project_additions: { network: [], write: [], deny: [] } } as never,
-  service,
-}
-const unsandboxed: PassSandbox = {
-  decision: { kind: 'unsandboxed', reason: 'off by choice' },
-  service: undefined,
-}
-
 const gitCalls: { args: string[]; cwd: string | undefined }[] = []
 const fakeRepo = {
   git: (args: string[], opts: { cwd?: string }) => {
@@ -58,7 +38,7 @@ const fakeRepo = {
   },
 } as never
 
-const build = (sandbox: PassSandbox) =>
+const build = () =>
   baseCheckQuestion({
     project: 'proj',
     base: 'main',
@@ -67,7 +47,6 @@ const build = (sandbox: PassSandbox) =>
     action: 'test',
     env,
     home: '/home/h',
-    sandbox,
     checkId: 'look-1',
     signal: new AbortController().signal,
     token: undefined,
@@ -76,13 +55,16 @@ const build = (sandbox: PassSandbox) =>
 
 const ran: CommandOutcome = { ok: false, evidence: 'boom', timedOut: false, durationMs: 1, exitCode: 1 }
 
-async function askOf(sandbox: PassSandbox) {
-  const built = await build(sandbox)
+async function askOf(spawns: RunCommandOptions[] = []) {
+  const built = await build()
   if ('notBuilt' in built) throw new Error(built.notBuilt)
   const store = createMemoryEventStore()
   const check = createBaseCheck({
     store,
-    run: (o) => Effect.succeed(o.run === 'pnpm test' ? ran : { ...ran, ok: true, exitCode: 0 }),
+    run: (o) => {
+      spawns.push(o)
+      return Effect.succeed(o.run === 'pnpm test' ? ran : { ...ran, ok: true, exitCode: 0 })
+    },
     worktreePath: (project, sha7, id) => join(tmpdir(), 'base-check-question', `${project}-${sha7}-${id}`),
     note: () => {},
   })
@@ -92,35 +74,68 @@ async function askOf(sandbox: PassSandbox) {
 }
 
 describe('baseCheckQuestion', () => {
-  it('builds an unsandboxed question with no attempt, and the answer names the boundary the event was recorded under', async () => {
-    const { answer, events } = await askOf(unsandboxed)
+  it('builds a question that asks and records under unsandboxed, with no attempt', async () => {
+    const spawns: RunCommandOptions[] = []
+    const { built, answer, events } = await askOf(spawns)
     expect(answer).toMatchObject({ verdict: 'red', boundary: UNSANDBOXED })
     expect(events.map((e) => (e.data as { boundary?: string }).boundary)).toEqual([UNSANDBOXED])
+    // No wrap is built, and so nothing is observed of a sandbox and nothing is spawned wrapped.
+    expect(built).not.toHaveProperty('observed')
+    expect(built).toHaveProperty('question')
+    expect('question' in built && built.question).not.toHaveProperty('sandbox')
+    expect(spawns.length).toBeGreaterThan(0)
+    for (const spawn of spawns) expect(spawn).not.toHaveProperty('wrapped')
   })
 
-  it('builds a sandboxed question whose boundary is the one a pass’s own wrap records', async () => {
-    const { built, answer, events } = await askOf(sandboxed)
-    expect(built).toMatchObject({ observed: 'sandboxed' })
-    const recorded = (events[0]!.data as { boundary: string }).boundary
-    expect(answer).toMatchObject({ verdict: 'red', boundary: recorded })
-    expect(recorded).not.toBe(UNSANDBOXED)
+  // The question's input carries no decision and no `Sandbox`, so a refused decision and a host with no
+  // `Sandbox` service reach this function exactly as an unsandboxed one does: built, and run on the host.
+  it.each(['a refused decision', 'no Sandbox service'])('is built and runs unsandboxed under %s', async () => {
+    const spawns: RunCommandOptions[] = []
+    const { built, answer } = await askOf(spawns)
+    expect(built).not.toHaveProperty('notBuilt')
+    expect(answer).toMatchObject({ verdict: 'red', boundary: UNSANDBOXED, from: 'ran' })
+    for (const spawn of spawns) expect(spawn).not.toHaveProperty('wrapped')
+  })
 
-    // A pass's wrap: the same service and inputs, with its appends.
-    const pass = makeRunSandbox(service, {
-      appends: {} as never,
-      project: 'proj',
-      mirror: '/home/h/mirror/proj',
-      cache: '/home/h/cache/proj',
-      additions: { network: [], write: [], deny: [] } as never,
-      codexNamed: false,
+  it('does not answer from a red recorded under a sandbox fingerprint', async () => {
+    const built = await build()
+    if ('notBuilt' in built) throw new Error(built.notBuilt)
+    const store = createMemoryEventStore()
+    await store.append(integrationStream('proj', 'main'), 0, [
+      {
+        type: 'BaseChecked',
+        actor: 'conductor',
+        data: {
+          base: 'main',
+          baseSha: SHA,
+          command: 'pnpm test',
+          boundary: 'fp-policy',
+          ok: false,
+          exitCode: 1,
+          durationMs: 1,
+          evidence: 'red under the wrap',
+          runId: 'old',
+        },
+      } as never,
+    ])
+    const spawns: RunCommandOptions[] = []
+    const check = createBaseCheck({
+      store,
+      run: (o) => {
+        spawns.push(o)
+        return Effect.succeed({ ...ran, ok: true, exitCode: 0 })
+      },
+      worktreePath: (project, sha7, id) => join(tmpdir(), 'base-check-question', `${project}-${sha7}-${id}`),
+      note: () => {},
     })
-    const profile = pass.profile('/wt/x', {})
-    expect(pass.fingerprint('/wt/x', profile)).toBe(recorded)
+    const answer = await Effect.runPromise(check.ask(built.question))
+    expect(answer).toMatchObject({ verdict: 'green', boundary: UNSANDBOXED, from: 'ran' })
+    expect(spawns.length).toBeGreaterThan(0)
   })
 
   it('cuts at the mirror, not at an attempt’s worktree', async () => {
     gitCalls.length = 0
-    const built = await build(unsandboxed)
+    const built = await build()
     if ('notBuilt' in built) throw new Error(built.notBuilt)
     const cutting = vi.fn()
     cutting()
@@ -134,15 +149,6 @@ describe('baseCheckQuestion', () => {
     expect(built.question.runId).toBe('look-1')
   })
 
-  it('refuses to build on a refused decision and on a sandboxed one with no service', async () => {
-    expect(await build({ decision: { kind: 'refused', why: 'no srt' }, service: undefined })).toEqual({
-      notBuilt: 'no srt',
-    })
-    const got = await build({ ...sandboxed, service: undefined })
-    expect(got).not.toHaveProperty('question')
-    expect(got).toHaveProperty('notBuilt')
-  })
-
   it('refuses a build action that is not a run:', async () => {
     const built = await baseCheckQuestion({
       project: 'proj',
@@ -152,7 +158,6 @@ describe('baseCheckQuestion', () => {
       action: 'nope',
       env,
       home: '/home/h',
-      sandbox: unsandboxed,
       checkId: 'x',
       signal: new AbortController().signal,
       token: undefined,

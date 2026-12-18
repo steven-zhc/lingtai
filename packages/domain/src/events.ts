@@ -1130,7 +1130,7 @@ export const SandboxBoundary = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('unsandboxed'),
-    reason: z.enum(['off by choice', 'degraded', 'runtime cannot']),
+    reason: z.enum(['off by choice', 'degraded', 'runtime cannot', 'host command']),
     why: z.string().optional(),
   }),
   z.object({ kind: z.literal('refused'), why: z.string() }),

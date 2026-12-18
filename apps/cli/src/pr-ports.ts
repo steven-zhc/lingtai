@@ -353,7 +353,6 @@ export function livePrPorts(
           sha: options.sha,
           base: options.base,
           checkId: options.checkId,
-          sandbox: processSandbox,
           token,
         }).pipe(Effect.provide(tracedPorts))
       }),
