@@ -5210,6 +5210,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const { question } = built
           const answer = yield* baseCheckFor(store, log, home).ask(question)
           if (answer.verdict === 'red') {
+            // Read again, once: the check just recorded this red, and a command change since `named` was read makes it
+            // a new first red whose key may already carry a fix ticket (#1837). Unread or clear counts as none yet.
+            const after = yield* baseStateEffect({ store, project, base: attemptBase(), recipe })
             return {
               red: {
                 command: question.command,
@@ -5217,7 +5220,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 baseSha,
                 evidence: answer.evidence,
                 boundary: answer.boundary,
-                fix: 'red' in named ? named.red.fix : null,
+                fix: 'red' in after ? after.red.fix : null,
               },
             }
           }
@@ -7436,8 +7439,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       // until the base moves.
       if (pass.end._tag === 'Requeued' && pass.end.cause._tag === 'BaseRed') {
         const cause = pass.end.cause
-        // Read once, never retried: this is a sentence, and a release does not wait on a read (#1266). An unread or
-        // clear state counts as no fix ticket yet.
+        // Read once, never retried: this is a sentence, so an unread or clear state counts as no fix ticket yet. The
+        // release does wait for this one read; only `proposeBaseFix` is kept after it (#1266).
         const named = yield* baseStateEffect({ store, project, base: attemptBase(), recipe })
         const fix = 'red' in named ? named.red.fix : null
         const why = `the base is red: \`${cause.command}\` fails on ${cause.base} at ${cause.baseSha.slice(0, 7)}; ${baseFixText(fix, cause.base)}, and this ticket is ${baseRedWaysBack(cause.base)}`

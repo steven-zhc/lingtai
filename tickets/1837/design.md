@@ -27,9 +27,9 @@ Tests in `wait-words.test.ts`:
 
 The `baseIsRed` closure already reads the base state before it runs the check (`conduct.ts:5178-5183`, `let named = yield* baseStateEffect(...)`).
 
-- On a red answer, return `fix: 'red' in named ? named.red.fix : null` beside the other fields (`conduct.ts:5211-5219`).
-- On the first red, `named` is green or `none` before this check, so `fix` is null. That is the case the ticket wants worded "Lingtai opens one".
-- Don't read the state again after the check to hunt for a number. `proposeBaseFix` hasn't run at that point (`conduct.ts:7441-7442`, *"After the release, so it never waits on this (#1266)"*), so a second read can't find one.
+- `named` is read *before* the check, and the check itself updates the state: a recipe command change makes the old red `not-built`, the new command's red is recorded under a first-red key that may already carry a fix ticket. So `named` can be stale.
+- On a red answer, read the base state once more, after the check has recorded it, and return `fix: 'red' in after ? after.red.fix : null` beside the other fields. Unread or clear counts as none yet.
+- On a genuine first red there is still no number: `proposeBaseFix` hasn't run at that point (`conduct.ts`, *"After the release, so it never waits on this (#1266)"*), so the read finds none. That is the case the ticket wants worded "Lingtai opens one".
 
 In `run-attempt.ts`, add `fix?: { externalRef: string } | null` to the `red` answer type (`run-attempt.ts:976-984`). At `:2089`, pass `asked.red.fix ?? null` to `baseRedText`.
 
@@ -40,7 +40,7 @@ In `run-attempt.ts`, add `fix?: { externalRef: string } | null` to the `red` ans
 At `conduct.ts:7461-7463`, read `baseStateEffect({ store, project, base: attemptBase(), recipe })` one time and take `fix` from it.
 
 - `unread` or `notRed` counts as no fix ticket, so the line says one is being opened.
-- **Do not copy the three-try loop at `:5179-5180`.** That loop protects a decision ("an unread state is not an answer that this is not the fix ticket"). This is only a sentence, and a release must not wait on a read (#1266).
+- **Do not copy the three-try loop at `:5179-5180`.** That loop protects a decision ("an unread state is not an answer that this is not the fix ticket"). This is only a sentence, so one read and no retry. The release does wait for that one read; what #1266 keeps after the release is `proposeBaseFix`, not this read.
 - The `why` passed to `release(why, cause)` is the same text, and that's fine: `cause` is the only structured part and it doesn't change.
 - `base-first` releases (`run-attempt.ts:2608`) and re-red releases (`:2690`) take this same branch, so they get the same line with no extra work.
 
