@@ -158,8 +158,9 @@ and the next attempt can land unattended.
 ### Using your own repository?
 
 Setup suggests install and build commands for the stack at the repository root:
-Node, Python, Go, Java or Rust. A Python project with only `requirements.txt`
-gets a note asking you to type the install command, not a suggestion.
+Node, Python, Go, Java or Rust. A Python project with `requirements.txt` and no
+`uv.lock` or `poetry.lock` gets `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`
+as its install, and with `manage.py` at the root also `.venv/bin/python manage.py test` as its build.
 
 ## Triage
 
