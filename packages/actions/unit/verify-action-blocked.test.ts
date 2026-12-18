@@ -307,3 +307,40 @@ describe('a blocked line (#1826)', () => {
     expect((await Effect.runPromise(action.run(context()))).verdict).toBe('failed')
   })
 })
+
+describe('a build told to land (#1859)', () => {
+  const failing = useCase([step(4, 'open the board', 'failed')])
+  const landing = (brief: boolean | null | undefined, extra: Partial<ActionContext> = {}) => {
+    const { deps } = build({ _tag: 'Read', useCases: [failing] })
+    return Effect.runPromise(
+      makeVerifyAction(
+        { name: 'verify', environment: 'web' },
+        { ...deps, ...(brief === undefined ? {} : { brief }) },
+      ).run(context({ fixRoundsLeft: 2, ...extra })),
+    )
+  }
+
+  it('lands a brief red with fix rounds left, as not passed, with the words for the PR', async () => {
+    const result = await landing(true, { landing: 'the implementer disputed: wrong case' })
+    expect(result.verdict).toBe('passed')
+    expect(result.acceptance).toMatchObject({
+      why: 'red',
+      reason: 'the implementer disputed: wrong case',
+      useCases: [{ name: 'a', status: 'failed' }],
+    })
+  })
+
+  it('says no reason where there were no words', async () => {
+    expect((await landing(true, { landing: '' })).acceptance).toMatchObject({ why: 'red', reason: null })
+  })
+
+  it('never lands a spec ticket or an unknown mode, whatever it was told', async () => {
+    expect((await landing(false, { landing: 'x' })).verdict).toBe('failed')
+    expect((await landing(null, { landing: 'x' })).verdict).toBe('failed')
+    expect((await landing(undefined, { landing: 'x' })).verdict).toBe('failed')
+  })
+
+  it('is still red without the flag while rounds are left', async () => {
+    expect((await landing(true)).verdict).toBe('failed')
+  })
+})

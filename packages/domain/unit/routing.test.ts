@@ -132,6 +132,60 @@ const ALL_PROPOSALS = [
   budgetExhaustedAtDesign,
 ]
 
+describe('offerFor: the landing a brief ticket is offered (#1859)', () => {
+  const zero: Spent = { rounds: 0, newAttempts: 0 }
+  const brief: RoutingPolicy = { ...policy, brief: true }
+  const disputed = (_tag: 'ImplementerDisagrees' | 'CasesDisagrees'): Proposal => ({
+    _tag,
+    output: 'case 2 failed',
+    lines: [{ key: 'k1', line: 3 }] as never,
+    objection: 'the case is wrong',
+  })
+  const landing = {
+    id: 'land-not-passed',
+    next: { _tag: 'RerunStep', step: 'build', retry: 0, landing: true },
+  }
+
+  it.each([
+    ['AcceptanceRed', acceptanceRed],
+    ['ImplementerDisagrees', disputed('ImplementerDisagrees')],
+    ['CasesDisagrees', disputed('CasesDisagrees')],
+  ])('%s: the landing is on offer for a brief ticket, ahead of the person', (_name, proposal) => {
+    const ids = offerFor(proposal, brief, zero).available.map((c) => c.id)
+    expect(ids).toContain('land-not-passed')
+    expect(ids.at(-1)).toBe('hand-to-person')
+    expect(offerFor(proposal, brief, zero).available).toContainEqual(landing)
+  })
+
+  it.each([
+    ['spec', { ...policy, brief: false }],
+    ['unset', policy],
+  ])('a %s ticket is never offered it, and it is absent rather than unavailable', (_name, p) => {
+    const offer = offerFor(acceptanceRed, p, zero)
+    expect(offer.available.map((c) => c.id)).not.toContain('land-not-passed')
+    expect(offer.unavailable.map((c) => c.id)).not.toContain('land-not-passed')
+  })
+
+  it.each([
+    ['BuildRed', buildRed],
+    ['ReviewFindings', reviewFindings],
+    ['VerifyRed', verifyRed],
+    ['MergeConflict', mergeConflict],
+  ])('%s is never offered it, brief or not', (_name, proposal) => {
+    expect(offerFor(proposal, brief, zero).available.map((c) => c.id)).not.toContain('land-not-passed')
+  })
+
+  it('a landing spends nothing', () => {
+    const next = { _tag: 'RerunStep', step: 'build', retry: 0, landing: true } as const
+    expect(spentAfter({ rounds: 1, newAttempts: 0, stepRedos: 2, casesReruns: 1 }, next)).toEqual({
+      rounds: 1,
+      newAttempts: 0,
+      stepRedos: 2,
+      casesReruns: 1,
+    })
+  })
+})
+
 describe('offerFor: zero spent', () => {
   const zero: Spent = { rounds: 0, newAttempts: 0 }
 

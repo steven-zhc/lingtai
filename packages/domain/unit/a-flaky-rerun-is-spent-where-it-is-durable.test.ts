@@ -98,3 +98,25 @@ describe('a blocked rerun is spent where its StepRedone is, and not only where i
     expect(reduceAttempt([blockedRedo(1), blockedRedo(1)]).blockedReruns).toBe(1)
   })
 })
+
+describe("a landing is the attempt's from its StepRedone, and spends nothing (#1859)", () => {
+  const landed = (landing?: string) =>
+    makeStream('attempt-r1')('StepRedone', {
+      runId: 'r1',
+      step: 'build',
+      rerun: 0 + 1,
+      said: 'x',
+      waitMs: 0,
+      cause: 'acceptance-landing',
+      ...(landing === undefined ? {} : { landing }),
+    })
+
+  it('folds its words, spends no step redo and no flaky run, and survives a snapshot', () => {
+    const run = reduceAttempt([landed('ruling: a person decides')])
+    expect(run.landing).toBe('ruling: a person decides')
+    expect(run.stepRedos).toBeUndefined()
+    expect(run.casesReruns).toBeUndefined()
+    expect(reduceAttempt([landed()]).landing).toBe('')
+    expect(reduceAttempt([redone('crash')]).landing).toBeUndefined()
+  })
+})

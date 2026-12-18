@@ -973,6 +973,8 @@ export interface AttemptOptions {
    * keeping its head (#1208), with no round bought and no judge asked; `notRed` is today's route,
    * whether the base was green or could not be checked. Absent where a caller says nothing.
    */
+  /** Whether the ticket is known to be `brief` (#1859); see `AttemptPortOptions.brief`. */
+  readonly brief?: () => boolean | null
   readonly baseIsRed?: (asked: { readonly action: string; readonly mergedOnto: string | null }) => Promise<
     | {
         readonly red: {
@@ -1310,6 +1312,7 @@ export function attemptPortsFrom(options: AttemptOptions): AttemptPortOptions {
     ...(baseIsRed === undefined
       ? {}
       : { baseIsRed: (asked: BaseIsRedAsked) => Effect.promise(() => baseIsRed(asked)) }),
+    ...(options.brief === undefined ? {} : { brief: options.brief }),
     ...(options.baseFirst === undefined ? {} : { baseFirst: options.baseFirst }),
     ...(options.splitParent === undefined ? {} : { splitParent: options.splitParent }),
   }
