@@ -259,7 +259,7 @@ export function TaskBody({
           `#record-ticket`, is sent to the tab it meant. */}
         <LegacyFragment taskId={task.taskId} />
 
-        <div className="detail-body">
+        <div className="detail-body tpage">
           <UnpushedBanner unpushed={task.standing.unpushed} mirror={task.unpushedMirror} />
           {/* Ranks 1 to 6: the answer, and the moves, on the first screen. */}
           <DeferredStanding
