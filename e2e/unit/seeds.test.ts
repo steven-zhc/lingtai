@@ -9,7 +9,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { argsOf, attemptArgs, prTakenArgs, projectArgs, ticketArgs } from '../seeds/lib/args.ts'
-import { wait, waitArgs, waitTaken } from '../seeds/lib/wait.ts'
+import { wait, waitArgs, waitTaken } from '../seeds/wait/wait.ts'
 import { projectNamed } from '../seeds/lib/main.ts'
 import { NeedsFirst, attempt, homeOf, prHistory, project, ticket } from '../seeds/lib/seeds.ts'
 import { attemptTaken, prHistoryTaken, projectTaken, ticketTaken } from '../seeds/lib/taken.ts'

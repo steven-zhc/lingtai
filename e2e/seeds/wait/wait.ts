@@ -10,8 +10,8 @@ import type { JudgeReply, Proposal } from '@lingtai/domain'
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { NeedsFirst, readClaim, toError, type SeedEnv } from './seeds.ts'
-import type { TakenEnv } from './taken.ts'
+import { NeedsFirst, readClaim, toError, type SeedEnv } from '../lib/seeds.ts'
+import type { TakenEnv } from '../lib/taken.ts'
 
 /** The build action `attempt --red build` names, and the one `ProposalRouted.offer.ended` names in turn. */
 export const BUILD_ACTION = 'test'
