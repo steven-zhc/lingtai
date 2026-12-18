@@ -495,6 +495,18 @@ export function stoppedByVerify(outcome: StepOutcome): boolean {
   return outcome.step === 'build' && decidingAction(outcome)?.plugin === 'verify'
 }
 
+/**
+ * The commits an acceptance red was observed on (#1840): the `onSha` of every `verify` action that ran in a `build`
+ * stopped by its `verify:`, empty values (unknown) dropped and repeats removed. Empty where the step was not that.
+ */
+export function verifiedOn(outcome: StepOutcome): readonly string[] {
+  if (!stoppedByVerify(outcome)) return []
+  const shas = outcome.actions
+    .filter((a) => a.plugin === 'verify' && a.result._tag !== 'NotReached' && a.onSha !== '')
+    .map((a) => a.onSha)
+  return shas.filter((sha, i) => shas.indexOf(sha) === i)
+}
+
 function lastDecidingIndex(actions: Action[]): number {
   for (let i = actions.length - 1; i >= 0; i--) {
     if (actions[i]!.result._tag !== 'NotReached') return i

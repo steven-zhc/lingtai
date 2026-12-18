@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import type { AcceptanceLine, AcceptanceMaterial, Judged, Judging } from '../src/attempt-steps.ts'
 import {
   judgePrompt,
+  judgePromptParts,
   lineCausesOffered,
   linesIn,
   translationFor,
@@ -21,6 +22,7 @@ import {
 import { causeBoundsFor, replyFor } from '../src/proposed-route.ts'
 
 const material: AcceptanceMaterial = {
+  observedOn: ['abcdef0123456789'],
   header: 'The cases were red on both runs; this is the second.',
   environment: 'web',
   lines: [
@@ -456,5 +458,20 @@ describe('a translation is the entry of the failed sentence itself (#1825)', () 
     ]
     expect(translationFor(both, 'type "a b"')).toBe('do: type "a b"')
     expect(translationFor(both, 'type "a  b"')).toBe('do: type "a  b"')
+  })
+})
+
+describe('the judge is told which commit the red was observed on (#1840)', () => {
+  it('names the short sha once, ahead of the runs, in a prompt that is a single string', () => {
+    const on = judging(['implement', 'waiting'])
+    const prompt = judgePrompt(on)
+    expect(prompt).toContain('The red was observed on commit `abcdef0`.')
+    expect(prompt.indexOf('abcdef0')).toBeLessThan(prompt.indexOf(material.header))
+    expect(judgePromptParts(on)).toEqual([prompt])
+  })
+
+  it('says nothing where the log did not say', () => {
+    const prompt = judgePrompt(judging(['implement', 'waiting'], { ...material, observedOn: [] }))
+    expect(prompt).not.toContain('observed on')
   })
 })

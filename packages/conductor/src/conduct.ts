@@ -94,6 +94,7 @@ import {
   stepOutcomesOf,
   nextOf,
   stoppedByVerify,
+  verifiedOn,
   waitsFromState,
   personAsksFromState,
   ticketStream,
@@ -939,6 +940,14 @@ export function lastEndedBuiltByVerify(events: Parameters<typeof stepOutcomesOf>
   while (ended.at(-1)?.step === 'implement') ended.pop()
   const last = ended.at(-1)
   return last !== undefined && stoppedByVerify(last)
+}
+
+/** The commits the latest ended `build` was stopped by `verify` on (#1840), read as `lastEndedBuiltByVerify` reads. */
+export function observedOnOf(events: Parameters<typeof stepOutcomesOf>[0]): readonly string[] {
+  const ended = stepOutcomesOf(events).filter((o) => o.step !== 'proposed')
+  while (ended.at(-1)?.step === 'implement') ended.pop()
+  const last = ended.at(-1)
+  return last === undefined ? [] : verifiedOn(last)
 }
 
 /**
@@ -4368,6 +4377,12 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * cases file. A translation that cannot be read or has no entry for a sentence is shown as such; it never stops
        * the judge. `null` where the text names no failed line.
        */
+      /** The commits an acceptance red was observed on, from the attempt's own stream; `[]` where it cannot be read. */
+      const observedOnRead: Effect.Effect<readonly string[]> = Effect.gen(function* () {
+        const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
+        return Result.isFailure(read) ? [] : observedOnOf(read.success)
+      })
+
       const acceptanceMaterialOf = (evidence: string): Effect.Effect<AcceptanceMaterial | null> =>
         Effect.gen(function* () {
           const red = readEvidenceOfRed(evidence).filter(
@@ -4375,6 +4390,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           )
           if (red.length === 0) return null
           const verify = yield* attemptVerifyOf
+          const observedOn = yield* observedOnRead
           const where =
             verify === null || verify === 'unreadable'
               ? null
@@ -4391,6 +4407,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const diff = yield* diffBetween(start, exclude)
           return {
             header: evidenceHeaderOf(evidence),
+            observedOn,
             environment: environmentOfEvidence(evidence),
             lines: yield* Effect.forEach(red, (l) =>
               Effect.gen(function* () {
@@ -6437,6 +6454,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             Effect.flatMap((start) => diffBetween(start)),
           )
           const redoNote = yield* redoNoteOf(brief.context, brief.context.redo?.startedAt ?? brief.context.onSha)
+          const observedOn = refusal.on === 'output' ? yield* observedOnRead : []
           // The same flag `firstDispatch` sets before its own dispatch, and for
           // the same reason (`#468`): an agent is running, and nothing has
           // judged what it leaves in the worktree if it is interrupted here.
@@ -6453,6 +6471,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     refusal,
                     round: counted,
                     of: bound,
+                    ...(observedOn.length === 0 ? {} : { observedOn }),
                     action: from,
                     diff: underReview.text,
                     ...(underReview.from === null || underReview.to === null
