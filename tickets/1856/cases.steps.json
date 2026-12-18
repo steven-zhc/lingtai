@@ -8,8 +8,8 @@
     "hash": "f07a3f360264db1380ce0045314e97ae3de8419798d7c4cd9d556ec8ecc33185",
     "sentence": "Check that the page opened and shows the PR board for the project demo.",
     "steps": [
-      "check: the address of the page contains \"/p/demo/pr\"",
-      "check: the page heading contains \"PR board\""
+      "check: the address of the page = \"/p/demo/pr\"",
+      "look: does the page show the PR board for the project demo?"
     ]
   },
   {
