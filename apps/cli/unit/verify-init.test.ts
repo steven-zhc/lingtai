@@ -240,12 +240,17 @@ const harness = (
       })) as unknown as InitParts['startEnvironment'],
     trySeed: () => Effect.succeed(over.seedCode ?? 0),
     readRecipe: (path) => Effect.succeed(w.files.get(path) ?? null),
-    confirm: (message) =>
-      Effect.sync(() => {
+    confirm: (message, signal) =>
+      Effect.promise(async () => {
         w.confirms.push(message)
         if (over.abortAtConfirm?.question === w.confirms.length) {
-          over.abortAtConfirm.abort.abort()
-          return false
+          // The question stays open until the signal it was handed fires, as a live prompt does; the signal arrives from outside.
+          const { abort } = over.abortAtConfirm
+          return new Promise<boolean>((resolve) => {
+            signal.addEventListener('abort', () => resolve(false), { once: true })
+            if (signal.aborted) resolve(false)
+            setTimeout(() => abort.abort(), 0)
+          })
         }
         // The change lands between the person's yes and the write.
         if (over.changesUnder !== undefined) w.files.set(RECIPE_PATH_AT, over.changesUnder)

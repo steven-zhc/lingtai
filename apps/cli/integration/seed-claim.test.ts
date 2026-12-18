@@ -39,11 +39,14 @@ describe('a seed claim', () => {
         `await Effect.runPromise(Effect.scoped(Effect.gen(function* () {\n` +
         `  const a = yield* claim('verify-init');\n` +
         `  console.log(a.ok ? 'held' : 'refused');\n` +
+        `  setInterval(() => {}, 1 << 30);\n` +
         `  yield* Effect.never;\n` +
         `})));\n`,
     )
     const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'], cwd: repoRoot() })
-    const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
+    const exited = new Promise<NodeJS.Signals | null>((resolve) =>
+      child.once('exit', (_code, signal) => resolve(signal)),
+    )
     await new Promise<void>((resolve, reject) => {
       let seen = ''
       child.stdout.on('data', (b: Buffer) => {
@@ -59,8 +62,8 @@ describe('a seed claim', () => {
     expect(refused.ok).toBe(false)
     if (!refused.ok) expect(refused.holder).toContain(`pid ${child.pid}`)
 
-    child.kill('SIGKILL')
-    await exited
+    expect(child.kill('SIGKILL')).toBe(true)
+    expect(await exited).toBe('SIGKILL')
     const taken = await Effect.runPromise(Effect.scoped(mine('verify-init')))
     expect(taken).toEqual({ ok: true })
   })
