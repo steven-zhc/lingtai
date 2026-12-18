@@ -1,15 +1,17 @@
-import { ticketStream } from '@lingtai/domain'
+import { parsePayload, reduceTicket, ticketStream } from '@lingtai/domain'
 /** The seeds against the memory store: the history a seed states is one the record functions can reach. */
+import { allowedResolutions } from '@lingtai/domain/wait'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { listPrs, readDraft } from '@lingtai/project'
+import { rerunStepFirstAmongSavedWork } from '../../apps/board/src/lib/saved-fix-work.ts'
 import { parseSeedMd } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { argsOf, attemptArgs, prTakenArgs, projectArgs, ticketArgs } from '../seeds/lib/args.ts'
+import { argsOf, attemptArgs, prTakenArgs, projectArgs, ticketArgs, waitArgs } from '../seeds/lib/args.ts'
 import { projectNamed } from '../seeds/lib/main.ts'
-import { NeedsFirst, attempt, homeOf, prHistory, project, ticket } from '../seeds/lib/seeds.ts'
-import { attemptTaken, prHistoryTaken, projectTaken, ticketTaken } from '../seeds/lib/taken.ts'
+import { NeedsFirst, attempt, homeOf, prHistory, project, ticket, wait } from '../seeds/lib/seeds.ts'
+import { attemptTaken, prHistoryTaken, projectTaken, ticketTaken, waitTaken } from '../seeds/lib/taken.ts'
 
 type Store = ReturnType<typeof createMemoryEventStore>
 const recipes: string[] = []
@@ -179,6 +181,97 @@ describe('ticket and attempt', () => {
     // PR 1 and PR 2 each landed a ticket of their own, numbered after the two above.
     expect((await Effect.runPromise(readDraft('demo', store))).map((d) => d.ticket)).toEqual(['4'])
     await no(prHistoryTaken({ project: 'demo', merged: [2], closed: [] }, t))
+    await no(waitTaken({ project: 'demo', ticket: '2' }, t))
+  })
+})
+
+describe('wait', () => {
+  const chain = async (shape: Parameters<typeof attempt>[0] extends infer A ? Partial<A> : never) => {
+    const store = createMemoryEventStore()
+    const env = envOf(store)
+    await go(project({ project: 'demo' }, env))
+    await go(ticket({ project: 'demo', number: '1' }, env))
+    await go(attempt({ project: 'demo', ticket: '1', home: '/h', ...shape } as never, env))
+    return { store, env }
+  }
+  const claimOf = async (store: Store) =>
+    (await store.read(ticketStream('demo', '1'))).find((e) => e.type === 'TicketClaimed')!.data as { runId: string }
+
+  it('leaves the ticket blocked on a person, with the five decisions a red build allows', async () => {
+    const { store, env } = await chain({ red: 'build', evidence: 'build failed: 3 tests' })
+    await go(wait({ project: 'demo', ticket: '1' }, env))
+    const { runId } = await claimOf(store)
+    const state = reduceTicket(await store.read(ticketStream('demo', '1')))
+    expect(state.lifecycle).toMatchObject({ status: 'blocked' })
+    const reason = (state.lifecycle as any).reason ?? (state.lifecycle as any).wait?.reason
+    expect(reason).toMatchObject({
+      _tag: 'ProposedEscalated',
+      run: { runId },
+      proposal: { _tag: 'BuildRed', output: 'build failed: 3 tests' },
+    })
+    const tags = allowedResolutions(reason)
+    expect(tags).toEqual(['StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close', 'FixRefusal', 'RedoStep'])
+    expect(rerunStepFirstAmongSavedWork(tags)).toEqual([
+      'FixRefusal',
+      'RedoStep',
+      'StartNewAttempt',
+      'EditBodyAndStartNewAttempt',
+      'Close',
+    ])
+  })
+
+  it('routes on the pass stream naming the red StepEnded, without repeating its output', async () => {
+    const { store, env } = await chain({ red: 'build' })
+    await go(wait({ project: 'demo', ticket: '1' }, env))
+    const { runId } = await claimOf(store)
+    const rows = await store.read(runId)
+    const red = rows.filter((e) => e.type === 'StepEnded').at(-1)!
+    const routed = rows.at(-1)!
+    expect(routed.type).toBe('ProposalRouted')
+    const data = routed.data as any
+    expect(data.offer.ended).toEqual({ version: red.version, action: 'test' })
+    expect(data.offer.proposal).toEqual({ _tag: 'BuildRed' })
+    expect(parsePayload('ProposalRouted', data)).toEqual(data)
+    expect(data.decision._tag).toBe('Escalated')
+  })
+
+  it('refuses each attempt it cannot make a build-red wait of, naming the case', async () => {
+    const refusal = async (shape: Record<string, unknown>) => {
+      const { env } = await chain(shape)
+      const e = await go(Effect.flip(wait({ project: 'demo', ticket: '1' }, env)))
+      expect(e).toBeInstanceOf(NeedsFirst)
+      return e.message
+    }
+    expect(await refusal({ until: 'review' })).toMatch(/still running at proposed/)
+    expect(await refusal({ red: 'review' })).toMatch(/red review/)
+    const store = createMemoryEventStore()
+    const env = envOf(store)
+    await go(project({ project: 'demo' }, env))
+    expect((await go(Effect.flip(wait({ project: 'demo', ticket: '1' }, env)))).message).toMatch(/ticket seed first/)
+    await go(ticket({ project: 'demo', number: '1' }, env))
+    expect((await go(Effect.flip(wait({ project: 'demo', ticket: '1' }, env)))).message).toMatch(/no attempt/)
+  })
+
+  it('refuses a second wait and a reason that is not the red evidence', async () => {
+    const { env } = await chain({ red: 'build', evidence: 'e1' })
+    const other = await go(Effect.flip(wait({ project: 'demo', ticket: '1', reason: 'else' }, env)))
+    expect(other.message).toMatch(/reason is the red build's own evidence/)
+    await go(wait({ project: 'demo', ticket: '1', reason: 'e1' }, env))
+    const twice = await go(Effect.flip(wait({ project: 'demo', ticket: '1' }, env)))
+    expect(twice).toBeInstanceOf(NeedsFirst)
+    expect(twice.message).toMatch(/already routed/)
+  })
+
+  it('answers not taken before the seed and taken after it', async () => {
+    const { store, env } = await chain({ red: 'build', evidence: 'e1' })
+    const t = taken(store)
+    await go(Effect.flip(waitTaken({ project: 'demo', ticket: '1' }, t)))
+    await go(wait({ project: 'demo', ticket: '1' }, env))
+    await go(waitTaken({ project: 'demo', ticket: '1' }, t))
+    await go(waitTaken({ project: 'demo', ticket: '1', reason: 'e1' }, t))
+    await go(Effect.flip(waitTaken({ project: 'demo', ticket: '1', reason: 'other' }, t)))
+    expect(waitArgs(['--project', 'demo', '--ticket', '1', '--reason', ''])).toEqual({ project: 'demo', ticket: '1' })
+    expect(waitArgs(['--project', 'demo'])).toHaveProperty('refused')
   })
 })
 

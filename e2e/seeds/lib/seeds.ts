@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 // steps are appended only inside `runPass`. A seed never writes a projection's table or a snapshot. A
 // record function that refuses answers `false` and writes nothing, so every call here turns a refusal
 // into a failure that names the seed, the call and the PR.
-import { landTicketEffect } from '@lingtai/conductor/ticket'
+import { holdTicketEffect, landTicketEffect } from '@lingtai/conductor/ticket'
 import { attemptStream, parsePayload, ticketStream } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
 import {
@@ -21,6 +21,7 @@ import {
 import { Effect } from 'effect'
 
 import { DEFAULT_RED_EVIDENCE, attemptEvents, longWorktree, type Step } from './attempt.ts'
+import { buildRedRoute } from './wait.ts'
 
 /** What a seed is given: the store, and the writes that are not events. */
 export interface SeedEnv {
@@ -181,6 +182,45 @@ export const attempt = (
     })
     // One append: a process that dies partway leaves the whole attempt or none of it.
     yield* Effect.tryPromise({ try: () => env.store.append(claim.runId, 0, events), catch: toError })
+  })
+
+/**
+ * A ticket whose attempt stopped at a red `build` and was handed to a person: the `ProposalRouted` the conductor
+ * appends on the `pass-` stream, then the `WaitStarted` on the ticket (`holdTicketEffect`, the call `conduct.ts` makes).
+ * The attempt must be the one `attempt --red build` leaves — its last event a refused `build` — and anything else is
+ * refused by name. The reason a person is shown is the red step's own evidence, as it is for the conductor.
+ */
+export const wait = (args: { project: string; ticket: string; reason?: string }, env: SeedEnv) =>
+  Effect.gen(function* () {
+    const { store } = env
+    const claim = yield* claimOf(args.project, args.ticket, store)
+    const rows = yield* Effect.tryPromise({ try: () => store.read(claim.runId), catch: toError })
+    const at = `${args.project}#${args.ticket}`
+    const last = rows[rows.length - 1]
+    const needs = (what: string) => Effect.fail(new NeedsFirst(`ticket ${at}: ${what}`))
+    if (last === undefined) return yield* needs('it has no attempt; run the attempt seed with --red build first')
+    if (last.type === 'ProposalRouted') return yield* needs('its attempt is already routed; a wait is made once')
+    if (last.type === 'StepStarted') {
+      const step = (last.data as { step: string }).step
+      return yield* needs(`the attempt is still running at ${step}; make it with --red build`)
+    }
+    const outcome = (last.data as { outcome?: { step: string; actions: any[] } }).outcome
+    const action = outcome?.actions[0]
+    if (last.type !== 'StepEnded' || outcome === undefined || action?.result?.assessment?.verdict !== 'refused') {
+      return yield* needs('its attempt did not stop at a red step; make it with --red build')
+    }
+    if (outcome.step !== 'build') {
+      return yield* needs(`its attempt stopped at a red ${outcome.step}, and only a red build is made a wait`)
+    }
+    const evidence = action.evidence as string
+    if (args.reason !== undefined && args.reason !== evidence) {
+      return yield* needs(
+        `reason is the red build's own evidence (${JSON.stringify(evidence)}); change it with the attempt seed's --evidence`,
+      )
+    }
+    const { routed, reason } = buildRedRoute(claim.runId, evidence, last.version)
+    yield* Effect.tryPromise({ try: () => store.append(claim.runId, rows.length, [routed]), catch: toError })
+    yield* holdTicketEffect(ticketStream(args.project, args.ticket), { waitId: randomUUID(), reason }, store)
   })
 
 /** PRs that ended: each `merged` or `closed`, in the order of their numbers. */
