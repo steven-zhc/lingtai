@@ -196,18 +196,8 @@ interface Request {
 }
 
 /** Forks an Effect into the serve scope's fiber set. */
-type Fork = (effect: Effect.Effect<void>) => Fiber.Fiber<void>
+export type Fork = (effect: Effect.Effect<void>) => Fiber.Fiber<void>
 type RunPromise = (effect: Effect.Effect<void>) => Promise<void>
-
-/** Whether a line is a `run` request. The cheap test first: a hook line is the hot path and is never parsed twice. */
-function asksToRun(line: string): boolean {
-  if (!line.includes('"run"')) return false
-  try {
-    return (JSON.parse(line) as Request).run !== undefined
-  } catch {
-    return false
-  }
-}
 
 /** What the socket writes for one line. */
 export type Answer =
@@ -374,13 +364,46 @@ export function createHookServer(options: HookServerOptions, runPromise: RunProm
    * One line in, one answer out, with no socket: parse, then `decide` or `runDeclared`. A defect is answered
    * fail-closed; an interruption is not answered at all.
    */
-  const answer = (line: string): Effect.Effect<Answer> =>
-    Effect.sync(() => JSON.parse(line) as Request).pipe(
-      Effect.flatMap((request): Effect.Effect<Answer> =>
-        request.run === undefined ? decide(request) : runDeclared(request),
-      ),
+  const answerOf = (request: Request): Effect.Effect<Answer> =>
+    Effect.suspend(() => (request.run === undefined ? decide(request) : runDeclared(request))).pipe(
       Effect.catchDefect((err) => Effect.succeed({ allow: false, reason: `lingtai-hook: ${redact(String(err))}` })),
     )
+
+  const answer = (line: string): Effect.Effect<Answer> =>
+    Effect.sync(() => JSON.parse(line) as Request).pipe(
+      Effect.flatMap(answerOf),
+      Effect.catchDefect((err) => Effect.succeed({ allow: false, reason: `lingtai-hook: ${redact(String(err))}` })),
+    )
+
+  /**
+   * One line off a socket: parsed once, so what is answered and what is tracked are the same classification. Every
+   * line is forked, so none waits behind another. A `run` request's fiber goes into `asked`, which the caller
+   * interrupts when the client hangs up (#1848); a hook line is never tracked, since one cut off mid-append would
+   * leave the stream's version out of step.
+   */
+  const dispatch = (
+    line: string,
+    fork: Fork,
+    write: (reply: Answer) => void,
+    asked: Set<Fiber.Fiber<void>>,
+  ): Fiber.Fiber<void> => {
+    let request: Request | undefined
+    try {
+      request = JSON.parse(line) as Request
+    } catch {
+      request = undefined
+    }
+    const fiber = fork(
+      (request === undefined || request === null ? answer(line) : answerOf(request)).pipe(
+        Effect.flatMap((reply) => Effect.sync(() => write(reply))),
+      ),
+    )
+    if (request !== undefined && request !== null && request.run !== undefined) {
+      asked.add(fiber)
+      fiber.addObserver(() => asked.delete(fiber))
+    }
+    return fiber
+  }
 
   const flushEffect = (runId: string) =>
     Effect.gen(function* () {
@@ -421,7 +444,7 @@ export function createHookServer(options: HookServerOptions, runPromise: RunProm
     // Run on the serve scope's fiber set, so the scope closing interrupts it.
     flush: (runId) => runPromise(flushEffect(runId)),
   }
-  return { hook, decide, answer }
+  return { hook, decide, answer, dispatch }
 }
 
 /**
@@ -448,7 +471,7 @@ export const serveHookServer = Effect.fn('agent.serve')(function* (options: Hook
   const set = yield* FiberSet.make<void, never>()
   const fork: Fork = yield* FiberSet.runtime(set)<never>()
   const runPromise: RunPromise = yield* FiberSet.runtimePromise(set)<never>()
-  const { hook, answer } = createHookServer(options, runPromise)
+  const { hook, dispatch } = createHookServer(options, runPromise)
   const sockets = new Set<Socket>()
 
   yield* Effect.acquireRelease(
@@ -473,21 +496,14 @@ export const serveHookServer = Effect.fn('agent.serve')(function* (options: Hook
             buffer = buffer.slice(nl + 1)
             // A defect is answered fail-closed; an interruption is not answered
             // at all, so a hook cut off by the scope sees no reply and exits 2.
-            const fiber = fork(
-              answer(line).pipe(
-                Effect.flatMap((reply) =>
-                  Effect.sync(() => {
-                    socket.write(`${JSON.stringify(reply)}\n`)
-                  }),
-                ),
-              ),
+            dispatch(
+              line,
+              fork,
+              (reply) => {
+                socket.write(`${JSON.stringify(reply)}\n`)
+              },
+              asked,
             )
-            // A client that hangs up stops the command it asked for, not leaves it running on the host (#1848).
-            // Only a `run` line: a hook line cut off mid-append would leave the stream's version out of step.
-            if (asksToRun(line)) {
-              asked.add(fiber)
-              fiber.addObserver(() => asked.delete(fiber))
-            }
           }
         })
         socket.on('error', () => {

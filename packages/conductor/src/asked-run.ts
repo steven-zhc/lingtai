@@ -26,9 +26,6 @@ const DEFAULT_TIMEOUT = '15m'
  */
 export const CLIENT_GRACE_MS = 30_000
 
-/** The longest a foreground Bash tool call of Claude Code may run. */
-export const BASH_TOOL_MAX_MS = 600_000
-
 /** A `build:` action the agent may ask for. */
 export interface Askable {
   readonly name: string
@@ -131,8 +128,6 @@ export function askedBrief(build: readonly StepAction[], wiring: AskWiring): str
   const names = askable(build)
   if (names.length === 0)
     return '**Commands you can ask Lingtai to run:** this project declares no command you can ask for.'
-  const reachable = names.filter((action) => action.timeoutMs + CLIENT_GRACE_MS <= BASH_TOOL_MAX_MS)
-  const tooLong = names.filter((action) => !reachable.includes(action))
   return [
     '**Commands you can ask Lingtai to run.** Your sandbox cannot start a local service, so a command that needs ' +
       'one cannot go green here. Lingtai will run the commands this recipe declares at `build:` on the host, in ' +
@@ -140,20 +135,15 @@ export function askedBrief(build: readonly StepAction[], wiring: AskWiring): str
       'and no others:',
     '',
     '```',
-    ...reachable.map((action) => `# ${action.name}: ${action.run}\n${askCommand(wiring, action)}`),
+    ...names.map((action) => `# ${action.name}: ${action.run}\n${askCommand(wiring, action)}`),
     '```',
     '',
-    "Run the line as it is, from your Bash tool, in the foreground. Set the Bash tool's timeout to the " +
-      '`LINGTAI_HOOK_RUN_TIMEOUT_MS` in the line, and never send it to the background: if the tool stops waiting, ' +
-      "Lingtai stops the command. The answer is the command's output, ending with a line " +
+    'Run the line as it is, from your Bash tool, in the foreground. If your Bash tool has a timeout of its own, set it ' +
+      'to at least the `LINGTAI_HOOK_RUN_TIMEOUT_MS` in the line, and never send it to the background: if the tool ' +
+      "stops waiting, Lingtai stops the command. The answer is the command's output, ending with a line " +
       "`lingtai-hook: <name> exited <code>`, and the exit code is the command's own. **An answer without that " +
-      'line means nothing ran**, whatever the exit code. One at a time: a second request while one runs is refused. ' +
-      'A command you edit (a `package.json` script) is the command that runs.',
-    ...(tooLong.length === 0
-      ? []
-      : [
-          '',
-          `Not askable from here, because its limit is longer than your Bash tool allows: ${tooLong.map((a) => a.name).join(', ')}.`,
-        ]),
+      'line does not tell you the command did not run**: the connection may have been lost after it started, and it ' +
+      'may already have changed files in your worktree. Look at the worktree before you ask again. One at a time: a ' +
+      'second request while one runs is refused. A command you edit (a `package.json` script) is the command that runs.',
   ].join('\n')
 }

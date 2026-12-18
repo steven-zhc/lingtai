@@ -4,7 +4,7 @@ import { Effect, Fiber } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { CLIENT_GRACE_MS, askCommand, askable, askedBrief, askedRun } from '../src/asked-run.ts'
-import { buildCommands, renderPrompt } from '../src/prompt.ts'
+import { buildCommands, renderPrompt, renderPromptParts } from '../src/prompt.ts'
 
 const action = (value: Record<string, unknown>) => value as unknown as StepAction
 
@@ -104,24 +104,33 @@ describe('the brief (#1848)', () => {
     )
     expect(brief).toContain('LINGTAI_HOOK_RUN_TIMEOUT_MS=150000 /opt/bin/lingtai-hook run lint')
     expect(brief).not.toContain('smoke')
-    expect(brief).toContain('An answer without that line means nothing ran')
+    expect(brief).toContain('does not tell you the command did not run')
+    expect(brief).not.toContain('means nothing ran')
   })
 
   it('says there is nothing to ask for when there is nothing', () => {
     expect(askedBrief([], wiring)).toContain('this project declares no command you can ask for')
   })
 
-  it('does not offer what the Bash tool cannot wait for', () => {
-    const slow = [action({ name: 'e2e', run: 'pnpm e2e', timeout: '30m' })]
+  it("offers every declared name whatever its limit, because the limit is one runtime's", () => {
+    const slow = [action({ name: 'e2e', run: 'pnpm e2e', timeout: '30m' }), action({ name: 'unit', run: 'pnpm test' })]
     const brief = askedBrief(slow, wiring)
-    expect(brief).not.toContain(askCommand(wiring, askable(slow)[0]!))
-    expect(brief).toContain('Not askable from here')
+    for (const a of askable(slow)) expect(brief).toContain(askCommand(wiring, a))
+    expect(brief).toContain(`LINGTAI_HOOK_RUN_TIMEOUT_MS=${900_000 + CLIENT_GRACE_MS} /opt/bin/lingtai-hook run unit`)
+    expect(brief).not.toContain('Not askable')
   })
 
   it('reaches the implement brief beside the bar, and the bar still comes from all three steps', () => {
-    const rendered = renderPrompt('{{body}}', { number: 1, title: 't', body: 'b' }, buildCommands(steps), '', '')
-    expect(rendered).not.toContain('Commands you can ask')
     const asked = askedBrief(steps.build, wiring)
-    expect(asked).toContain('Commands you can ask Lingtai to run')
+    const rendered = renderPromptParts('{{body}}', { number: 1, title: 't', body: 'b' }, buildCommands(steps), '', '', {
+      asked,
+    })
+      .map((part) => (typeof part === 'string' ? part : part.text))
+      .join('')
+    expect(rendered).toContain('Commands you can ask Lingtai to run')
+    expect(rendered).toContain(askCommand(wiring, askable(steps.build)[0]!))
+    expect(rendered).toContain('pnpm smoke')
+    const without = renderPrompt('{{body}}', { number: 1, title: 't', body: 'b' }, buildCommands(steps), '', '')
+    expect(without).not.toContain('Commands you can ask')
   })
 })
