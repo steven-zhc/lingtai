@@ -262,10 +262,10 @@ export function renderPromptParts(
   checks: readonly string[],
   failure = '',
   design = '',
-  at: { bodyAt?: { stream: string; version: number } } = {},
+  at: { bodyAt?: { stream: string; version: number }; asked?: string } = {},
 ): RecordPart[] {
   const drafted: RecordPart[] = design.trim() === '' ? [] : designBriefParts(design)
-  const checked = checksBrief(checks)
+  const checked = checksBrief(checks, at.asked)
   const parts: RecordPart[] = []
   let from = 0
   for (const match of template.matchAll(SLOTS)) {
@@ -370,7 +370,7 @@ export function buildCommands(steps: {
  * at most what the step had not yet committed, so the agent is asked to commit
  * each piece that works as it finishes it.
  */
-export function checksBrief(commands: readonly string[]): string {
+export function checksBrief(commands: readonly string[], asked = ''): string {
   const bar =
     commands.length === 0
       ? "This project's recipe declares no command at `build:`, `proposed:` or `merge:`. " +
@@ -409,6 +409,8 @@ export function checksBrief(commands: readonly string[]): string {
       'worktree is released with whatever is uncommitted in it — a commit is cheap and can be ' +
       'amended, and an uncommitted change is gone with the worktree. Never wait on a ' +
       'background task before there is a commit.',
+    // The commands this agent may ask Lingtai to run on the host (#1848), after the bar they are for.
+    ...(asked === '' ? [] : ['', asked]),
   ].join('\n')
 }
 

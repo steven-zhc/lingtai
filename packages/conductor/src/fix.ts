@@ -513,6 +513,8 @@ export function fixBriefParts(input: {
    * slower than this turn (`#319`).
    */
   checks: readonly string[]
+  /** The names the agent may ask Lingtai to run, and the command that asks (#1848). Absent, nothing is said. */
+  asked?: string
   /**
    * The ticket as it reads at this round. Context for the findings and never
    * the job handed over again: the cold reviewer held the change to it, so a
@@ -614,7 +616,7 @@ ${criterion}
 approve, is a commit — an attempt that ends with advice about the code produces
 nothing anyone can act on.
 
-${checksBrief(input.checks)}
+${checksBrief(input.checks, input.asked)}
 ${input.also === undefined || input.also === '' ? '' : `\n## Also for this project\n\n${input.also}\n`}
 ## If this is not yours to fix, declare \`Disputed\`
 
