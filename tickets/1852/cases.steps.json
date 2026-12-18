@@ -13,8 +13,8 @@
     "hash": "e52fa0c92ebf37feab5581d7683cfa1f6d1e158f31bf1a20dbf718751b272d31",
     "sentence": "Check that the content sits 16 pixels from the left edge and 16 pixels from the right edge of the window.",
     "steps": [
-      "check: the distance from the left edge of the window to the left edge of the content = 16",
-      "check: the distance from the right edge of the content to the right edge of the window = 16"
+      "check: the left edge of the page's main container, measured from the left edge of the window = 16",
+      "check: the right edge of the page's main container, measured from the right edge of the window = 16"
     ]
   },
   {
@@ -48,7 +48,7 @@
   {
     "hash": "82e07667e2ff68f514cced1949d0f83a1fb5ce0de32788f5974e4bae19727bce",
     "sentence": "Check that a single line runs under the title and its facts, and not two lines close together.",
-    "step": "check: the lines under the title and its facts count = 1"
+    "step": "check: the horizontal rules under the ticket title and its facts (computed bottom borders) count = 1"
   },
   {
     "hash": "9d517afaace3eb1a08d70c201364faee9d3b1aa1afcc63b9f099fa50338f37b8",
