@@ -115,6 +115,7 @@ export {
   type MergeActionSpec,
   type MergeStrategy,
 } from './merge-action.ts'
+export { VERIFICATION_PATH, onVerificationPath } from './verification-path.ts'
 export {
   makeVerifyAction,
   verifyPortDepsFrom,
