@@ -159,11 +159,30 @@ width of its column, and 12px between it and the next. Its inner dividers are
 `1px solid var(--surface-2)`; a row that closes it, such as *The whole ticket
 ↓* or an attempt's record, is divided from it by `1px solid var(--rule)`.
 
+**The page spans the window, as every other page does** (2026-12-18):
+no `max-width`, no centring, and no canvas grid in any state — the waiting and
+resolved pages lose theirs. Its edges are the *Gutter*'s. Under the title and
+its facts line is **one** `1px solid var(--rule)` rule across the content's
+width; it is the only rule that crosses the page.
+
+![A landed ticket's page across the window](ticket-page-wide-landed.png)
+
+![A ticket waiting on you, across the window](ticket-page-wide-waiting.png)
+
 **The page is two columns** (ADR 0118 §2): `minmax(0, 1fr)` on the left and
 360px on the right, 16px apart, the right column sticky at the top of the
 viewport. Below 1000px they stack, left above right. The left holds the
 state's panel and then the attempt; the right holds the ticket, the ticket so
 far, where it is and Discussion.
+
+**One frame, one rule.** A panel is never drawn inside another panel: the
+ticket's *Problem*, *Want* and *Watch out*, *Where it is*'s facts and
+Discussion's thread sit in their panel's own frame, not in a second box
+inside it. A panel's first block carries no top rule, since the frame is
+already there, and a rule never follows another with nothing between them —
+the attempt's header rule is not followed by a second one over its first row,
+and *Your decision* has no rule over it, since its cards are framed. No block
+carries a full-height accent stripe down the page's left edge.
 
 The **stepper** is a panel's top edge with no bottom border, joined to the
 attempt's panel under it: `←` and `→` as small bordered buttons, *Attempt N*
