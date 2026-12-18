@@ -5,7 +5,7 @@
 import type { Envelope } from '@lingtai/domain'
 import { describe, expect, it } from 'vitest'
 
-import { lastEndedBuiltByVerify } from '../src/conduct.ts'
+import { lastEndedBuiltByVerify, observedOnOf } from '../src/conduct.ts'
 
 const ended = (step: string, plugin: string): Envelope =>
   ({
@@ -28,5 +28,36 @@ describe('whether the last visit to end was a build a red verify: stopped', () =
 
   it('is false for a stream with no build', () => {
     expect(lastEndedBuiltByVerify([ended('implement', 'agent')])).toBe(false)
+  })
+})
+
+describe('the commits a red was observed on (#1840)', () => {
+  const verifyRed = (onSha: string): Envelope =>
+    ({
+      type: 'StepEnded',
+      data: {
+        runId: 'r',
+        outcome: { step: 'build', actions: [{ plugin: 'verify', onSha, result: { _tag: 'NotDone' } }] },
+      },
+    }) as unknown as Envelope
+  const signoff = (): Envelope =>
+    ({
+      type: 'StepEnded',
+      data: {
+        runId: 'r',
+        outcome: {
+          step: 'build',
+          actions: [{ plugin: 'conductor', name: 'conductor:judge', onSha: 'ffff', result: { _tag: 'Completed' } }],
+        },
+      },
+    }) as unknown as Envelope
+
+  it('is the refusing verify action’s, past the conductor’s signoff appended when the ticket waits', () => {
+    expect(observedOnOf([verifyRed('abc1234'), signoff()])).toEqual(['abc1234'])
+  })
+
+  it('is empty where the verify action did not know its commit', () => {
+    expect(observedOnOf([verifyRed(''), signoff()])).toEqual([])
+    expect(lastEndedBuiltByVerify([verifyRed('')])).toBe(true)
   })
 })

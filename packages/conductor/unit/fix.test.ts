@@ -1938,3 +1938,34 @@ describe('the fix brief puts what the agent must follow before anything long (#1
     expect(text.indexOf('```diff')).toBeGreaterThan(text.lastIndexOf('```outcome'))
   })
 })
+
+describe('the brief says which commit an acceptance red was observed on (#1840)', () => {
+  const base = {
+    refusal: { on: 'output', output: 'case 1 failed' } as const,
+    round: 1,
+    of: 2,
+    action: 'verify',
+    diff: '+x\n',
+    diffBytes: 1_000,
+    checks: ['pnpm test'],
+    ticket: TICKET,
+  }
+  const text = (parts: readonly PromptPart[]) => parts.map((p) => (typeof p === 'string' ? p : p.text)).join('')
+
+  it('is one plain line before the evidence, and never inside it', () => {
+    const parts = fixBriefParts({ ...base, observedOn: ['abcdef0123456789'] }) as PromptPart[]
+    expect(text(parts)).toContain('This was observed on commit `abcdef0`.')
+    expect(parts.filter((p) => typeof p !== 'string' && p.text.includes('abcdef0'))).toEqual([])
+    expect(text(parts).indexOf('abcdef0')).toBeLessThan(text(parts).indexOf('case 1 failed'))
+  })
+
+  it('names both where two differ, and is absent for none', () => {
+    expect(text(fixBriefParts({ ...base, observedOn: ['aaaaaaa1', 'bbbbbbb2'] }) as PromptPart[])).toContain(
+      'observed on commits `aaaaaaa` and `bbbbbbb`.',
+    )
+    expect(text(fixBriefParts({ ...base, observedOn: [] }) as PromptPart[])).not.toContain('observed on')
+    expect(text(fixBriefParts(base) as PromptPart[])).toBe(
+      text(fixBriefParts({ ...base, observedOn: [] }) as PromptPart[]),
+    )
+  })
+})

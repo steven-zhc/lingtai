@@ -44,6 +44,7 @@ const dispute = (tag: 'ImplementerDisagrees' | 'CasesDisagrees', sentence = 'the
   })
 
 const material: AcceptanceMaterial = {
+  observedOn: [],
   header: '',
   environment: null,
   lines: [
