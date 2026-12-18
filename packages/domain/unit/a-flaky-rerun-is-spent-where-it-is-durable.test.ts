@@ -119,4 +119,35 @@ describe("a landing is the attempt's from its StepRedone, and spends nothing (#1
     expect(reduceAttempt([landed()]).landing).toBe('')
     expect(reduceAttempt([redone('crash')]).landing).toBeUndefined()
   })
+
+  const ended = (e: ReturnType<typeof makeStream>, plugins: readonly ('run' | 'verify')[], reached: boolean) =>
+    e('StepEnded', {
+      runId: 'r1',
+      outcome: {
+        step: 'build',
+        round: 0,
+        actions: plugins.map((plugin, i) => ({
+          plugin,
+          name: plugin,
+          onSha: 'sha',
+          evidence: '',
+          yields: 'verdict',
+          result:
+            i === 0 && !reached
+              ? { _tag: 'Completed', assessment: { verdict: 'refused', findings: [] } }
+              : plugin === 'verify' && !reached
+                ? { _tag: 'NotReached' }
+                : { _tag: 'Completed', assessment: { verdict: 'accepted', findings: [] } },
+        })),
+      },
+    })
+
+  it('is kept by a build `pnpm test` stopped before its verify, and spent by the build whose verify ran', () => {
+    const e = makeStream('attempt-r1')
+    const row = landed('the implementer disputed: x\nruling: line 3 is tooling: down')
+    const stopped = reduceAttempt([row, ended(e, ['run', 'verify'], false)])
+    expect(stopped.landing).toBe('the implementer disputed: x\nruling: line 3 is tooling: down')
+    const verified = reduceAttempt([row, ended(e, ['run', 'verify'], true)])
+    expect(verified.landing).toBeUndefined()
+  })
 })

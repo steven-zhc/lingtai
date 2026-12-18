@@ -507,6 +507,16 @@ export function verifiedOn(outcome: StepOutcome): readonly string[] {
   return shas.filter((sha, i) => shas.indexOf(sha) === i)
 }
 
+/**
+ * Whether a `build`'s `verify:` ran (#1859): a `verify` action that was reached. A landing is spent by the `verify` it told
+ * to land, so a `build` an earlier `run:` check stopped before it never consumed it.
+ */
+export function verifyRan(outcome: StepOutcome): boolean {
+  return (
+    outcome.step === 'build' && outcome.actions.some((a) => a.plugin === 'verify' && a.result._tag !== 'NotReached')
+  )
+}
+
 function lastDecidingIndex(actions: Action[]): number {
   for (let i = actions.length - 1; i >= 0; i--) {
     if (actions[i]!.result._tag !== 'NotReached') return i

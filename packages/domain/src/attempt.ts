@@ -17,7 +17,7 @@ import { z } from 'zod'
  * the verdicts that match the current head. Nothing has to remember to
  * invalidate anything; a new head simply has no verdicts yet.
  */
-import { isReached, reviewSummaryOf, type Reached, type StepOutcome } from './action.ts'
+import { isReached, reviewSummaryOf, verifyRan, type Reached, type StepOutcome } from './action.ts'
 import { type BlockedLine, mergeBlocked } from './blocked-line.ts'
 import type { Envelope } from './envelope.ts'
 import type { Invocation, PayloadOf, RunFailureKind, RuntimeId, Severity, SpentFor } from './events.ts'
@@ -885,9 +885,10 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         }
       }
       const ended = d.outcome.step
-      // #1859: a landing is the one `build` it told to land; that build's end spends it, so a later red is judged on its own.
+      // #1859: a landing is the one `build` it told to land; the `verify` that build ran spends it, so a later red is judged on
+      // its own. A build an earlier `run:` check stopped before `verify` spent nothing: the redo that follows still lands.
       const { landing: _landing, ...kept } = next
-      return { ...(ended === 'build' ? kept : next), ...at, step: state.step?.step === ended ? null : state.step }
+      return { ...(verifyRan(d.outcome) ? kept : next), ...at, step: state.step?.step === ended ? null : state.step }
     }
 
     case 'StepsResolved': {

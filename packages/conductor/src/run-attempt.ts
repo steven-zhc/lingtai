@@ -104,6 +104,7 @@ import { FAILED } from '@lingtai/actions/spans'
 import {
   decidingAction,
   stoppedByVerify,
+  verifyRan,
   decideRoute,
   disputedOf,
   nextOfIn,
@@ -1078,7 +1079,7 @@ export interface AttemptOptions {
     readonly blockedRerunsSpent?: number
     /** The tooling lines the stream already holds as filed and blocked (#1826): a continuation passes them in `build` as the attempt did. */
     readonly blockedLines?: readonly BlockedLine[]
-    /** Set once a `land-not-passed` rerun is on the stream (#1859): every `build` after it lands a `brief` ticket's red; the words go to the PR. */
+    /** Set once a `land-not-passed` rerun is on the stream (#1859): the one `build` whose `verify` runs after it lands a `brief` ticket's red, and a continuation passes it until then; the words go to the PR. */
     readonly landing?: string
     /** The keys of the lines a judge has ruled on a second time (#1827): once per line per attempt, so a continuation keeps them. */
     readonly reRuledSpent?: readonly string[]
@@ -1857,8 +1858,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       steps.push(visit)
       if (visit.step === 'build') {
         acceptanceOnceNext = false
-        // #1859: the landing is spent by the one `build` it was told to land; a later red is judged on its own rounds.
-        landing = undefined
+        // #1859: the landing is spent by the `verify` of the one `build` it was told to land; a later red is judged on its own
+        // rounds. A build an earlier `run:` check stopped before `verify` spent nothing, so the redo that follows still lands.
+        if (visit.outcome === undefined || verifyRan(visit.outcome)) landing = undefined
       }
       if (visit.ending.head !== undefined) onSha = visit.ending.head
       resolveApproval()
@@ -2482,7 +2484,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // `prepared`'s own visit, or this one's context when nothing recorded it: the step is run whole.
             const visit = (lastVisit as typeof lastVisit) ?? { context: contextFor(), reached: [...steps] }
             // #1825: a judge read a red acceptance as flaky; the build runs again, no agent and no round spent.
-            // #1859: a landing spends none of these; it is told to land, and keeps that for the rest of the attempt.
+            // #1859: a landing spends none of these; it is told to land, and keeps that until the `verify` of a `build` has run, never longer.
             const landingWords =
               next.step === 'build' && next.landing === true
                 ? [

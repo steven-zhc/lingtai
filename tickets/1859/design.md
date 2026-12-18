@@ -50,10 +50,10 @@ deps.brief === true && (context.fixRoundsLeft === 0 || <landing>)
 
 Keep the `deps.brief === true` check there. Even a wrong route can't land a spec ticket, because 0132 §8's one place a red becomes a pass stays where it is.
 
-**6. Make the landing durable and sticky for the attempt.**
+**6. Make the landing durable, and one `build`'s.**
 - Record it on the rerun's `StepRedone`, as `blocked` is: add a new `cause` value next to `'acceptance-blocked'` (`packages/domain/src/events.ts:1964-1973`).
-- Fold it in `attempt.ts`, beside the `acceptance-blocked` fold (`:692-698`). That way a continuation after a restart still has it, and every later `build` in the attempt carries the flag, as `blockedLines` does (`run-attempt.ts:1808`).
-- Sticky, not once-only. If `review` then buys a round, the round's `build` lands its red too, rather than reaching a second dead end that has no landing left. It ends because each red it meets becomes a pass.
+- Fold it in `attempt.ts`, beside the `acceptance-blocked` fold (`:692-698`). That way a continuation after a restart still has it, and the `build` it began carries the flag until it is spent.
+- One build's, not attempt-wide. The landing is spent by the `verify` of the `build` it told to land (`StepEnded` of a `build` whose `verify` was reached). A `build` an earlier `run:` check stopped before `verify` spends nothing, so a redo of it still lands. Once spent, a later red (say after `review` buys a round) is judged on its own rounds and is never waived while fix rounds are left.
 - Like `rerun-blocked`, it spends no `stepRedos` (`run-attempt.ts:1929-1930`).
 
 **7. Put the dispute and the ruling into `AcceptanceNotPassed.reason`.**
@@ -91,7 +91,8 @@ This pass's instructions say a superseding decisions file rather than an edit. T
 - **`packages/conductor/unit/run-attempt.test.ts`.**
   - The landing's `StepRedone` carries the new cause.
   - The next `build`'s context carries the flag.
-  - A fix round after it also lands.
+  - A fix round after the landing's `verify` does not land: the flag is spent.
+  - A landing `build` stopped by its `run:` check keeps the flag for the redo.
 - **`verify-action`'s unit tests.**
   - The flag lands a brief red with `acceptance.why: 'red'` and the lines.
   - Spec or `null` with the flag set is still `failed`.
