@@ -87,8 +87,13 @@ export const proposeBaseFix = (options: {
   return Effect.gen(function* () {
     const events = yield* read
     const state = stateOf(events)
-    if (!('red' in state) || state.red.fix !== null) return
+    if (!('red' in state)) return
     const red = state.red
+    if (red.fix !== null) {
+      // Opened already, by the first ticket to meet this red: name it, open nothing (#1837).
+      options.note(`base: fix(base) #${red.fix.externalRef} is already open to make ${base} green`)
+      return
+    }
 
     const ref: ProposedRef = yield* tickets.propose({
       key: red.key,

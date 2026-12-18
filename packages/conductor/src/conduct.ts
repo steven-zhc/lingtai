@@ -105,6 +105,7 @@ import {
   type ImplementOutcome,
   type ProjectState,
 } from '@lingtai/domain'
+import { baseFixText, baseRedWaysBack } from '@lingtai/domain'
 import { casesCheckOf, stepsPathBeside, withCasesCheck, type CasesCheck } from '@lingtai/domain'
 import { ANSWER_SCHEMAS, environmentOfEvidence, evidenceHeaderOf, readEvidenceOfRed } from '@lingtai/domain'
 import { estimateRow } from '@lingtai/domain/rate-card'
@@ -5216,6 +5217,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 baseSha,
                 evidence: answer.evidence,
                 boundary: answer.boundary,
+                fix: 'red' in named ? named.red.fix : null,
               },
             }
           }
@@ -7434,7 +7436,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       // until the base moves.
       if (pass.end._tag === 'Requeued' && pass.end.cause._tag === 'BaseRed') {
         const cause = pass.end.cause
-        const why = `the base is red: \`${cause.command}\` fails on ${cause.base} at ${cause.baseSha.slice(0, 7)}; taken again once ${cause.base} moves`
+        // Read once, never retried: this is a sentence, and a release does not wait on a read (#1266). An unread or
+        // clear state counts as no fix ticket yet.
+        const named = yield* baseStateEffect({ store, project, base: attemptBase(), recipe })
+        const fix = 'red' in named ? named.red.fix : null
+        const why = `the base is red: \`${cause.command}\` fails on ${cause.base} at ${cause.baseSha.slice(0, 7)}; ${baseFixText(fix, cause.base)}, and this ticket is ${baseRedWaysBack(cause.base)}`
         log(why)
         runLog.note('base', why)
         yield* release(why, cause)

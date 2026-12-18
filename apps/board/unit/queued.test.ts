@@ -21,7 +21,7 @@ import {
   type QueueEntry,
 } from '../src/lib/board.ts'
 import { lockStanding } from '../src/lib/lock-marks.ts'
-import { runNowCaption, type QueuedView } from '../src/lib/queued.ts'
+import { NOT_OFFERED, runNowCaption, type QueuedView } from '../src/lib/queued.ts'
 
 function queued(over: Partial<TaskCard> & { issue: string; kind: string }): TaskCard {
   return {
@@ -263,6 +263,14 @@ describe('the Queued column, grouped by epic (#956)', () => {
  * indistinguishable from the other two because they said nothing about *when*
  * either.
  */
+describe('the skip reason for a red base (#1837)', () => {
+  it('says both ways back, and tells nobody to do anything', () => {
+    expect(NOT_OFFERED['base-red']).toContain('build command')
+    expect(NOT_OFFERED['base-red']).toContain('moves')
+    expect(NOT_OFFERED['base-red']).not.toContain('start-new-attempt')
+  })
+})
+
 describe('what a Queued card says about whether it will come back', () => {
   const held = new Date('2026-09-09T04:32:00Z')
   const now = Date.parse('2026-09-09T04:00:00Z')
