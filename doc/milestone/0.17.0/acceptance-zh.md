@@ -755,4 +755,6 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 12-18 4.3 | 已改文档 | 讨论由哪个 agent 回答，那一行在 `/p/<project>/recipe` 的 *Discussions*；`/setup` 是 404 |
 | Studio | 12-18 8.1 | 待定 | 手工合并的提交主题不是 `Merge branch 'agent/N' into HEAD`，发版说明数不到 #1821、#1846、#1861。要么以后手工合并用这个主题（`git merge --no-ff -m "Merge branch 'agent/N' into HEAD"`），要么解析器也认 `into <个人分支>` |
 | Studio | 12-18 | 已知 | 删掉的 `locallibrary` 项目 doctor 还报三条 problem（*refused by the last turn*、recipe 不解析、环境读不了）；没有“移除项目”的命令 |
+| Studio | 12-18 1.6 | 已开票 | Django #1 第 0 轮 build（`manage.py test` + 验收）全绿；review 的 blocker 修完后，同样的用例两轮红在“2 of 3 copies”：`bookinstance` 的 `taken-if` 只问“有没有这样一本”，第二条要同样状态副本的 `given:` 被当成已有而跳过。判官判 cases，cases agent 提异议，停下等人（约 $3.3）。技能没讲“同一种数据会有好几个”→ #1875。项目这边用 `seed write` 给 `bookinstance` 加了 `imprint` 参数，`start-new-attempt` 重来 |
+| Studio | 12-18 1B | 待定 | daemon 重启后自己领了 Express 项目票表里的旧 #1，两次 attempt 都停在 implement：第一次 cases agent 报 *missing-seed*（Express 的 `bookinstance` 种子只造 Loaned 的副本），第二次 cases 有 runner 做不了的步骤；写代码的 agent 在沙箱里起不了内存 MongoDB（`listen EPERM`，#1848 未落地）。没再花钱 |
 | | | | |
