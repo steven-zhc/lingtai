@@ -369,10 +369,16 @@ const answer = Command.make(
     ),
 ).pipe(Command.withDescription(definitionOf('answer').task))
 
+/** What `now` prints for a missing project's or issue's refusal: what it does, then each spelling. */
+export const NOW_USAGE = [
+  definitionOf('now').task,
+  ...definitionOf('now').usage.filter((l) => l.startsWith('lingtai ')),
+].join('\n')
+
 const now = Command.make(
   'now',
   {
-    project: projectArg,
+    project: Argument.String('project').pipe(Argument.optional),
     second: Argument.String('issue').pipe(Argument.optional),
     issue: integerOption('now', 'issue').pipe(Flag.optional),
     json,
@@ -382,9 +388,12 @@ const now = Command.make(
     answerWith('now', args, () =>
       Effect.gen(function* () {
         const issue = args.issue._tag === 'Some' ? args.issue.value : Number(given(args.second) ?? Number.NaN)
-        if (!Number.isInteger(issue)) return refusal(2, 'usage', 'lingtai now <project> --issue <n>')
+        if (!Number.isInteger(issue)) return refusal(2, 'usage', NOW_USAGE)
+        const pr = yield* lift(() => import('./pr.ts'))
+        const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects, 'now')
+        if ('refused' in chosen) return chosen.refused
         const { nowVerdict } = yield* lift(() => import('./now.ts'))
-        return yield* nowVerdict(args.project, issue, `human:${process.env['USER'] ?? 'operator'}`)
+        return yield* nowVerdict(chosen.project, issue, `human:${process.env['USER'] ?? 'operator'}`)
       }),
     ),
 ).pipe(Command.withDescription(definitionOf('now').task))

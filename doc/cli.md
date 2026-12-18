@@ -137,11 +137,14 @@ Ask for one ticket ahead of the queue.
 Changes state — `--json` on its verdict (version 1).
 
 ```text
-lingtai now <project> --issue <n> [--json] [--no-color]
+lingtai now [<project>] --issue <n> [--json] [--no-color]
+lingtai now <project> <n> [--json] [--no-color]
+  <project> defaults to the only one registered.
 ```
 
 ```sh
 lingtai now lingtai --issue <n>
+lingtai now --issue <n>
 ```
 
 ### lingtai pr

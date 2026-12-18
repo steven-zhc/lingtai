@@ -2,10 +2,19 @@
 import { Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { INTEGER_FLAGS } from '../src/cli.ts'
+import { INTEGER_FLAGS, NOW_USAGE } from '../src/cli.ts'
 import { runCli } from '../test/cli.ts'
 
-const seen = vi.hoisted(() => ({ calls: [] as { command: string; options: unknown }[] }))
+const seen = vi.hoisted(() => ({
+  calls: [] as { command: string; options: unknown }[],
+  projects: [] as string[],
+}))
+
+vi.mock('../src/pr.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../src/pr.ts')>()
+  const { Effect: E } = await import('effect')
+  return { ...original, registeredProjects: () => E.sync(() => [...seen.projects]) }
+})
 
 vi.mock('../src/close.ts', () => ({
   closeVerdict: (options: unknown) => {
@@ -71,6 +80,7 @@ async function capture(args: string[]): Promise<{ code: number; out: string; err
 const saved = process.env['NO_COLOR']
 beforeEach(() => {
   seen.calls.length = 0
+  seen.projects = []
   process.env['NO_COLOR'] = '1'
 })
 afterEach(() => {
@@ -197,7 +207,7 @@ describe('now', () => {
   it('refuses a missing or non-numeric issue with its usage line, exit 2', async () => {
     const none = await capture(['now', 'p'])
     expect(none.code).toBe(2)
-    expect(none.out).toContain('lingtai now <project> --issue <n>')
+    expect(none.out).toContain(NOW_USAGE)
     const word = await capture(['now', 'p', 'seven'])
     expect(word.code).toBe(2)
     expect(seen.calls).toEqual([])
@@ -255,5 +265,29 @@ describe('integer flags (#770)', () => {
     await capture(['close', 'p', '--issue', '5', 'done'])
     await capture(['close', 'p', '--issue=5', 'done'])
     expect(seen.calls.map((c) => (c.options as { issue: number }).issue)).toEqual([5, 5])
+  })
+
+  it('with no arguments prints the usage, not the parser sentence', async () => {
+    seen.projects = ['p']
+    const r = await capture(['now'])
+    expect(r.code).toBe(2)
+    expect(r.out).toContain(NOW_USAGE)
+    expect(r.out).toContain('ask for one ticket ahead of the queue')
+    expect(r.out).not.toContain('Missing required argument')
+  })
+
+  it('--issue alone requests the only registered project', async () => {
+    seen.projects = ['solo']
+    const r = await capture(['now', '--issue', '7'])
+    expect(r.code).toBe(0)
+    expect(seen.calls.map((c) => c.options)).toMatchObject([{ project: 'solo', issue: 7 }])
+  })
+
+  it('--issue alone with two projects refuses naming both and appends nothing', async () => {
+    seen.projects = ['a', 'b']
+    const r = await capture(['now', '--issue', '7'])
+    expect(r.code).toBe(2)
+    expect(r.out).toContain('lingtai now <project> (a, b)')
+    expect(seen.calls).toEqual([])
   })
 })
