@@ -4,7 +4,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { ticketStream } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
 import { listPrs, readDraft, readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
@@ -13,7 +12,6 @@ import type { AttemptArgs } from './args.ts'
 import { expectedSteps, type Shape } from './attempt.ts'
 import { main, usage } from './main.ts'
 import { readClaim, toError } from './seeds.ts'
-import type { WaitArgs } from './wait.ts'
 
 /** What a check reads: the store, and whether `{home}/<project>/recipe.yml` exists (the one read that is not the log). */
 export interface TakenEnv {
@@ -89,27 +87,6 @@ export const attemptTaken = (a: AttemptArgs, env: TakenEnv) =>
       if (got !== a.worktree) return yield* fail(`${said}, but the admit row's worktree is ${JSON.stringify(got)}`)
     }
     return [`${said}${want.open === null ? '' : `; waits at ${want.open}`}`]
-  })
-
-/** The ticket's attempt is routed to a person on its `pass-` stream and the ticket's own stream holds the `WaitStarted` for it. */
-export const waitTaken = (a: WaitArgs, env: TakenEnv) =>
-  Effect.gen(function* () {
-    yield* registered(a.project, env)
-    const claim = yield* readClaim(a.project, a.ticket, env.store)
-    if (claim === null) return yield* fail(`ticket ${a.project}#${a.ticket} has no TicketClaimed`)
-    const at = `ticket ${a.project}#${a.ticket}`
-    const pass = (yield* Effect.tryPromise({ try: () => env.store.read(claim.runId), catch: toError })) as Row[]
-    if (!pass.some((e) => e.type === 'ProposalRouted')) return yield* fail(`${at}'s attempt was not routed`)
-    const rows = (yield* Effect.tryPromise({
-      try: () => env.store.read(ticketStream(a.project, a.ticket)),
-      catch: toError,
-    })) as Row[]
-    const started = rows.find((e) => e.type === 'WaitStarted' && e.data.reason?.run?.runId === claim.runId)
-    if (started === undefined) return yield* fail(`${at} has no WaitStarted for ${claim.runId}`)
-    if (a.reason !== undefined && started.data.reason?.proposal?.output !== a.reason) {
-      return yield* fail(`${at}'s wait does not carry the reason asked for`)
-    }
-    return [`${at} waits on a person: ${started.data.reason._tag}`]
   })
 
 /** Every PR the flags name stands in the state named; with none named, at least one PR has merged or closed. */

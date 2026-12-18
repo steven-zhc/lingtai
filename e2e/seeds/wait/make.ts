@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // `node make.ts --project <name> --ticket <n> [--reason <text>]`, run from this directory.
-import { waitArgs } from '../lib/wait.ts'
 import { begin, main, seedEnv, usage } from '../lib/main.ts'
-import { wait } from '../lib/seeds.ts'
+import { wait, waitArgs } from '../lib/wait.ts'
 
 const LINE = 'node make.ts --project <name> --ticket <n> [--reason <text>]'
 begin('wait', process.argv.slice(2))

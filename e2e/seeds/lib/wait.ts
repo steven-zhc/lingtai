@@ -1,10 +1,17 @@
 // The routing a stopped build leaves, shared by the `wait` seed (which appends it) and its `taken-if:` (which reads it
 // back). `conduct.ts`'s own `routeEvent` is a closure nothing can call, so its payload is copied here; the offer, the
 // reply, the decision and the wait's reason are not written by hand but derived by the functions the router calls.
+import { randomUUID } from 'node:crypto'
 import { parseArgs } from 'node:util'
 
-import { offerFor, parsePayload, routeNext, decideRoute, stripEvidence } from '@lingtai/domain'
+import { holdTicketEffect } from '@lingtai/conductor/ticket'
+import { offerFor, parsePayload, routeNext, decideRoute, stripEvidence, ticketStream } from '@lingtai/domain'
 import type { JudgeReply, Proposal } from '@lingtai/domain'
+import { readProjectEffect } from '@lingtai/project'
+import { Effect } from 'effect'
+
+import { NeedsFirst, readClaim, toError, type SeedEnv } from './seeds.ts'
+import type { TakenEnv } from './taken.ts'
 
 /** The build action `attempt --red build` names, and the one `ProposalRouted.offer.ended` names in turn. */
 export const BUILD_ACTION = 'test'
@@ -61,3 +68,69 @@ export function waitArgs(argv: readonly string[]): WaitArgs | { refused: string 
     return { refused: (e as Error).message }
   }
 }
+
+/**
+ * A ticket whose attempt stopped at a red `build` and was handed to a person: the `ProposalRouted` the conductor
+ * appends on the `pass-` stream, then the `WaitStarted` on the ticket (`holdTicketEffect`, the call `conduct.ts` makes).
+ * The attempt must be the one `attempt --red build` leaves — its last event a refused `build` — and anything else is
+ * refused by name. The reason a person is shown is the red step's own evidence, as it is for the conductor.
+ */
+export const wait = (args: WaitArgs, env: SeedEnv) =>
+  Effect.gen(function* () {
+    const { store } = env
+    const at = `${args.project}#${args.ticket}`
+    const needs = (what: string) => Effect.fail(new NeedsFirst(`ticket ${at}: ${what}`))
+    const claim = yield* readClaim(args.project, args.ticket, store)
+    if (claim === null) return yield* needs('it has no TicketClaimed; run the ticket seed first')
+    const rows = yield* Effect.tryPromise({ try: () => store.read(claim.runId), catch: toError })
+    const last = rows[rows.length - 1]
+    if (last === undefined) return yield* needs('it has no attempt; run the attempt seed with --red build first')
+    if (last.type === 'ProposalRouted') return yield* needs('its attempt is already routed; a wait is made once')
+    if (last.type === 'StepStarted') {
+      const step = (last.data as { step: string }).step
+      return yield* needs(`the attempt is still running at ${step}; make it with --red build`)
+    }
+    const outcome = (last.data as { outcome?: { step: string; actions: any[] } }).outcome
+    const action = outcome?.actions[0]
+    if (last.type !== 'StepEnded' || outcome === undefined || action?.result?.assessment?.verdict !== 'refused') {
+      return yield* needs('its attempt did not stop at a red step; make it with --red build')
+    }
+    if (outcome.step !== 'build') {
+      return yield* needs(`its attempt stopped at a red ${outcome.step}, and only a red build is made a wait`)
+    }
+    const evidence = action.evidence as string
+    if (args.reason !== undefined && args.reason !== evidence) {
+      return yield* needs(
+        `reason is the red build's own evidence (${JSON.stringify(evidence)}); change it with the attempt seed's --evidence`,
+      )
+    }
+    const { routed, reason } = buildRedRoute(claim.runId, evidence, last.version)
+    yield* Effect.tryPromise({ try: () => store.append(claim.runId, rows.length, [routed]), catch: toError })
+    yield* holdTicketEffect(ticketStream(args.project, args.ticket), { waitId: randomUUID(), reason }, store)
+  })
+
+type Row = { type: string; data: any }
+
+/** The ticket's attempt is routed to a person on its `pass-` stream and the ticket's own stream holds the `WaitStarted` for it. */
+export const waitTaken = (a: WaitArgs, env: TakenEnv) =>
+  Effect.gen(function* () {
+    const fail = (message: string) => Effect.fail(new Error(message))
+    if ((yield* readProjectEffect(a.project, env.store)) === null) {
+      return yield* fail(`project ${a.project} is not registered`)
+    }
+    const claim = yield* readClaim(a.project, a.ticket, env.store)
+    if (claim === null) return yield* fail(`ticket ${a.project}#${a.ticket} has no TicketClaimed`)
+    const at = `ticket ${a.project}#${a.ticket}`
+    const pass = (yield* Effect.tryPromise({ try: () => env.store.read(claim.runId), catch: toError })) as Row[]
+    if (!pass.some((e) => e.type === 'ProposalRouted')) return yield* fail(`${at}'s attempt was not routed`)
+    const rows = (yield* Effect.tryPromise({
+      try: () => env.store.read(ticketStream(a.project, a.ticket)),
+      catch: toError,
+    })) as Row[]
+    const started = rows.find((e) => e.type === 'WaitStarted' && e.data.reason?.run?.runId === claim.runId)
+    if (started === undefined) return yield* fail(`${at} has no WaitStarted for ${claim.runId}`)
+    if (a.reason !== undefined && started.data.reason?.proposal?.output !== a.reason) {
+      return yield* fail(`${at}'s wait does not carry the reason asked for`)
+    }
+    return [`${at} waits on a person: ${started.data.reason._tag}`]
+  })
