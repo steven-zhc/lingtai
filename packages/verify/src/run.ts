@@ -431,9 +431,9 @@ function runSteps(
               if (sized._tag === 'Failure') return broken(sized.failure.message)
             }
             return yield* page.goto(url).pipe(
-              Effect.map(() => {
+              Effect.map((note): Done => {
                 state.reached = true
-                return ok
+                return note === null ? ok : { status: 'passed', message: note }
               }),
               Effect.catch((e) => {
                 if (e.unsettled === true) return Effect.succeed(fail(e.message))
@@ -469,7 +469,7 @@ function runSteps(
         // carries it out itself, so no answer of the model's can turn it into `no element`.
         if (asksForOpenedTab(instruction)) {
           return yield* page.act(null, 'tab', '').pipe(
-            Effect.map(() => ok),
+            Effect.map((note): Done => (note === null ? ok : { status: 'passed', message: note })),
             Effect.catch((e) => Effect.succeed(fail(`tab: ${e.message}`))),
           )
         }
@@ -497,7 +497,7 @@ function runSteps(
           if (ref === null && act.action !== 'tab' && act.action !== 'scroll') return fail(`no element: ${act.reason}`)
           if (ref !== null && !inSnapshot(snapshot.success, ref)) return fail(`ref ${ref} is not in the snapshot`)
           return yield* page.act(ref, act.action, act.value).pipe(
-            Effect.map(() => ok),
+            Effect.map((note): Done => (note === null ? ok : { status: 'passed', message: note })),
             Effect.catch((e) => Effect.succeed(fail(`${act.action}${ref === null ? '' : ` on ${ref}`}: ${e.message}`))),
           )
         }
