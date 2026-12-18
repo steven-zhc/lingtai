@@ -75,42 +75,59 @@ export function shownOf(f: ElementFacts): { text: string; state: boolean } {
 
 type Ref = { getByRef(ref: string): ReturnType<PwPage['locator']> }
 
-/** What `settle` reads: the page's clock, its aria tree, and how many elements are `aria-busy="true"`. */
+/** What `settle` reads: the page's clock, its aria tree, and a label for each element that is `aria-busy="true"`. */
 export interface Settling {
   waitForTimeout(ms: number): Promise<void>
   ariaSnapshot(): Promise<string>
-  busy(): Promise<number>
+  busy(): Promise<readonly string[]>
 }
 
 /**
  * Until two snapshots agree and no element is `aria-busy="true"`, at most 10 s (40 tries of 250 ms). Never `networkidle`:
- * the board's SSE never idles. At the bound it fails: a page still busy or still changing has not settled.
+ * the board's SSE never idles. At the bound a page whose content kept changing fails; one that is stable and only still busy
+ * goes on, and the note says which elements stayed busy. Null when the page settled clean.
  */
-export const settle = (page: Settling): Effect.Effect<void, PageError> =>
+export const settle = (page: Settling): Effect.Effect<string | null, PageError> =>
   Effect.gen(function* () {
     let last = ''
-    let why = 'its content kept changing'
+    let note: string | null = null
     for (let i = 0; i < 40; i++) {
       yield* pw(() => page.waitForTimeout(250))
       const now = yield* pw(() => page.ariaSnapshot()).pipe(Effect.orElseSucceed(() => ''))
       if (now !== '' && now === last) {
         // A count that fails is not "none busy".
-        const busy = yield* pw(() => page.busy()).pipe(Effect.orElseSucceed(() => -1))
-        if (busy === 0) return
-        why =
-          busy < 0
-            ? 'its busy elements could not be counted'
-            : `${busy} element${busy === 1 ? '' : 's'} still aria-busy`
-      } else why = 'its content kept changing'
+        const busy = yield* pw(() => page.busy()).pipe(Effect.orElseSucceed(() => null))
+        if (busy !== null && busy.length === 0) return null
+        note =
+          busy === null
+            ? 'still aria-busy: its busy elements could not be counted'
+            : `still aria-busy: ${busy.length} element${busy.length === 1 ? '' : 's'} (${busy.slice(0, 3).join(', ')})`
+      } else note = null
       last = now
     }
-    return yield* Effect.fail(new PageError({ message: `the page never settled in 10 s: ${why}`, unsettled: true }))
+    if (note === null)
+      return yield* Effect.fail(
+        new PageError({ message: 'the page never settled in 10 s: its content kept changing', unsettled: true }),
+      )
+    return note
   })
 
 const settlingOf = (page: PwPage): Settling => ({
   waitForTimeout: (ms) => page.waitForTimeout(ms),
   ariaSnapshot: () => page.ariaSnapshot(),
-  busy: () => page.locator('[aria-busy="true"]').count(),
+  busy: () =>
+    page.locator('[aria-busy="true"]').evaluateAll((els) =>
+      els.map((el) => {
+        const own =
+          el.getAttribute('role') ?? `${el.tagName.toLowerCase()}${el.classList[0] ? `.${el.classList[0]}` : ''}`
+        const anc = el.parentElement?.closest(
+          'dialog, [role="dialog"], main, nav, header, footer, aside, [role="main"]',
+        )
+        if (!anc) return own
+        const name = anc.getAttribute('role') ?? anc.tagName.toLowerCase()
+        return `${own} in ${name}${anc.classList[0] ? `.${anc.classList[0]}` : ''}`
+      }),
+    ),
 })
 
 /**
@@ -174,7 +191,9 @@ function adapt(first: PwPage): Page {
           page = opened
           yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
           // Reaching the tab is the step; a page that stays busy (a loading state that never ends) is the next step's to judge.
-          return yield* settle(settlingOf(page)).pipe(Effect.catch((e) => (e.unsettled ? Effect.void : Effect.fail(e))))
+          return yield* settle(settlingOf(page)).pipe(
+            Effect.catch((e) => (e.unsettled ? Effect.succeed(null) : Effect.fail(e))),
+          )
         }
         if (action === 'scroll') {
           if (ref === null) {
@@ -195,7 +214,7 @@ function adapt(first: PwPage): Page {
         else if (action === 'hover') yield* pw(() => locate(ref).hover())
         else yield* click(ref)
         yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
-        yield* settle(settlingOf(page))
+        return yield* settle(settlingOf(page))
       }),
     screenshot: () => pw(() => page.screenshot()).pipe(Effect.map((b) => new Uint8Array(b))),
     // The case's own context: the next case's starts empty.

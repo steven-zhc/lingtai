@@ -225,12 +225,12 @@ function runResolved(cases: string, entries: StepEntry[], answers: ModelAnswer[]
     },
   }
   const page: Page = {
-    goto: () => Effect.void,
+    goto: () => Effect.succeed(null),
     setViewport: () => Effect.void,
     snapshot: () => Effect.succeed(SNAP),
     url: () => 'http://x/b',
     shown: () => Effect.succeed({ text: 'Due next week', href: '', state: false }),
-    act: () => Effect.void,
+    act: () => Effect.succeed(null),
     screenshot: () => Effect.succeed(new Uint8Array([1])),
     addCookies: () => Effect.void,
   }

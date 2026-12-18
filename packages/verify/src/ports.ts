@@ -134,7 +134,8 @@ export const UPLOAD_REFUSAL = 'Uploading a file is not built yet: refuse the lin
 
 /** One page, as narrow as the runner's rules need: readiness lives inside `goto` and `act`. */
 export interface Page {
-  goto(url: string): Effect.Effect<void, PageError>
+  /** The note, when the page went on still `aria-busy`; null when it settled clean. */
+  goto(url: string): Effect.Effect<string | null, PageError>
   /** Resizes the window; it holds until the next call, and a new use case starts at `DEFAULT_VIEWPORT`. */
   setViewport(width: number, height: number): Effect.Effect<void, PageError>
   snapshot(): Effect.Effect<string, PageError>
@@ -150,7 +151,7 @@ export interface Page {
    * `ref` is null only for `tab` (never names an element) and for a page `scroll`; the runner fails the other actions
    * before the call. `scroll` with a ref scrolls it into view; `tab` moves to the newest tab the page opened.
    */
-  act(ref: string | null, action: PageAction, value: string): Effect.Effect<void, PageError>
+  act(ref: string | null, action: PageAction, value: string): Effect.Effect<string | null, PageError>
   screenshot(): Effect.Effect<Uint8Array, PageError>
   /** Adds cookies to this page's context; one with the same name, domain and path replaces the earlier. */
   addCookies(cookies: readonly Cookie[]): Effect.Effect<void, PageError>
