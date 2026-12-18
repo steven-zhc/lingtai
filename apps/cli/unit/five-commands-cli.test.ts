@@ -112,6 +112,16 @@ describe('lingtai ticket', () => {
     expect(r.seen).toEqual([{ verb: 'new', title: 't', labels: 'bug,feature', body: '-' }])
   })
 
+  it('carries the flag form of ticket edit to the runner, and refuses --append with --body-file', async () => {
+    const r = recording<Parameters<Runners['ticket']>[0]>()
+    await capture(['ticket', 'edit', '4', '--title', 't', '--append', 'a'], { ticket: r.run })
+    expect(r.seen).toEqual([{ verb: 'edit', issue: 4, title: 't', append: 'a' }])
+    const both = recording<Parameters<Runners['ticket']>[0]>()
+    const out = await capture(['ticket', 'edit', '4', '--append', 'a', '--body-file', 'f'], { ticket: both.run })
+    expect(out.code).toBe(2)
+    expect(both.seen).toEqual([])
+  })
+
   it('answers a runner that threw with the error document under --json, and prose otherwise', async () => {
     const boom = (): Effect.Effect<number, Error> => Effect.fail(new Error('database is down'))
     const json = await capture(['ticket', 'list', '--json'], { ticket: boom })

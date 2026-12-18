@@ -186,6 +186,16 @@ function withRenamedLabels(text: string): string | null {
  * either shape (`test/tickets-contract.ts`), and `await`ing `memoryTickets()`'s
  * array still answers the array.
  */
+/** `updateFields` found the row no longer holding what the caller read. The message is the one the editor path has always printed. */
+export class FieldsChanged extends Error {
+  readonly issue: number
+  constructor(issue: number) {
+    super(`#${issue} changed since this form was opened`)
+    this.issue = issue
+    this.name = 'FieldsChanged'
+  }
+}
+
 export interface TicketLink {
   repository: string
   number: number
@@ -567,7 +577,7 @@ export function makeDbTickets(sql: TicketSql, project: string, options: DbTicket
             expected.body,
           ],
         )
-        if (rows.length === 0) return yield* Effect.fail(new Error(`#${number} changed since this form was opened`))
+        if (rows.length === 0) return yield* Effect.fail(new FieldsChanged(number))
       }),
 
     addBlockedBy: (issue, blocker) =>

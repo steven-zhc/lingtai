@@ -214,6 +214,8 @@ export const COMMANDS = [
       '  --blocked-by names tickets this one waits for; each must exist.',
       'lingtai ticket edit <n> [--project <p>]',
       '  The same form, started from the ticket; writes what changed, including its blocked by: line.',
+      'lingtai ticket edit <n> [--project <p>] [--title <t>] [--append <text> | --body-file <path|->]',
+      '  No editor: changes the title and/or body from the flags. --append adds one paragraph at the end of the body; --body-file replaces it (- reads stdin); not both. An attempt already running keeps the body it was claimed with (#1291, #1292) — the edit reaches the next one.',
       '--project <p> is required with more than one project registered.',
     ],
     examples: [

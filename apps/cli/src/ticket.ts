@@ -22,7 +22,7 @@ import path from 'node:path'
 import { text as readAll } from 'node:stream/consumers'
 
 import { kindLabelOf, kindOf } from '@lingtai/conductor'
-import { makeDbTickets, type DbTicketsEffects } from '@lingtai/conductor/db-tickets'
+import { FieldsChanged, makeDbTickets, type DbTicketsEffects } from '@lingtai/conductor/db-tickets'
 import { currentRecipeEffect } from '@lingtai/conductor/projects'
 import type { ProjectState } from '@lingtai/domain'
 import { processTicketSqlEffect } from '@lingtai/event-store'
@@ -83,7 +83,12 @@ export interface TicketReading {
   edit?: (command: string, initial: string, name: string) => Effect.Effect<EditedForm, Error>
   /** What `--body -` reads; `process.stdin` by default. */
   stdin?: NodeJS.ReadableStream & { isTTY?: boolean }
+  /** What `--body-file <path>` reads; `fs.readFile` by default. */
+  readFile?: (path: string) => Effect.Effect<string, Error>
 }
+
+const defaultReadFile = (path: string): Effect.Effect<string, Error> =>
+  Effect.tryPromise({ try: () => readFile(path, 'utf8'), catch: asError })
 
 const defaultTicketsFor = (project: string): Effect.Effect<DbTicketsEffects> =>
   Effect.map(processTicketSqlEffect(), (sql) => makeDbTickets(sql, project))
@@ -871,7 +876,111 @@ const newFromEditor = (
 export interface TicketEditOptions {
   project?: string
   issue: number
+  /** The flag form — any of these means no editor. */
+  title?: string
+  append?: string
+  bodyFile?: string
 }
+
+/** The flag form of `ticket edit`: no editor, no form, no links — the title and the body, through `updateFields`' guard. */
+const ticketEditFromFlags = (
+  options: TicketEditOptions,
+  log: (line: string) => void,
+  reading: TicketReading,
+): Effect.Effect<number> =>
+  Effect.gen(function* () {
+    const projects = reading.projects ?? defaultProjects
+    const recipeFor = reading.recipeFor ?? defaultRecipeFor
+    const ticketsFor = reading.ticketsFor ?? defaultTicketsFor
+    const stdin = reading.stdin ?? process.stdin
+    const readFileOf = reading.readFile ?? defaultReadFile
+
+    if (options.append !== undefined && options.bodyFile !== undefined) {
+      refuse(log, '--append and --body-file both claim the body — give one')
+      return 1
+    }
+    const project = yield* pickProject(options.project, projects, log)
+    if (!project) return 1
+    const name = project.project!
+    const recipe = yield* resolveDbRecipe(project, recipeFor, log)
+    if (!recipe) return 1
+
+    const title = options.title?.trim()
+    if (title === '') {
+      refuse(log, 'a ticket needs a title')
+      return 1
+    }
+    const appended = options.append?.trim()
+    if (appended === '') {
+      refuse(log, '--append needs some text')
+      return 1
+    }
+
+    let replacement: string | undefined
+    if (options.bodyFile === '-') {
+      if (stdin.isTTY) {
+        refuse(log, '--body-file - reads stdin — pipe the body in')
+        return 1
+      }
+      const read = yield* Effect.tryPromise({ try: () => readAll(stdin), catch: (err) => err }).pipe(
+        Effect.map((t) => ({ ok: true as const, t })),
+        Effect.catch((err) => Effect.succeed({ ok: false as const, why: (err as Error).message })),
+      )
+      if (!read.ok) {
+        refuse(log, `could not read the body from stdin (--body-file -) — ${read.why}`)
+        return 1
+      }
+      replacement = read.t.trimEnd()
+    } else if (options.bodyFile !== undefined) {
+      const read = yield* attempt(readFileOf(options.bodyFile))
+      if (!read.ok) {
+        refuse(log, `could not read --body-file ${options.bodyFile} — ${read.why}`)
+        return 1
+      }
+      replacement = read.value.trimEnd()
+    }
+
+    const tickets = yield* ticketsFor(name)
+    const got = yield* attempt(tickets.getIssue(options.issue))
+    if (!got.ok) {
+      refuse(log, got.why)
+      return 1
+    }
+    const ticket = got.value
+
+    const body =
+      appended !== undefined
+        ? ticket.body.trimEnd() === ''
+          ? appended
+          : `${ticket.body.trimEnd()}\n\n${appended}`
+        : (replacement ?? ticket.body)
+    const next = { title: title ?? ticket.title, labels: ticket.labels.map((l) => l.name), body }
+    if (next.title === ticket.title && next.body === ticket.body) {
+      log('no change — nothing written')
+      return 0
+    }
+    const changed: string[] = []
+    if (next.title !== ticket.title) changed.push('title')
+    if (next.body !== ticket.body) changed.push('body')
+
+    const expected = { title: ticket.title, labels: ticket.labels.map((l) => l.name), body: ticket.body }
+    const written = yield* tickets.updateFields(options.issue, expected, next).pipe(
+      Effect.map(() => ({ ok: true as const })),
+      Effect.catch((err) =>
+        Effect.succeed({
+          ok: false as const,
+          why: err instanceof FieldsChanged ? `#${err.issue} changed since it was read` : err.message,
+        }),
+      ),
+      Effect.catchDefect((d) => Effect.succeed({ ok: false as const, why: asError(d).message })),
+    )
+    if (!written.ok) {
+      refuse(log, written.why)
+      return 1
+    }
+    log(`${symbol.pass()} updated #${ticket.number} — ${changed.join(', ')}`)
+    return 0
+  })
 
 export const ticketEdit = (
   options: TicketEditOptions,
@@ -884,6 +993,10 @@ export const ticketEdit = (
     const ticketsFor = reading.ticketsFor ?? defaultTicketsFor
     const env = reading.env ?? process.env
     const edit = reading.edit ?? defaultEdit
+
+    if (options.title !== undefined || options.append !== undefined || options.bodyFile !== undefined) {
+      return yield* ticketEditFromFlags(options, log, reading)
+    }
 
     const command = editorCommand(env)
     if (!command) {
