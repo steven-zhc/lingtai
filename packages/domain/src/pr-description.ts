@@ -85,14 +85,17 @@ const acceptanceSection: PrSection = (pr) => {
         const head =
           a.why === 'blocked'
             ? `${label(t, pr)}${env} — acceptance passed with lines blocked by tooling`
-            : a.why !== 'red'
-              ? `${label(t, pr)}${env} — no acceptance cases: ${a.reason ?? 'no reason is recorded'}`
-              : `${label(t, pr)}${env} — acceptance not passed`
+            : a.why === 'verification-path'
+              ? `${label(t, pr)}${env} — acceptance skipped: this change is the verification path`
+              : a.why !== 'red'
+                ? `${label(t, pr)}${env} — no acceptance cases: ${a.reason ?? 'no reason is recorded'}`
+                : `${label(t, pr)}${env} — acceptance not passed`
+        const files = (a.files ?? []).map((f) => `  - \`${f}\``)
         const lines = a.useCases.flatMap((u) => [
           `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot, pr.board)}`}`,
           ...(u.blocked ?? []).map((b) => `    - ${blockedWords(b)}`),
         ])
-        return [`- ${head}`, ...lines].join('\n')
+        return [`- ${head}`, ...files, ...lines].join('\n')
       })
       .join('\n')
   })

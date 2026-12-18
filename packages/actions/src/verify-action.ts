@@ -34,6 +34,7 @@ import { thePathForThisTicket, type VerifyEnvironment } from '@lingtai/recipe'
 import { parseSentences, readSteps, resolve, stepsPathOf, type UseCase } from '@lingtai/verify'
 import { Cause, Effect } from 'effect'
 
+import { onVerificationPath } from './verification-path.ts'
 import { type ActionContext, type ActionPort, type ActionResult, type ActionSpent, liftPromise } from './action.ts'
 
 /** One step as the results left it: the line it is on in the cases, as written, and how it ended. */
@@ -157,6 +158,11 @@ export interface VerifyActionDeps {
    * nothing is verified.
    */
   attemptCases: () => Promise<string | null>
+  /**
+   * The files this attempt's diff changes, or `null` when the read failed (#1858). A change that reaches the
+   * verification path is not run by acceptance; **`null` is never a skip**. Absent: nothing is skipped.
+   */
+  changedFiles?: () => Promise<readonly string[] | null>
   /** The ticket's reference, for the placeholder. */
   issue: string
   /** Answers a red then green. Absent: nothing can say it is not this diff's, so it is red (0108 §17). */
@@ -169,6 +175,7 @@ export interface VerifyPortDeps {
   brief: boolean | null
   declinedReason?: () => Effect.Effect<string | null>
   attemptCases: () => Effect.Effect<string | null>
+  changedFiles?: () => Effect.Effect<readonly string[] | null>
   issue: string
   flaky?: (ask: VerifyFlakyAsk) => Effect.Effect<VerifyFlakyAnswer>
 }
@@ -181,6 +188,7 @@ export const verifyPortDepsFrom = (deps: VerifyActionDeps): VerifyPortDeps => ({
   },
   ...(deps.declinedReason === undefined ? {} : { declinedReason: () => liftPromise(() => deps.declinedReason!()) }),
   attemptCases: () => liftPromise(() => deps.attemptCases()),
+  ...(deps.changedFiles === undefined ? {} : { changedFiles: () => liftPromise(() => deps.changedFiles!()) }),
   issue: deps.issue,
   ...(deps.flaky === undefined ? {} : { flaky: (ask: VerifyFlakyAsk) => liftPromise(() => deps.flaky!(ask)) }),
 })
@@ -223,6 +231,47 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
       const withLost = (r: ActionResult): ActionResult =>
         lostLooks.length === 0 ? r : { ...r, evidence: [r.evidence, ...lostLooks].join('\n') }
       const body = Effect.gen(function* () {
+        // **A change to the verification path is not run by acceptance** (#1858): the daemon's older copy of the runner
+        // would judge the new one. A failed read (`null`) runs the cases as before, never a skip.
+        const changed = deps.changedFiles === undefined ? null : yield* deps.changedFiles()
+        const onPath = changed === null ? [] : onVerificationPath(changed)
+        if (onPath.length > 0) {
+          const named = yield* deps.attemptCases()
+          const placed = named === null ? null : thePathForThisTicket(named, deps.issue)
+          const path = placed !== null && 'path' in placed ? placed.path : null
+          // The use cases are named best-effort, by a parse alone: the skip never depends on the cases.
+          let skipped: VerifyUseCaseRead[] = []
+          let said = 'the cases were not read'
+          if (path !== null) {
+            const read = yield* deps.readCases(path)
+            if (read._tag === 'Text') {
+              const parsed = parseSentences(read.text)
+              if (parsed.ok) {
+                skipped = parsed.useCases.map((u) => ({
+                  name: u.name,
+                  line: u.line,
+                  status: 'skipped' as const,
+                  message: null,
+                  steps: [],
+                }))
+                said = ''
+              } else said = `the cases at ${path} did not parse`
+            } else said = read._tag === 'Absent' ? `no cases were written at ${path}` : `the cases at ${path} could not be read`
+          }
+          return {
+            verdict: 'passed',
+            evidence: [
+              'acceptance skipped: this change is the verification path',
+              ...onPath.map((f) => `- ${f}`),
+              ...(said === '' ? [] : [said]),
+            ].join('\n'),
+            findings: [],
+            acceptance: {
+              ...notPassed(spec.environment, 'verification-path', path ?? '', null, skipped),
+              files: onPath,
+            },
+          } satisfies ActionResult
+        }
         const named = yield* deps.attemptCases()
         if (named === null) {
           return environmentFailure(
