@@ -1172,22 +1172,19 @@ details[open] > summary::before { content: "▾"; }
 .detail .mono { font-family: var(--mono); font-size: var(--fs-md); color: var(--muted); }
 
 /* --- why it is not moving -------------------------------------------------
-   The decision block, above everything else. **No frame**: one rule at the left
-   states its extent, and that rule is amber only when a person is the thing
-   being waited on — the one thing amber means in this palette. A running item
+   The decision block, above everything else. **No full-height accent stripe**
+   down the page's left edge (the-board-style.md, *The task page's blocks*): who
+   is being waited on is said by the words and the one primary button, and amber
+   stays the colour that means *you are being waited on* there. A running item
    gets the same block in neutrals, because "nothing is being asked of you" is
-   an answer somebody came here for too (#94).
-
-   Everything inside is neutral, including the divider. A second amber would
-   dilute the first, which is why the amber on this page is the rule and the
-   primary button — one sentence, ending in the thing that will run. */
+   an answer somebody came here for too (#94). The `onyou` and `live` classes
+   stay in the markup, as the states' names. */
 .standing {
   display: grid;
   gap: 0.4rem;
-  padding: 0.1rem 0 0.2rem 0.9rem;
-  border-left: 2px solid var(--rule-2);
+  padding: 0.1rem 0 0.2rem;
+  min-width: 0;
 }
-.standing.onyou { border-left-color: var(--signal); }
 
 /* The task page is two columns under its title (0118 §2, the-board-style.md): the state's panel and the record
    on the left, the ticket, its figures, where it is and Discussion on the right, which stays in view. Stacked
@@ -1251,43 +1248,6 @@ details[open] > summary::before { content: "▾"; }
      `.chat > *` does not shrink and `overflow: hidden` would clip the Ask and Close buttons on a short viewport; the column scrolls instead. */
   max-height: max(24rem, min(36rem, calc(100dvh - 10rem)));
   overflow: hidden;
-}
-
-/* **Running is teal, and it is teal for a reason the palette already gave.**
-   A third strong hue is refused at the top of this file, so the choice was
-   between the two that exist. Amber is out: it means *you are being waited on*,
-   and while an agent runs nobody is waiting on you — a second amber would
-   dilute the first, which the comment above already says about this very block.
-   That leaves teal, and teal fits rather than merely remaining: it is the
-   structural hue, and **running is the one state that is the machinery itself**
-   rather than a verdict about what the machinery produced. `landed`, `failed`
-   and `blocked` are judgements on a finished thing; `running` is the thing. */
-.standing.live { border-left-color: var(--accent); position: relative; }
-
-/* And the half a colour cannot carry: **this is the only state that will be
-   different in a minute.** Every other word on this page is settled — a static
-   hue says "important", never "still moving". The pulse is on the rule and not
-   on the word, because a heading that breathes is a heading you stop reading;
-   it sits over the border rather than animating it, since a border-colour
-   cannot be faded on its own. */
-.standing.live::before {
-  content: "";
-  position: absolute;
-  left: -2px;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--accent);
-  animation: standing-live 2.4s ease-in-out infinite;
-}
-@keyframes standing-live {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.28; }
-}
-/* Motion here is an ornament on a fact the colour already carries, so it is the
-   first thing to go when somebody has asked for less of it. */
-@media (prefers-reduced-motion: reduce) {
-  .standing.live::before { animation: none; }
 }
 
 
@@ -1411,24 +1371,6 @@ details[open] > summary::before { content: "▾"; }
 .triage-choice-selected { color: var(--accent-ink); }
 .triage-choice-recommended { color: var(--ink-2); }
 
-/* Waiting opens on the canvas; completed moves keep their reading frames. */
-.detail--waiting {
-  background-image: linear-gradient(var(--canvas-grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--canvas-grid) 1px, transparent 1px);
-  background-size: 32px 32px;
-}
-:is(.detail--waiting, .detail--resolved) .detail-body {
-  max-width: 75rem;
-  gap: 2rem;
-  margin-inline: auto;
-  padding: clamp(1rem, 4vw, 3rem);
-}
-:is(.detail--waiting, .detail--resolved) .standing {
-  gap: clamp(1rem, 2.4vw, 1.75rem);
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
 :is(.detail--waiting, .detail--resolved) .sticket,
 :is(.detail--waiting, .detail--resolved) .swhere {
   min-width: 0;
@@ -1450,8 +1392,6 @@ details[open] > summary::before { content: "▾"; }
   gap: 0.5rem;
 }
 .topening { max-width: none; }
-.detail--framed .topening,
-.detail--waiting .topening { padding: 0; border: 0; }
 .detail--framed .topening > p,
 .detail--waiting .topening > p { margin-bottom: 0; }
 .detail--framed .tleft .segs,
@@ -1526,6 +1466,52 @@ details[open] > summary::before { content: "▾"; }
 :is(.detail--waiting, .detail--resolved) .squestion,
 :is(.detail--waiting, .detail--resolved) .sbody .diag { font-size: var(--fs-lg); }
 :is(.detail--waiting, .detail--resolved) .sowhat { font-size: var(--fs-md); }
+
+/* --- the task page spans the window; one frame and one rule per block ---------
+   `.tpage` is on the one `.detail-body` every task-page state renders through
+   (`ticket/[n]/layout.tsx`), so the width does not depend on a state class or on
+   what has streamed in. The base `.detail-body` is shared by ten other pages and
+   keeps its 82rem. The gutter is the bar's: content 16px from each edge. No
+   canvas grid in any state. */
+.tpage {
+  max-width: none;
+  margin-inline: 0;
+  padding-inline: 16px;
+}
+/* One rule under the title and its facts, across both columns, in every state. */
+.tpage .standing > .tcols {
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+/* So the state section and its sentence do not draw a second one under it. The sentence keeps its rule when
+   the rail sits above it, because then something is between the two. */
+.tpage .swhere--state {
+  padding-top: 0;
+  border-top: 0;
+}
+.tpage .swhere--state > .sbody:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+/* A section with no rail and nothing in its sentence draws no space. */
+.tpage .swhere--state:not(:has(> :not(.sbody))):not(:has(> .sbody > :not(:empty))) { display: none; }
+/* Its cards are framed already. */
+.tpage .sresolutions { border-top: 0; }
+/* The ticket panel is one frame: `.sticket` is it, and the opening and the context sit inside without their own. */
+.tpage .tright .topening {
+  padding-top: 0;
+  border-top: 0;
+}
+.tpage .tright .tcontext {
+  margin-bottom: 0;
+  background: transparent;
+  border: 0;
+}
+/* Where it is: the section is the frame, the panel inside is not a second. */
+.tpage .tright .swhere .obs {
+  background: transparent;
+  border: 0;
+}
 
 .saftermove { display: grid; gap: 0.65rem; min-width: 0; padding: clamp(1.1rem, 2.3vw, 1.8rem); border: 1px solid; overflow-wrap: anywhere; }
 .saftermove h2 { margin: 0; }
@@ -3553,7 +3539,7 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .errfacts { margin: 0; padding: 8px 12px 10px; font: var(--fs-2xs)/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 
 /* An attempt: one line of what it was, a row per step, one record row (#1655, 0118 §2). */
-.ahead { display: flex; gap: 16px; padding: 8px 0; border-top: 1px solid var(--surface-2); border-bottom: 1px solid var(--surface-2); font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink-2); flex-wrap: wrap; align-items: baseline; }
+.ahead { display: flex; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--surface-2); font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink-2); flex-wrap: wrap; align-items: baseline; }
 .ahead .why { font-family: var(--sans); color: var(--muted); }
 /* Capped for the reason `.atab` gives: an `auto` track is as wide as its longest
    `pre`, so `.gevidence` never gets to scroll and the rows run off the card (#1740). */

@@ -2,17 +2,17 @@ import { parsePayload, reduceAttempt, reduceTicket, rerunHeadOf, savedHeadOf, ti
 /** The seeds against the memory store: the history a seed states is one the record functions can reach. */
 import { allowedResolutions } from '@lingtai/domain/wait'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
-import { listPrs, readDraft } from '@lingtai/project'
-import { rerunStepFirstAmongSavedWork } from '../../apps/board/src/lib/saved-fix-work.ts'
+import { landingsInFlight, listPrs, readDraft } from '@lingtai/project'
 import { parseSeedMd } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { argsOf, attemptArgs, prTakenArgs, projectArgs, ticketArgs } from '../seeds/lib/args.ts'
-import { wait, waitArgs, waitTaken } from '../seeds/wait/wait.ts'
+import { rerunStepFirstAmongSavedWork } from '../../apps/board/src/lib/saved-fix-work.ts'
+import { argsOf, attemptArgs, landingArgs, prTakenArgs, projectArgs, ticketArgs } from '../seeds/lib/args.ts'
 import { projectNamed } from '../seeds/lib/main.ts'
-import { NeedsFirst, attempt, homeOf, prHistory, project, ticket } from '../seeds/lib/seeds.ts'
-import { attemptTaken, prHistoryTaken, projectTaken, ticketTaken } from '../seeds/lib/taken.ts'
+import { NeedsFirst, attempt, homeOf, landing, prHistory, project, ticket } from '../seeds/lib/seeds.ts'
+import { attemptTaken, landingTaken, prHistoryTaken, projectTaken, ticketTaken } from '../seeds/lib/taken.ts'
+import { wait, waitArgs, waitTaken } from '../seeds/wait/wait.ts'
 
 type Store = ReturnType<typeof createMemoryEventStore>
 const recipes: string[] = []
@@ -380,5 +380,71 @@ describe('projectNamed', () => {
     expect(projectNamed(['--project=alpha', '--project', 'beta'])).toBe('beta')
     expect(projectNamed(['--project', 'alpha', '--project=beta'])).toBe('beta')
     expect(projectNamed(['--merged', '1'])).toBeNull()
+  })
+})
+
+describe('landing', () => {
+  const upTo = async (until: 'review' | 'build' | null, red?: 'build') => {
+    const store = createMemoryEventStore()
+    const env = envOf(store)
+    await go(project({ project: 'demo' }, env))
+    await go(ticket({ project: 'demo', number: '1' }, env))
+    if (until !== null || red) {
+      await go(attempt({ project: 'demo', ticket: '1', ...(red ? { red } : { until: until! }), home: '/h' }, env))
+    }
+    return { store, env }
+  }
+  const runId = async (store: Store) =>
+    ((await store.read(ticketStream('demo', '1'))).find((e) => e.type === 'TicketClaimed')!.data as any).runId as string
+
+  it('lands the ticket through the chain and leaves no attempt open', async () => {
+    const { store, env } = await upTo('review')
+    await go(landing({ project: 'demo', ticket: '1' }, env))
+    const rows = await store.read(ticketStream('demo', '1'))
+    expect(reduceTicket(rows).lifecycle.status).toBe('landed')
+    expect(rows[rows.length - 1]!.type).toBe('TicketLanded')
+    expect(rows.some((e) => e.type === 'TicketReleased' || e.type === 'EndActionsResolved')).toBe(false)
+    const state = reduceAttempt(await store.read(await runId(store)))
+    expect(state.step).toBeNull()
+    expect(state.lifecycle.status).toBe('finished')
+    expect(state.receipt).not.toBeNull()
+    expect(state.steps['merge:land the branch']?.verdict).toBe('passed')
+    expect(await go(landingsInFlight('demo', 'lingtai-base', store))).toEqual([])
+  })
+
+  it('refuses an attempt that is not waiting at proposed, and writes nothing', async () => {
+    for (const [until, red] of [
+      ['build', undefined],
+      [null, 'build'],
+    ] as const) {
+      const { store, env } = await upTo(until, red)
+      const before = (await store.read(await runId(store))).length
+      expect(await go(Effect.flip(landing({ project: 'demo', ticket: '1' }, env)))).toBeInstanceOf(NeedsFirst)
+      expect((await store.read(await runId(store))).length).toBe(before)
+      expect(reduceTicket(await store.read(ticketStream('demo', '1'))).lifecycle.status).not.toBe('landed')
+    }
+  })
+
+  it('refuses a second landing by name', async () => {
+    const { env } = await upTo('review')
+    await go(landing({ project: 'demo', ticket: '1' }, env))
+    expect((await go(Effect.flip(landing({ project: 'demo', ticket: '1' }, env)))).message).toMatch(/already landed/)
+  })
+
+  it('is taken only after it ran, and the attempt seed stays taken', async () => {
+    const { store, env } = await upTo('review')
+    const t = taken(store)
+    const a = { project: 'demo', ticket: '1' }
+    await go(Effect.flip(landingTaken(a, t)))
+    await go(attemptTaken({ ...a, until: 'review' }, t))
+    await go(landing(a, env))
+    await go(landingTaken(a, t))
+    expect(await go(attemptTaken({ ...a, until: 'review' }, t))).toEqual([expect.stringMatching(/; landed$/)])
+    await go(Effect.flip(attemptTaken({ ...a, until: 'build' }, t)))
+  })
+
+  it('parses its flags', () => {
+    expect(landingArgs(['--project', 'demo', '--ticket', '1'])).toEqual({ project: 'demo', ticket: '1' })
+    expect(landingArgs(['--project', 'demo'])).toHaveProperty('refused')
   })
 })
