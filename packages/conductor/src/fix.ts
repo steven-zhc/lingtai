@@ -493,6 +493,8 @@ export function fixBriefParts(input: {
       }
   round: number
   of: number
+  /** The commits an acceptance red was observed on (#1840), full shas; said in one plain line, none where empty. */
+  observedOn?: readonly string[]
   /** The refusing action's name, so the prompt can say who refused. */
   action: string
   /** `base...head`, as the reviewer was shown it. */
@@ -592,6 +594,11 @@ ${input.round} of ${input.of}.
 session. What you have is below, and the code in front of you.
 
 `,
+    ...(input.observedOn === undefined || input.observedOn.length === 0
+      ? []
+      : [
+          `${input.observedOn.length === 1 ? 'This was observed on commit' : 'This was observed on commits'} ${input.observedOn.map((s) => `\`${s.slice(0, 7)}\``).join(' and ')}.\n\n`,
+        ]),
     ...(input.redo == null ? [] : [`${input.redo}\n\n`]),
     ...(typeof evidence === 'string' ? [evidence] : evidence),
     ...(input.refusal.on === 'conflict' ? [openFindingsContext(input.refusal.findings)] : []),

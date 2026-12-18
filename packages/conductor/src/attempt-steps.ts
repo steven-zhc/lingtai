@@ -421,6 +421,8 @@ export interface AcceptanceMaterial {
   readonly header: string
   /** The `verify.environments` name the red ran in, as the refusal said it; null where it did not (#1826). */
   readonly environment: string | null
+  /** The commits the red was observed on (#1840), full shas; empty where the log does not say. */
+  readonly observedOn: readonly string[]
   readonly lines: readonly AcceptanceLine[]
   readonly body: string
   readonly diff: string

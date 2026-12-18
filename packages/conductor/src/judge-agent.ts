@@ -322,7 +322,7 @@ The acceptance of one ticket did not pass. What the runs did is below, as the ac
 
 ## The runs
 
-${material.header === '' ? '(the refusal says nothing of the runs before its failed lines)' : cut(material.header, BODY_CUT)}
+${material.observedOn.length === 0 ? '' : `The red was observed on commit${material.observedOn.length === 1 ? '' : 's'} ${material.observedOn.map((s) => `\`${s.slice(0, 7)}\``).join(' and ')}.\n\n`}${material.header === '' ? '(the refusal says nothing of the runs before its failed lines)' : cut(material.header, BODY_CUT)}
 
 ## The ticket
 
