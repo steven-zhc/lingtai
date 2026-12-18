@@ -191,7 +191,9 @@ function adapt(first: PwPage): Page {
           page = opened
           yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
           // Reaching the tab is the step; a page that stays busy (a loading state that never ends) is the next step's to judge.
-          return yield* settle(settlingOf(page)).pipe(Effect.catch((e) => (e.unsettled ? Effect.void : Effect.fail(e))))
+          return yield* settle(settlingOf(page)).pipe(
+            Effect.catch((e) => (e.unsettled ? Effect.succeed(null) : Effect.fail(e))),
+          )
         }
         if (action === 'scroll') {
           if (ref === null) {
