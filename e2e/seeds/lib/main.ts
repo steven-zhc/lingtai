@@ -1,5 +1,6 @@
-// What every seed command shares: LINGTAI_HOME is checked first, and only then is the store loaded, because
-// loading it opens the log under LINGTAI_HOME (unset, it falls back to the operator's own ~/.lingtai).
+// What every seed command shares: E2E_HOME is checked first, then LINGTAI_HOME is set on this process to it, and only
+// then is the store loaded, because loading it opens the log under LINGTAI_HOME (unset, it falls back to the operator's
+// own ~/.lingtai). The assignment has to come before the import.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -59,7 +60,7 @@ export function begin(seed: string, argv: readonly string[] = []): void {
 }
 
 /**
- * Checks `LINGTAI_HOME`, then hands `body` the home and the store it names; exits 2 on a refusal (or a parent's data absent), 1 on a failure.
+ * Checks `E2E_HOME`, then hands `body` the home and the store it names; exits 2 on a refusal (or a parent's data absent), 1 on a failure.
  * With an `intent`, it is written before `body` runs and marked done only after `body` succeeds, so a run that
  * fails leaves an unfinished intent that `taken-if:` refuses.
  */
@@ -72,6 +73,7 @@ export async function main<T>(
     console.error(home.refused)
     process.exit(2)
   }
+  process.env.LINGTAI_HOME = home
   const { eventStore } = await import('@lingtai/event-store')
   const asked =
     intent === undefined || mine === undefined ? undefined : { ...intent, started: mine.started, done: false }

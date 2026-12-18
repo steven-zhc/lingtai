@@ -1,14 +1,16 @@
 // `pnpm e2e:start`: what a verify run's `start:` runs — the board, and beside it a daemon that takes no work.
 // The board reads the projections and never writes them; their one writer is whoever holds the conductor lock
 // (0100 §13). `daemon --no-conduct` is that writer and nothing else: it reduces every event a seed or a click on the
-// page appends, under this run's own LINGTAI_HOME, and claims no ticket and spends nothing. Without it a seeded ticket
+// page appends, under this run's own home (E2E_HOME, handed on as LINGTAI_HOME), and claims no ticket and spends nothing. Without it a seeded ticket
 // is on its own page and on no list (1A.3, 2026-12-15).
 import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
 
-const home = process.env.LINGTAI_HOME
-if (home === undefined || home === '') {
-  console.error('LINGTAI_HOME is not set; e2e:start never runs against ~/.lingtai')
+import { childEnv } from './child-env.ts'
+
+const env = childEnv(process.env)
+if ('refused' in env) {
+  console.error(env.refused)
   process.exit(2)
 }
 
@@ -16,9 +18,10 @@ const root = join(import.meta.dirname, '..', '..')
 const children: ChildProcess[] = [
   spawn(process.execPath, [join(root, 'apps', 'cli', 'src', 'entry.ts'), 'daemon', '--no-conduct'], {
     cwd: root,
+    env,
     stdio: 'inherit',
   }),
-  spawn('pnpm', ['--filter', '@lingtai/board', 'dev'], { cwd: root, stdio: 'inherit' }),
+  spawn('pnpm', ['--filter', '@lingtai/board', 'dev'], { cwd: root, env, stdio: 'inherit' }),
 ]
 
 let stopping = false

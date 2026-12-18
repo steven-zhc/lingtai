@@ -26,7 +26,7 @@ import { DEFAULT_RED_EVIDENCE, attemptEvents, longWorktree, type Step } from './
 export interface SeedEnv {
   readonly store: EventStore
   /**
-   * Makes the project's checkout, `{LINGTAI_HOME}/<project>/repo`, and writes `{LINGTAI_HOME}/<project>/recipe.yml`
+   * Makes the project's checkout, `{E2E_HOME}/<project>/repo`, and writes `{E2E_HOME}/<project>/recipe.yml`
    * naming it as `repo.remote`, as `lingtai add --local` does (the checkout itself is the remote, 0104 §15).
    */
   readonly recipe: (project: string) => Effect.Effect<void, Error>
@@ -258,14 +258,14 @@ export const prHistory = (
     }
   })
 
-/** The home the seed writes to: `LINGTAI_HOME` or a refusal. Unset resolves to the operator's own `~/.lingtai`. */
+/** The home the seed writes to: `E2E_HOME` or a refusal. An inherited `LINGTAI_HOME` is never used in its place; unset would resolve to the operator's own `~/.lingtai`. */
 export interface Refusal {
   readonly refused: string
 }
 export function homeOf(env: Record<string, string | undefined>): string | Refusal {
-  const home = env.LINGTAI_HOME
+  const home = env.E2E_HOME
   if (home === undefined || home === '') {
-    return { refused: 'LINGTAI_HOME is not set; the seed never writes ~/.lingtai' }
+    return { refused: 'E2E_HOME is not set; the seed never writes ~/.lingtai' }
   }
   return home
 }

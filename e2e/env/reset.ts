@@ -5,9 +5,9 @@ import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-const home = process.env.LINGTAI_HOME
+const home = process.env.E2E_HOME
 if (home === undefined || home === '') {
-  console.error('LINGTAI_HOME is not set; e2e:reset never touches ~/.lingtai')
+  console.error('E2E_HOME is not set; e2e:reset never touches ~/.lingtai')
   process.exit(2)
 }
 // `SQLITE_LOG` in packages/env: this script runs without the workspace's packages, as `e2e:init` does.
