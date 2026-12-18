@@ -142,15 +142,3 @@ export function prTakenArgs(argv: readonly string[]): Parsed<{ project: string; 
     return out
   })
 }
-
-export type WaitArgs = { project: string; ticket: string; reason?: string }
-
-/** `--project <name> --ticket <n> [--reason <text>]`; an empty value is absent. */
-export function waitArgs(argv: readonly string[]): Parsed<WaitArgs> {
-  return parse(argv, ['project', 'ticket', 'reason'], (v) => {
-    if (v.project === undefined) return { refused: '--project <name> is required' }
-    const ticket = needNumber('ticket', v.ticket)
-    if (typeof ticket !== 'string') return ticket
-    return { project: v.project, ticket, ...(v.reason === undefined ? {} : { reason: v.reason }) }
-  })
-}

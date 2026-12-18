@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `node make.ts --project <name> --ticket <n> [--reason <text>]`, run from this directory.
-import { waitArgs } from '../lib/args.ts'
+import { waitArgs } from '../lib/wait.ts'
 import { begin, main, seedEnv, usage } from '../lib/main.ts'
 import { wait } from '../lib/seeds.ts'
 

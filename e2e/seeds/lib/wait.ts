@@ -1,6 +1,8 @@
 // The routing a stopped build leaves, shared by the `wait` seed (which appends it) and its `taken-if:` (which reads it
 // back). `conduct.ts`'s own `routeEvent` is a closure nothing can call, so its payload is copied here; the offer, the
 // reply, the decision and the wait's reason are not written by hand but derived by the functions the router calls.
+import { parseArgs } from 'node:util'
+
 import { offerFor, parsePayload, routeNext, decideRoute, stripEvidence } from '@lingtai/domain'
 import type { JudgeReply, Proposal } from '@lingtai/domain'
 
@@ -38,4 +40,24 @@ export function buildRedRoute(runId: string, output: string, endedVersion: numbe
     }),
   }
   return { routed, reason: next.reason }
+}
+
+export type WaitArgs = { project: string; ticket: string; reason?: string }
+
+/** `--project <name> --ticket <n> [--reason <text>]`; an empty value is absent. */
+export function waitArgs(argv: readonly string[]): WaitArgs | { refused: string } {
+  try {
+    const { values } = parseArgs({
+      args: [...argv],
+      strict: true,
+      options: { project: { type: 'string' }, ticket: { type: 'string' }, reason: { type: 'string' } },
+    })
+    if (!values.project) return { refused: '--project <name> is required' }
+    if (!values.ticket || !/^[1-9]\d*$/.test(values.ticket)) {
+      return { refused: '--ticket <n> wants a positive whole number' }
+    }
+    return { project: values.project, ticket: values.ticket, ...(values.reason ? { reason: values.reason } : {}) }
+  } catch (e) {
+    return { refused: (e as Error).message }
+  }
 }

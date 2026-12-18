@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { waitArgs } from '../lib/args.ts'
 import { takenBy, waitTaken } from '../lib/taken.ts'
+import { waitArgs } from '../lib/wait.ts'
 
 await takenBy(
   waitArgs(process.argv.slice(2)),

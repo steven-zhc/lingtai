@@ -9,10 +9,11 @@ import type { EventStore } from '@lingtai/event-store'
 import { listPrs, readDraft, readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import type { AttemptArgs, WaitArgs } from './args.ts'
+import type { AttemptArgs } from './args.ts'
 import { expectedSteps, type Shape } from './attempt.ts'
 import { main, usage } from './main.ts'
 import { readClaim, toError } from './seeds.ts'
+import type { WaitArgs } from './wait.ts'
 
 /** What a check reads: the store, and whether `{home}/<project>/recipe.yml` exists (the one read that is not the log). */
 export interface TakenEnv {
