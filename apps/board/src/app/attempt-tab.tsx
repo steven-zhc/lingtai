@@ -260,6 +260,7 @@ export function AttemptTab({
         open={stoppedAt}
         acceptance={detail.acceptance ?? null}
         acceptanceProblem={detail.acceptanceProblem ?? null}
+        fixRounds={detail.fixRounds ?? []}
       />
 
       {deciding && standing.diagnosis?.raw?.trim() ? (

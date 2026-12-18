@@ -72,8 +72,30 @@ export interface AcceptanceView {
   zip: string | null
   /** The directory is gone: only what the log still holds is said, and `cases` are read back from its refusal text. */
   gone: boolean
-  /** Set when these results were written for an earlier commit than the attempt is on now: not this commit's. */
-  stale: { round: number } | null
+  /**
+   * The commits the results were written on, short, oldest first: one per execution that recorded one, and the `verify`
+   * action's own `onSha` where the directory recorded none. Empty is unknown, never a guess.
+   */
+  onSha: string[]
+  /**
+   * Set when these results were written for an earlier commit than the attempt is on now: not this commit's. `onSha`
+   * is the commit they ran on and `now` the attempt's head, each null where unknown.
+   */
+  stale: { round: number; onSha: string | null; now: string | null } | null
+}
+
+/** The 7-character short form of a commit, or null where it is unknown: `''`, null and undefined all are. */
+export const sha7 = (sha: string | null | undefined): string | null =>
+  sha === null || sha === undefined || sha === '' ? null : sha.slice(0, 7)
+
+/** The distinct known short commits of `shas`, in the order first seen. */
+export const distinctSha7 = (shas: readonly (string | null | undefined)[]): string[] => {
+  const out: string[] = []
+  for (const s of shas) {
+    const x = sha7(s)
+    if (x !== null && !out.includes(x)) out.push(x)
+  }
+  return out
 }
 
 type Param = { name?: unknown; value?: unknown }

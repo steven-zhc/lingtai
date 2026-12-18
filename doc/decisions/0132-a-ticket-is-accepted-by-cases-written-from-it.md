@@ -61,8 +61,8 @@ supplies it as **seeds** (§12).
    | `do: open /path` | code: navigation, no model | the page does not load |
    | `do: open /path at <W>×<H>` | code: sets the window to W×H, then navigates, no model; `at <W>` alone keeps the height at 720 | the page does not load |
    | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot and one action — a click, a fill, a key, a hover, a scroll, or a switch to a tab the page opened; Playwright acts | no element matches |
-   | `check: <description> <op> <expected>`, from a sentence about a value on the page (`the line of "Upcoming Copy" does not say Overdue`) | the model returns a value and the element it read it from, given the description only; code checks the value is in what that element shows, whitespace aside (or is the page's address): a text field's or text area's value, the text of a select's chosen option, `checked` or `not checked` for a checkbox or radio button, and any other element's `textContent`, then compares with `=`, `contains`, `does not contain`, `matches` or `count =`. `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
-   | `check: style <property> of <description> = <value>` | the model returns the element; code reads `getComputedStyle`, resolving `var(--x)` on the same page. `overflow … = none` compares the element's box with its container's | the comparison fails |
+   | `check: <description> <op> <expected>`, from a sentence about a value on the page (`the line of "Upcoming Copy" does not say Overdue`) | the model returns a value and the element it read it from, given the description only; code checks the value is in what that element shows, whitespace aside (or is the page's address): a text field's or text area's value, the text of a select's chosen option, `checked` or `not checked` for a checkbox or radio button, and any other element's `textContent`, then compares with `=`, `!=`, `contains`, `does not contain`, `matches` or `count =` (`CheckOp`, `packages/verify/src/cases.ts:10`) (#1834). `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
+   | `check: style <property> of <description> = <value>` (a style check takes `=` or `!=` only, `cases.ts:83`) (#1834) | the model returns the element; code reads `getComputedStyle`, resolving `var(--x)` on the same page. `overflow … = none` compares the element's box with its container's | the comparison fails |
    | `look: <question>`, from a sentence only a screenshot can answer (how the page looks) | the model answers YES, NO or INVALID with a reason, from a screenshot | never, until §9 says otherwise |
 
    A case may have several `given:` lines; they run in order, before its first
@@ -171,11 +171,16 @@ supplies it as **seeds** (§12).
      answer, then gives it to a small model (`verify.checkModel`, Haiku by
      default) with §2's table: every step must be one the runner can do, and
      nothing off the page (§2) may be written as a step. The same call
-     translates each sentence into one of §2's forms: an action, a value code
-     compares, or a question for a screenshot. A keyword on the line is a hint it
+     translates each sentence into one or more of §2's forms: an action, a value
+     code compares, or a question for a screenshot. One sentence may become
+     several steps, run in order (#1834). A keyword on the line is a hint it
      weighs, not a rule. The translation is written to
      `<ticket folder>/cases.steps.json`, each entry with its sentence's hash, so
-     a step runs the same way on every build. A use case of nothing but `look:`
+     a step runs the same way on every build. An entry that split its sentence
+     holds `steps` instead of `step`, and a one-step entry keeps `step`, so a file
+     written before this stays byte for byte (`packages/verify/src/translation.ts:24`).
+     A part that does not parse refuses the whole line and names the part
+     (`translation.ts:358`). A use case of nothing but `look:`
      steps is allowed: it walks the flow and leaves a screenshot per step for a
      person to judge on the board. A refusal
      goes back to the cases agent with the steps named, once; a second refusal is
