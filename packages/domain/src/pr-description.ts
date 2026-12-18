@@ -85,17 +85,20 @@ const acceptanceSection: PrSection = (pr) => {
         const head =
           a.why === 'blocked'
             ? `${label(t, pr)}${env} — acceptance passed with lines blocked by tooling`
-            : a.why !== 'red'
-              ? `${label(t, pr)}${env} — no acceptance cases: ${a.reason ?? 'no reason is recorded'}`
-              : `${label(t, pr)}${env} — acceptance not passed`
+            : a.why === 'verification-path'
+              ? `${label(t, pr)}${env} — acceptance skipped: this change is the verification path`
+              : a.why !== 'red'
+                ? `${label(t, pr)}${env} — no acceptance cases: ${a.reason ?? 'no reason is recorded'}`
+                : `${label(t, pr)}${env} — acceptance not passed`
         // A landing's dispute and ruling (#1859): said under the red heading, where an older row has none.
         const why =
           a.why === 'red' && a.reason !== null && a.reason !== '' ? a.reason.split('\n').map((l) => `  > ${l}`) : []
+        const files = (a.files ?? []).map((f) => `  - \`${f}\``)
         const lines = a.useCases.flatMap((u) => [
           `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot, pr.board)}`}`,
           ...(u.blocked ?? []).map((b) => `    - ${blockedWords(b)}`),
         ])
-        return [`- ${head}`, ...why, ...lines].join('\n')
+        return [`- ${head}`, ...why, ...files, ...lines].join('\n')
       })
       .join('\n')
   })

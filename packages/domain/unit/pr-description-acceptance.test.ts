@@ -319,3 +319,31 @@ describe('a PR body shows each sentence beside its translation (0132 §8)', () =
     expect(prDescription(pr([ticket('unread')])).body).toContain('its translated cases could not be read')
   })
 })
+
+describe('a PR body says acceptance was skipped on the verification path (#1858)', () => {
+  it('names the files and the use cases that did not run', () => {
+    const { body } = prDescription(
+      pr([
+        {
+          ticket: '5',
+          title: 'Five',
+          open: true,
+          acceptance: [
+            {
+              environment: 'web',
+              why: 'verification-path',
+              casesPath: 'tickets/5/cases.md',
+              reason: null,
+              files: ['packages/verify/src/cases.ts'],
+              useCases: [{ name: 'A card opens', line: 3, status: 'skipped', screenshot: null }],
+            },
+          ],
+        },
+      ]),
+    )
+    expect(body).toContain('#5 — acceptance skipped: this change is the verification path')
+    expect(body).toContain('`packages/verify/src/cases.ts`')
+    expect(body).toContain('A card opens (line 3): skipped')
+    expect(body).not.toContain('no acceptance cases')
+  })
+})

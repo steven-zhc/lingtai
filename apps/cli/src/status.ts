@@ -86,6 +86,7 @@ import { ceilingFactsJson, ceilingUnreadLine, lockJson, lockLine, raisedLine, re
 import { daySpendLine } from './day-ceiling.ts'
 import { lift, recovering } from './exit.ts'
 import { heading, keyValues, renderNextColon, section, table, things, type Thing } from './output.ts'
+import { restartHintOfBeacon, restartHintSentence } from './verification-path-hint.ts'
 import { waitCommand, waitEntries } from './wait-command.ts'
 
 /** The resolution `recommendedResolution` names for a triaged `ConflictingHunks`; null for anything else (#656). */
@@ -262,6 +263,8 @@ export interface StatusReading {
   accounts?: (project: ProjectState) => Effect.Effect<ReadonlyMap<Account, AccountState>, unknown>
   /** The daemon's beacon: how it stands, or why that could not be read. Replaceable so a test need not open a store. */
   beacon?: () => Effect.Effect<Beacon, unknown>
+  /** The commit that changed the verification path past the running daemon's, or null (#1858). Replaceable so a test need not run git. */
+  restartHint?: () => Effect.Effect<string | null>
   /** The blockers of each `blocked-by` skip. Replaceable so a test need not ask GitHub. */
   blockers?: typeof readBlockersEffect
   /** The control stream, whole. Replaceable so a test need not own a log. */
@@ -1071,5 +1074,7 @@ export const status = (
   Effect.gen(function* () {
     const report = yield* readStatus(options, reading)
     for (const line of renderStatus(report, { all: options.all, columns: process.stdout.columns })) log(line)
+    const hint = yield* Effect.suspend(reading.restartHint ?? (() => restartHintOfBeacon()))
+    if (hint !== null) log(`\n${restartHintSentence(hint)}`)
     return 0
   })

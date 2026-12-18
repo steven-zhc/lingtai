@@ -259,6 +259,18 @@ supplies it as **seeds** (§12).
    - **`brief`:** the cases agent may write no cases and say why. Red after
      the fix rounds lands anyway, and the PR's body says *acceptance not passed*,
      with the use cases and their screenshots.
+   - **A change to the verification path is not run by acceptance, `spec` or
+     `brief`.** The cases run in the conducting daemon's process, on the copy of
+     the runner it loaded at start, so the old runner would judge the new one. If
+     the diff touches a file in `VERIFICATION_PATH`
+     (`packages/actions/src/verification-path.ts`, a constant of the daemon and
+     never read from the worktree), `build`'s `verify:` passes with *acceptance
+     skipped: this change is the verification path*, naming the files, and the
+     unit tests are the check. A diff read that fails runs the cases as before.
+     The PR's body says so with the use cases that did not run, and `lingtai
+     status` and `lingtai doctor` name the restart owed — the newest commit in
+     `<daemon's start commit>..<base>` that touched the path — until the daemon
+     starts from a commit that has it.
 
 9. **`look:` is observed before it decides.** A `look:` is what the
    translation (§7) makes of a sentence only a screenshot can answer. Each one appends

@@ -5489,6 +5489,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   ),
                 // The path this attempt began under, not the live recipe's (0132 §7); null where it cannot be told.
                 attemptCases: () => attemptCases,
+                // The files this diff changes, as `watch` reads them; a read that fails is `null` and never a skip (#1858).
+                changedFiles: () =>
+                  Effect.gen(function* () {
+                    const start = yield* changeStart()
+                    const got = yield* gitAskedEffect(changedFilesArgs(start))
+                    return Result.isSuccess(got) ? got.success.split('\n').filter(Boolean) : null
+                  }).pipe(Effect.orElseSucceed(() => null)),
                 issue: String(options.issue),
                 flaky: verifyFlakyPortOf({
                   diffPaths: () => {

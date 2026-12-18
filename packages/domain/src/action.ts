@@ -38,10 +38,12 @@ export const AcceptanceNotPassed = z.object({
   /** The `verify.environments` name it ran in: a ticket may carry several `verify` actions, one flag each. */
   environment: z.string(),
   /** `no-script` is the word a row written before #1715 carries for `no-cases`: read, never written. */
-  why: z.enum(['red', 'no-cases', 'no-script', 'blocked']),
+  why: z.enum(['red', 'no-cases', 'no-script', 'blocked', 'verification-path']),
   /** Absent on a row written before #1715, which called it `scriptPath`. */
   casesPath: z.string().optional(),
   reason: z.string().nullable(),
+  /** The changed files on the verification path, for `verification-path` (#1858); absent on a row written before it. */
+  files: z.array(z.string()).optional(),
   useCases: z.array(
     z.object({
       name: z.string(),
