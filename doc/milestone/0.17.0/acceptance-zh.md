@@ -2,6 +2,8 @@
 
 *2026-12-07，0.17.0 合进 `main`（#1718）之后写的；2026-12-09 改成在 **Foundry** 那台机器上走，代码是 `main` 的 `a2eb1a0`（PR #1728、#1732 合进之后）；2026-12-13 按 0132 的最新设计改了第 1 块和第 1A 块：cases 挪到 `implement`，种子按数据种类分（PR #1756）。按顺序走，每一步写了做什么、应该看到什么。看到的不一样，记下步骤号和实际输出，交给 Claude 开票。*
 
+**2026-12-18 改**：原来的第 0 步和第 1 块（在 Foundry 上用 chapter-garden）删掉，换成新的第 1 块：在 Studio 上拿 Django 版 LocalLibrary（Python，SQLite）从头走一遍。以后文档的示例是 LocalLibrary 的两个版本：Express（第 1B 块）和 Django（第 1 块），chapter-garden 不再用。
+
 0.17.0 一共关了 90 多张票，分成十块。第 1 块（验收主线）最大，也最值得仔细看；第 1A 块（种子）在 **Studio** 上用 lingtai 走，因为 chapter-garden 没有可造的状态；第 9 块（每张票一个文件夹）是 12-07 之后才加进来的；其余几块大多看一眼页面或跑一条命令就能确认。
 
 **12-07 之后合进来的**：#1719、#1720（Chromium 第一次用时自己下载）、#1722–#1724（每张票一个文件夹，第 9 块）、#1726（`verify` 的输出上色）、#1727（review 的 diff 里纯改名不占篇幅）、#1729–#1731（PR 的 CI 修好、`ci-timeout` 说出哪个检查没来）。另外 design 的几个 action 改回**按顺序一个一个跑**（`4fd1cbfdb`）：两个 action 同时往一次 attempt 里追加事件，每次都撞版本号，#1719、#1722 卡在 design 十几次。
@@ -16,134 +18,176 @@
 
 还没做、这次**不验**的：#1642（`check: style`）、#1725（`verify --branch` 另建 worktree）。
 
-## 两台机器
+## 第 1 块：Python 项目从头走一遍 —— Django LocalLibrary（12-18 起，替换原来在 Foundry 上用 chapter-garden 的第 0 步和第 1 块）
 
-| | Foundry（这次验收） | Studio |
-|---|---|---|
-| 灵台 | `~/workspace/lingtai` 检出，跟 `main` | 同左，conduct 灵台自己 |
-| 项目 | `github-weekly-rank`（team，`steven-zhc/foundry`，只有 markdown）；**加上 `chapter-garden`**（Astro 网站，第 1 块用它） | `lingtai`（第 1A 块的种子用它）；`chapter-garden` 已于 12-09 **暂停**（`lingtai pause chapter-garden`） |
+**为什么换**：chapter-garden 没有数据也没有业务规则，验收能写的东西太少；而且灵台不挑被测项目的语言，这一点还没有在一个非 Node 的项目上验过。这一块拿 MDN 的 Django 版 LocalLibrary 从零走一遍，和第 1B 块的 Express 版是**同一个图书馆、同一套业务**，只是语言和数据库不同。以后的文档也让读者在这两个里选一个。
 
-`chapter-garden` 从 Studio 挪到 Foundry：同一个仓库只能有一台机器领票，两个 daemon 会抢同一张票，所以 Studio 那边已经暂停了它。验完要还回去：Studio 上 `lingtai resume chapter-garden`，Foundry 上 `lingtai pause chapter-garden`。
+应用是 [steven-zhc/django-locallibrary-tutorial](https://github.com/steven-zhc/django-locallibrary-tutorial)，fork 自 [mdn/django-locallibrary-tutorial](https://github.com/mdn/django-locallibrary-tutorial)（CC0，Django 6.1，需要 Python 3.12 以上）。数据库默认是 **SQLite**（`locallibrary/settings.py`，`db.sqlite3`），不用装数据库，也不下载任何东西。数据是作者、体裁、语言、书、书的副本（`BookInstance`）；副本有状态（维修、借出、可借、预留）、归还日期 `due_back` 和借书人 `borrower`，`is_overdue` 是“今天晚于归还日期”（`catalog/models.py`）。借阅相关的页面要登录。
 
-`github-weekly-rank` 没有网页，起不了浏览器环境，所以第 1 块全在 `chapter-garden` 上走；`github-weekly-rank` 的 #1 已经落地过一次，第 2、3 块可以拿它对照。
+**和 Express 版不一样、要特别看的地方**：
 
----
+- **仓库里没有示例数据**。`migrate` 之后是一个空库，书、作者、副本都要靠种子造。这一块里种子不是可选的。
+- **SQLite 是一个文件，重启不会清空它**。Express 版的内存 MongoDB 随应用重启而清空，所以不需要 `reset`；这里不清空的话，上一个用例造的数据会留给下一个用例。`verify init` 应该自己想到这一点。
+- **这次注册成 GitHub 项目**，票是 fork 上的 issue。第 1B 块走的是本地项目，两条路各走一次。
 
-## 第 0 步：准备（在 Foundry 上）
+下面的 `lt` 同第 1B 块：`node /Volumes/Forge/workspace/lingtai/apps/cli/src/entry.ts`。#1850 落地之后，在项目的检出里可以不写 `--project`。
+
+### 1.1 准备
 
 > **⬜ 未测**
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
-| 0.1 | `cd ~/workspace/lingtai && git pull --ff-only && pnpm install` | `HEAD` 是 `a2eb1a0` 或更新 |
-| 0.2 | `pnpm lingtai restart "0.17.0 acceptance"`（在你自己的终端里跑，不要在 Claude 的 shell 里） | 排空、重启；`pnpm lingtai doctor` 不再说 daemon 落后于 main |
-| 0.3 | 看板：`cd apps/board && pnpm build`，停掉 `:17820` 上的看板，`pnpm start` 重起 | http://127.0.0.1:17820/ 打开，健康点绿。编译版不热更新，`main` 再动就再 build 一次 |
-| 0.4 | `pnpm lingtai verify install` | 第一次下载约 100 MB，最后一行 `Chromium 1255 is installed in ~/.lingtai/browsers`；再跑一次什么也不下载；doctor 里没有“Chromium is not installed yet”（#1719、#1720） |
-| 0.5 | `pnpm lingtai status github-weekly-rank` | recipe 不是 `INVALID`。如果说 `` `file:` is retired `` 或 `verify.cases` 被拒，按提示改成 `ticket: tickets/{{issue}}`（Studio 12-09 就碰到过，见记录） |
-| 0.6 | `git clone https://github.com/steven-zhc/chapter-garden ~/workspace/chapter-garden && cd ~/workspace/chapter-garden && npm ci` | 第 1 块的 `verify` 命令都在这个目录里用 `lt` 跑。`lt` 已经装好（fish 函数 `~/.config/fish/functions/lt.fish`，就是 `node ~/workspace/lingtai/apps/cli/src/entry.ts`），在任何目录里都像装好的 `lingtai` 一样用：`verify` 在当前目录的 git 根里起应用（`apps/cli/src/verify.ts:174`），而 `pnpm lingtai` 会先切到灵台的目录 |
-| 0.7 | 在 `~/workspace/lingtai` 里 `pnpm lingtai add`，选 `steven-zhc/chapter-garden`，**team**，个人分支 `steven-zhc/foundry`，只领指派给 steven-zhc 的票 | 向导中途提出帮你配好 recipe 要用的凭据（#1613）；还没配 build 检查时最后一问是“no checks run on a change before review — add this project anyway?”（#1618）。加好后 `pnpm lingtai status chapter-garden` 有这个项目 |
+| 1.1.1 | `git clone https://github.com/steven-zhc/django-locallibrary-tutorial /Volumes/Forge/workspace/django-locallibrary && cd /Volumes/Forge/workspace/django-locallibrary` | 克隆下来，`origin` 是你的 fork |
+| 1.1.2 | `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` | 几秒钟装完，没有报错 |
+| 1.1.3 | `.venv/bin/python manage.py migrate && .venv/bin/python manage.py test` | 迁移建出 `db.sqlite3`；测试全过 |
+| 1.1.4 | `.venv/bin/python manage.py runserver 127.0.0.1:3200`，打开 http://127.0.0.1:3200/catalog/，看完 Ctrl+C | 首页的统计全是 0，这是对的：空库 |
+| 1.1.5 | `rm db.sqlite3` | 1.1.3 造的库删掉，后面由灵台的环境自己建 |
+| 1.1.6 | `pnpm lingtai doctor`（在灵台目录） | daemon 不落后 |
 
----
-
-## 第 1 块：验收主线（#1639 下的票，#1694–#1709），在 chapter-garden 上
-
-一张票从写到落地，中间多了三件事：`implement` 时另一个 agent 和实现者**同时**起，只看票、设计笔记和种子的说明，根据票写 **cases**（`tickets/N/cases.md`），小模型检查过才提交；`build` 时在真浏览器里跑 cases；看板上按用例显示结果。红了，修复 agent 和 cases agent 一起再跑一轮。chapter-garden 现在什么都没配，所以顺序是：先让灵台给它起草环境（1.1），然后改 recipe（1.4），让一张真票走完（1.5），最后用那张票的 cases 手工跑一次（1.6）。
-
-**这一块不写种子。** chapter-garden 的内容只有一种：章节，字段是 `title`、`order`、`author`、`translator`（它的 `src/content.config.ts`）。没有草稿/发布这种状态，没有用户，没有数据库；测试要的内容签出时就在仓库里。所以这里走的是“项目不需要种子”的路：cases 里不该有 `given:` 行。种子的几步挪到第 1A 块，在 Studio 上用 lingtai 走。
-
-本机注册了两个项目，所以每条 `verify` 命令都带 `--project chapter-garden`。`verify` 认的检出目录是你当前所在目录的 git 根，所以命令都在 `~/workspace/chapter-garden` 里跑，用 0.6 说的 `lt`（`pnpm lingtai` 会先切到灵台的目录，起错应用）。
-
-### 1.1 `verify init`：给 chapter-garden 起草环境（#1706）
+### 1.2 注册项目：灵台能不能认出这是一个 Python 项目
 
 > **⬜ 未测**
 
 ```
-cd ~/workspace/chapter-garden
-lt verify init --name web --project chapter-garden
+pnpm lingtai add
 ```
 
-应该看到：
-- agent 只读仓库，起草一份 `verify.environments.web`（大概是 `astro dev` 或 `astro preview`，端口用 `{port:<名字>}`）；
-- 灵台把草稿真的启动一次，直到 `ready` 应答（失败会退回给 agent 改，最多三次）；
-- 打印草稿、每次尝试的结果、拿到的端口，然后问你 yes / no；
-- 灵台自己的话按调色板上色，子进程的输出缩在一条暗色竖线后面、颜色调暗（#1726）。
+选 `steven-zhc/django-locallibrary-tutorial`，模式 **team**，个人分支用向导给的默认值，只领指派给 steven-zhc 的票。如果向导说 GitHub App 没装在这个仓库上，按它给的链接装好再继续。
 
-回答 **yes**，然后检查：
-- `~/.lingtai/chapter-garden/` 下多了一个 `recipe.yml.<时间>.bak`；
-- recipe 里多了 `verify.environments.web`；
-- 看它对种子怎么说。合理的结果是说这个项目用不着种子、不写示例种子；如果它照样写了 `e2e/seeds/<名字>/SEED.md` 或 `.claude/skills/write-seed/`，看那个种子有没有意义，没意义就记一条发现（`verify init` 不会判断项目要不要种子）。
+**这一步看的是跨语言**：
 
-想看“不写”那条路：再跑一次换个名字（`--name trial`），回答 no，什么都不写，草稿打印出来可以复制。
+- 向导提出的**准备工作区**命令是建虚拟环境并装依赖（比如 `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`），**build 检查**是 `manage.py test`。它提出的是 `npm ci` / `npm test`，或者什么都不提，都记一条发现；
+- 试构建在一个临时 worktree 里跑这两条，通过；
+- `pnpm lingtai status django-locallibrary-tutorial` 有这个项目，recipe 不是 `INVALID`。
 
-### 1.4 把验收接进 chapter-garden 的 recipe
+### 1.3 起草环境：`verify init`
 
 > **⬜ 未测**
 
-`verify init` 只写了环境，流水线里还没有 design 和 acceptance。先备份 `~/.lingtai/chapter-garden/recipe.yml`，再在 `steps:` 下加 `design:`，在 `implement:` 里实现者后面加 `cases`，在 `build:` 最后加一行：
+```
+cd /Volumes/Forge/workspace/django-locallibrary
+lt verify init --name web
+```
+
+应该看到：agent 只读仓库，起草 `verify.environments.web`，灵台真的起一次直到 `ready` 应答，打印草稿，问 yes / no（默认 No，要把光标移到 Yes）。
+
+- `setup` 建虚拟环境、装依赖；`start` 先 `migrate` 再 `runserver 127.0.0.1:{port:web}`（或者把端口写进 `env`）；`ready` 是 `/catalog/`；
+- **要有 `reset`**，而且是清空数据库的，比如 `.venv/bin/python manage.py flush --noinput`，或者删掉库文件再 `migrate`。没有 `reset` 的话，每个用例之前会重启应用，但 `db.sqlite3` 还在，数据会串到下一个用例：记一条发现，先手动在 recipe 里加上 `reset` 再往下走；
+- 库文件最好不在检出里（比如用 `DATABASE_URL` 指到 `{run:dir}` 下面），这样两个环境不会共用一个库。写在检出里也能跑，记下它选了哪个；
+- **示例种子**按数据种类起名（比如 `author`），造数据的办法记下来：用 Django 的 ORM（`manage.py shell -c "…"`），还是走网页表单（要登录）。种子在沙箱里跑，两种办法沙箱是否都允许，这一步会见分晓；
+- `e2e/seeds/<名字>/SEED.md`、`.claude/skills/write-seed/SKILL.md`、`e2e/example.md` 由 `verify init` 自己提交到落地分支并推上去。
+
+### 1.4 写种子：`seed write`（每个大约 $0.2）
+
+> **⬜ 未测**
+
+一种数据一个种子，先写上游再写下游：
+
+```
+lt seed write "an author with a given first and family name"
+lt seed merge author
+lt seed write "a book with a given title by a given author, in a given genre"
+lt seed merge book
+lt seed write "a copy of a book with a given status, and a due-back date when it is on loan"
+lt seed merge bookinstance
+```
+
+应该看到：同第 1B.4 块：每个种子在自己的分支上写，自己试跑，一般第一轮就 took；`book` 的 `needs` 是 `author`，`bookinstance` 的 `needs` 是 `book`；书名、名字、状态、日期都是参数。然后：
+
+```
+lt seed run "two copies of The Name of the Wind by Patrick Rothfuss, one available and one on loan due back 2027-01-15"
+```
+
+链是 `author → book → bookinstance`，因为空库里什么都没有，**每一环都是 took**，没有 skipped。打开最后打印的地址，书的详情页列出两个副本，一个 *Available*，一个 *On loan*，带归还日期。
+
+### 1.5 接上验收
+
+> **⬜ 未测**
+
+备份 recipe，`steps:` 下同第 1B.5 块，只是 build 的命令换成 1.2 里向导写的那条：
 
 ```yaml
-steps:
   design:
     - name: shape it
       agent: claude-code
       prompt: ""
     - name: keep the note
       ticket: tickets/{{issue}}
-
   implement:
-    # …原来写代码的 agent 保持不动，下面这条放在它后面
+    - name: write the change
+      agent: claude-code
+      prompt: ""
     - name: cases
       acceptance: claude-code
-
   build:
-    # …原来的检查保持不动，下面这行放最后
+    - name: test
+      run: .venv/bin/python manage.py test
     - name: acceptance
       verify: web
+  proposed:
+    - name: each red acceptance line is the code's, the cases', the tooling's or a flake
+      judge: claude-code
+      model: claude-sonnet-5-5
+      when: acceptance-red
 ```
 
-然后跑 `pnpm lingtai status chapter-garden`：recipe 能算出来，不是 `INVALID`。看板 `/p/chapter-garden/recipe` 上，design 有两步，implement 里有 `cases`，build 的最后一步是 `acceptance`。
+`pnpm lingtai status django-locallibrary-tutorial` 不是 `INVALID`。
 
-再试一次反的：把 `cases` 挪回 `design:` 下，`status` 应该按名字拒绝，说 `acceptance:` 现在在 `implement`（#1752）。**试完改回来。**
-
-> 改 recipe 之前先确认 daemon 跑的代码已经包含 #1752（`pnpm lingtai doctor` 不说落后于 main）。Studio 12-13 先改了 recipe 后重启，旧 daemon 不认 `implement` 下的 `acceptance:`，从 12:44 起整个项目不接活，直到重启（见记录）。顺序是：合代码、重启、再改 recipe。
-
-### 1.5 一张真票走完整条路（#1646–#1651、#1657、#1658、#1700–#1702、#1712–#1715、#1722、#1724、#1751、#1752）
+### 1.6 开一张票，看它走完（会花一张票的钱）
 
 > **⬜ 未测**
 
-这一步要花一张票的钱。在 `steven-zhc/chapter-garden` 上挑一个**页面上看得见的小功能**，按 CLAUDE.md 的格式写票，带 `## Use cases`，标 `feature`，指派给 steven-zhc，不带 `lingtai:hold`。可以让 Claude 帮你写。
+这张票加的东西，在 Express 版和 Django 版里原来都没有：书的详情页说**还有几本可借**。
 
-依次看：
+正文存成 `/tmp/ticket-django.md`：
 
-| # | 时候 | 在哪看 | 应该看到 |
-|---|---|---|---|
-| 1.5.1 | admit | GitHub 上的票 | 自动打上 `lingtai:spec`（有 Use cases 才是 spec，没有是 brief；你手打的标签优先） |
-| 1.5.2 | design | 任务页这次 attempt 的 design 行 | 两个 action **按顺序**跑：shape it → keep the note；分支上设计笔记在 `tickets/N/design.md`。design 里**没有** cases 了 |
-| 1.5.3 | implement | 任务页 implement 行 | 实现者和 `cases` **同时**起（#1752）。cases agent 不碰 worktree、看不到实现代码；它写完先给小模型（Haiku）检查，每一步都得是 runner 能做的，被拒一次会退回给它改，第二次被拒就停下来等你，不算修复轮（#1713）。两个都完了，分支上多一个单独的提交 `test(acceptance): the cases for #N`，文件在 `tickets/N/cases.md`，里面**没有** `given:` 行（chapter-garden 没有种子），有的话记下来看它指向了什么；要看不同窗口大小的用例写成 `do: open /path at W×H`（#1751）。实现者改了 cases 会被判 `AgentFailed`（#1647、#1701） |
-| 1.5.4 | build | build 行的 acceptance | 每个用例一行；失败的那条展开，显示是哪一行、读到了什么、截图；点 trace 用 Playwright 自己的查看器打开（#1650、#1651） |
-| 1.5.5 | review | review 的发现 | 没有任何一条是关于 `tickets/N/cases.md` 的（#1712） |
-| 1.5.6 | 红了的话 | 任务页、PR 描述 | 每个修复轮修复 agent 和 cases agent **一起**跑（#1714）：修复 agent 改代码，认为某一步写错了就回 `Disputed` 指出哪一行，交给 cases agent；cases agent 要么说 cases 不变，要么说“第 N 行改，因为票里写着……”并**引用票的原话**，不引用就被拒。改过的 cases 单独提交 `test(acceptance): the cases for #N, round K`，PR 描述列出每轮改了哪几行、引的是哪句。一轮里两边都没改东西，就停下来等你。修完还红：spec 票停下来等你；brief 票照样落地，PR 描述写 *acceptance not passed*（#1658） |
-| 1.5.7 | 落地 | `steven-zhc/foundry` 上这次的合并提交 | 多一个 `tickets/N/TICKET.md`：开头的 YAML 是日志里的事实（标题、领了几次、花费——报的和估的分开、日期），正文是一段 Haiku 写的总结，链到同目录的 `design.md`、`cases.md`（#1724）。总结那次调用失败时照样落地，只是没有总结 |
-| 1.5.8 | PR | 看板 PR 页 | 这张票进了 chapter-garden 的草稿 PR；提交 PR 后，CI 绿了才从 draft 变 ready |
+```markdown
+| | |
+|---|---|
+| **Problem** | A book's page lists every copy with its status, so to know whether the book can be borrowed now a reader has to count the *Available* lines themselves. |
+| **Want** | Above the list of copies, the book's page says how many of its copies are available, and when none is, when the first one on loan is due back. |
+| **Fix** | Count the copies by status in the book's detail view and say it in the template, above the copies. |
+| **Watch out** | A copy in maintenance or reserved is not available. The date said when none is available is the earliest `due_back` among the copies on loan, never today's date. |
 
-### 1.6 手工跑那张票的 cases（#1640、#1641、#1644、#1695、#1696）
+## Use cases
+
+### A book with some copies available says how many
+A book with three copies, two available and one on loan, says *2 of 3 copies available* on its page, above the list of copies.
+
+### A book with every copy on loan says when the first is back
+A book with two copies, both on loan, one due back on 2027-02-01 and one on 2027-03-01, says *0 of 2 copies available* and *Next one back: February 1, 2027*.
+```
+
+```
+gh issue create -R steven-zhc/django-locallibrary-tutorial --title "A book's page says how many of its copies are available, and when none is, when the first is back" --label feature --assignee steven-zhc --body-file /tmp/ticket-django.md
+pnpm lingtai now django-locallibrary-tutorial --issue 1
+```
+
+（仓库里没有 `feature` 标签的话，先 `gh label create feature -R steven-zhc/django-locallibrary-tutorial`。）
+
+| # | 时候 | 应该看到 |
+|---|---|---|
+| 1.6.1 | admit | 打 `spec`（有 `## Use cases`） |
+| 1.6.2 | implement | cases agent 和实现者同时起；`tickets/1/cases.md` 里两个用例都有 `given:` 行，用 1.4 的种子造书和副本；日期用票里写的 2027 年，不用今天 |
+| 1.6.3 | implement | 写代码的 agent 能跑 `manage.py test`（在沙箱里起 SQLite 不需要端口，应该不会像 Express 版那样被拦） |
+| 1.6.4 | build | `manage.py test` 绿；`verify run` 起应用、每个用例前清库、跑种子链、再看页面；两个用例都绿 |
+| 1.6.5 | review、落地 | 落地到个人分支；`tickets/1/` 有 `TICKET.md`、`design.md`、`cases.md`；fork 上有一个 draft PR 指向 `main` |
+
+### 1.7 手工跑那张票的 cases
 
 > **⬜ 未测**
 
-1.5 的票落地后，在 `~/workspace/chapter-garden` 里 `git pull origin steven-zhc/foundry`，然后：
+在落地分支的一个分离 worktree 里：
 
 ```
-lt verify run tickets/<N>/cases.md --env web --project chapter-garden
+cd /Volumes/Forge/workspace/django-locallibrary
+git fetch && git worktree add --detach ../django-locallibrary-base origin/<个人分支>
+cd ../django-locallibrary-base
+lt verify run tickets/1/cases.md --env web
 ```
 
-应该看到：
-- 起一个全新的网站（自己找空闲端口），等 `ready`；
-- 每个用例从干净的环境开始；
-- 每一步一行结果，最后打印 `allure-results/` 的路径和 `npx allure serve <路径>`，退出码 0；
-- `look:` 步骤被跳过（命令行里本来就不跑）；
-- 颜色同 1.1。
-
-可选：`npx allure serve <路径>` 打开报告，每个用例点进去有每步截图和 trace。
+起全新的应用，每个用例前清库，跑种子链再看页面，退出码 0。看完 `cd .. && git -C django-locallibrary worktree remove ../django-locallibrary-base`。
 
 ---
 
