@@ -142,3 +142,15 @@ export function prTakenArgs(argv: readonly string[]): Parsed<{ project: string; 
     return out
   })
 }
+
+export type LandingArgs = { project: string; ticket: string }
+
+/** `--project <name> --ticket <n>`. */
+export function landingArgs(argv: readonly string[]): Parsed<LandingArgs> {
+  return parse(argv, ['project', 'ticket'], (v) => {
+    if (v.project === undefined) return { refused: '--project <name> is required' }
+    const ticket = needNumber('ticket', v.ticket)
+    if (typeof ticket !== 'string') return ticket
+    return { project: v.project, ticket }
+  })
+}

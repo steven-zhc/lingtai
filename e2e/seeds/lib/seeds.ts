@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 // record function that refuses answers `false` and writes nothing, so every call here turns a refusal
 // into a failure that names the seed, the call and the PR.
 import { landTicketEffect } from '@lingtai/conductor/ticket'
-import { attemptStream, parsePayload, ticketStream } from '@lingtai/domain'
+import { attemptStream, parsePayload, reduceTicket, ticketStream } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
 import {
   readDraft,
@@ -20,7 +20,16 @@ import {
 } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { DEFAULT_RED_EVIDENCE, attemptEvents, longWorktree, type Step } from './attempt.ts'
+import {
+  DEFAULT_RED_EVIDENCE,
+  LANDING_BASE,
+  MERGE_COMMIT,
+  attemptEvents,
+  landingEvents,
+  longWorktree,
+  waitsAtProposed,
+  type Step,
+} from './attempt.ts'
 
 /** What a seed is given: the store, and the writes that are not events. */
 export interface SeedEnv {
@@ -181,6 +190,42 @@ export const attempt = (
     })
     // One append: a process that dies partway leaves the whole attempt or none of it.
     yield* Effect.tryPromise({ try: () => env.store.append(claim.runId, 0, events), catch: toError })
+  })
+
+/**
+ * A ticket whose attempt waits at `proposed` (`attempt --until review`), taken through `merge` and landed: the pass's
+ * last rows and the lane's two in one append, then `TicketLanded` on the ticket as the conductor writes it. No draft
+ * PR is made (`pr-history`'s), and nothing ends the attempt but its `merge` step: this recipe declares no `end:`.
+ */
+export const landing = (args: { project: string; ticket: string }, env: SeedEnv): Effect.Effect<void, Error> =>
+  Effect.gen(function* () {
+    const { store } = env
+    const claim = yield* claimOf(args.project, args.ticket, store)
+    const id = ticketStream(args.project, args.ticket)
+    const read = (stream: string) => Effect.tryPromise({ try: () => store.read(stream), catch: toError })
+    if (reduceTicket(yield* read(id)).lifecycle.status === 'landed') {
+      return yield* Effect.fail(new Error(`seed landing: ${args.project}#${args.ticket} is already landed`))
+    }
+    const rows = yield* read(claim.runId)
+    if (!waitsAtProposed(rows as never)) {
+      return yield* Effect.fail(
+        new NeedsFirst(
+          `ticket ${args.project}#${args.ticket}'s attempt is not waiting at proposed with review accepted; ` +
+            `run the attempt seed with --until review first`,
+        ),
+      )
+    }
+    const { pass, lane } = landingEvents(claim.runId, { ...args, mergeCommit: MERGE_COMMIT, base: LANDING_BASE })
+    const laneRows = yield* read(lane.streamId)
+    yield* Effect.tryPromise({
+      try: () =>
+        store.appendAll([
+          { streamId: claim.runId, expectedVersion: rows.length, events: pass },
+          { streamId: lane.streamId, expectedVersion: laneRows.length, events: lane.events },
+        ]),
+      catch: toError,
+    })
+    yield* landTicketEffect(id, { mergeCommit: MERGE_COMMIT, base: LANDING_BASE, draft: null }, store)
   })
 
 /** PRs that ended: each `merged` or `closed`, in the order of their numbers. */

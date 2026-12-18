@@ -3,7 +3,7 @@
 // and checked by `parsePayload` before they are written.
 import { join } from 'node:path'
 
-import { parsePayload, ticketStream, type EventType } from '@lingtai/domain'
+import { integrationStream, parsePayload, ticketStream, type EventType } from '@lingtai/domain'
 
 /** The steps an attempt walks in order; the last is where a pass that got past `review` waits. */
 export const SPINE = ['admit', 'prepared', 'implement', 'build', 'review', 'proposed'] as const
@@ -14,8 +14,14 @@ export const UNTIL_STEPS = SPINE.slice(0, 5) as readonly Step[]
 /** The steps whose action yields a verdict, so the only ones that can go red. */
 export const RED_STEPS = ['build', 'review'] as const
 
-const BASE = '0'.repeat(40)
-const HEAD = '1'.repeat(40)
+export const BASE = '0'.repeat(40)
+export const HEAD = '1'.repeat(40)
+/** What a landing lands on: a team project's `branch.personal`, as `recipeFor` writes it. */
+export const LANDING_BASE = 'lingtai-base'
+/** The merge commit every landing seed names; fixed, as `BASE` and `HEAD` are. */
+export const MERGE_COMMIT = '2'.repeat(40)
+/** The merge step's one action's name, `DEFAULT_ACTION.merge` in `@lingtai/recipe/defaults` (which `e2e` does not depend on). */
+export const MERGE_ACTION = 'land the branch'
 
 /** A worktree path long enough to overflow any column that names it, built under the environment's own home. */
 export const longWorktree = (home: string, project: string, issue: string): string =>
@@ -115,4 +121,42 @@ export const expectedSteps = (s: Shape): { ended: Step[]; open: Step | null } =>
   const last = s.red ?? s.until
   const stop = SPINE.indexOf(last as Step)
   return { ended: SPINE.slice(0, stop + 1), open: s.red === null ? (SPINE[stop + 1] ?? null) : null }
+}
+
+/** Whether a `pass-` stream's rows are an attempt that got past `review` and waits at `proposed`: what `--until review` leaves. */
+export const waitsAtProposed = (rows: readonly { type: string; data: any }[]): boolean => {
+  const ended = rows.filter((e) => e.type === 'StepEnded').map((e) => e.data.outcome)
+  const want = expectedSteps({ until: 'review', red: null }).ended
+  if (ended.length !== want.length || want.some((s, i) => ended[i]?.step !== s)) return false
+  if (ended.some((o) => o.actions[0]?.result?.assessment?.verdict === 'refused')) return false
+  const last = rows[rows.length - 1]
+  return last?.type === 'StepStarted' && last.data.step === 'proposed'
+}
+
+/**
+ * What a landing appends after `--until review`: the pass's `proposed` ended with nothing declared and `merge` run and
+ * integrated, and the lane's `IntegrationAttempted` and `IntegrationSucceeded` for the same head. `TicketLanded` is the
+ * ticket stream's and is written by the conductor's own function.
+ */
+export const landingEvents = (runId: string, p: { project: string; ticket: string; mergeCommit: string; base: string }) => {
+  const ticketId = ticketStream(p.project, p.ticket)
+  const branch = `agent/${p.ticket}`
+  const merge = act('merge', 'merge', MERGE_ACTION, `merged as ${p.mergeCommit.slice(0, 7)}`, {
+    _tag: 'Completed',
+    integration: { _tag: 'Integrated', mergeSha: p.mergeCommit },
+  })
+  return {
+    pass: [
+      ev('StepEnded', { runId, outcome: { step: 'proposed', round: 0, actions: [] } }),
+      ev('StepStarted', { runId, step: 'merge', round: 0 }),
+      ev('StepEnded', { runId, outcome: { step: 'merge', round: 0, actions: [merge] } }),
+    ],
+    lane: {
+      streamId: integrationStream(p.project, p.base),
+      events: [
+        ev('IntegrationAttempted', { ticketId, branch, headSha: HEAD }),
+        ev('IntegrationSucceeded', { ticketId, branch, base: p.base, mergeCommit: p.mergeCommit, draft: false }),
+      ],
+    },
+  }
 }
