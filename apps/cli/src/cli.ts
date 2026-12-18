@@ -391,7 +391,7 @@ const now = Command.make(
         if (!Number.isInteger(issue)) return refusal(2, 'usage', NOW_USAGE)
         const pr = yield* lift(() => import('./pr.ts'))
         const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects, 'now')
-        if ('refused' in chosen) return chosen.refused
+        if ('refused' in chosen) return refusal(2, 'usage', `${chosen.refused.verdict.detail}\n${NOW_USAGE}`)
         const { nowVerdict } = yield* lift(() => import('./now.ts'))
         return yield* nowVerdict(chosen.project, issue, `human:${process.env['USER'] ?? 'operator'}`)
       }),
@@ -1940,6 +1940,8 @@ const TAKES: Record<string, { flag: string; sentence: string; trimmed: boolean }
   ],
 }
 
+const usageRefusal = (detail: string): Answered => refusal(2, 'usage', detail)
+
 /** The sentence refusing an integer flag whose value is not a whole number, in any form it arrives in, else undefined (#770). */
 function integerRefusal(args: readonly string[]): string | undefined {
   const flags: readonly string[] = (INTEGER_FLAGS as Record<string, readonly string[]>)[args[0] ?? ''] ?? []
@@ -2041,6 +2043,14 @@ export const cli = (
     }
     const refusal = integerRefusal(args)
     if (refusal !== undefined) {
+      if (args[0] === 'now') {
+        // `now` answers this the way its handler answers a missing issue: the usage verdict, not a bare sentence.
+        if (args.includes('--no-color')) applyNoColor()
+        const { verdict } = usageRefusal(`${refusal}\n${NOW_USAGE}`)
+        if (args.some(jsonOn)) printJson('now', verdictJson(verdict))
+        else for (const line of renderVerdict(VERBS.now.refused, verdict)) console.log(line)
+        return 2
+      }
       if (args.some(jsonOn)) printJsonError(args[0]!, 'usage', refusal)
       else console.error(`${symbol.fail()} ${refusal}`)
       return 2

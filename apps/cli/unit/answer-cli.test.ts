@@ -212,6 +212,36 @@ describe('now', () => {
     expect(word.code).toBe(2)
     expect(seen.calls).toEqual([])
   })
+
+  it('a --issue with no value or a word prints the usage, and --json a usage verdict', async () => {
+    for (const args of [
+      ['now', 'p', '--issue'],
+      ['now', 'p', '--issue', 'seven'],
+    ]) {
+      const r = await capture(args)
+      expect(r.code).toBe(2)
+      expect(r.err).toBe('')
+      for (const l of NOW_USAGE.split('\n')) expect(r.out).toContain(l)
+      expect(r.out).toContain('--issue takes an issue number')
+      const j = await capture([...args, '--json'])
+      expect(j.code).toBe(2)
+      const doc = JSON.parse(j.out)
+      expect(doc).toMatchObject({ command: 'now', outcome: 'refused', reason: 'usage' })
+      expect(doc.detail).toContain(NOW_USAGE)
+    }
+    expect(seen.calls).toEqual([])
+  })
+
+  it('a missing project prints the usage after the names, with none or several registered', async () => {
+    for (const projects of [[], ['a', 'b']]) {
+      seen.projects = projects
+      const r = await capture(['now', '--issue', '7'])
+      expect(r.code).toBe(2)
+      for (const l of NOW_USAGE.split('\n')) expect(r.out).toContain(l)
+      expect(r.out).toContain(projects.length === 0 ? 'no project is registered' : 'lingtai now <project> (a, b)')
+    }
+    expect(seen.calls).toEqual([])
+  })
 })
 
 describe('usage', () => {
@@ -239,14 +269,20 @@ describe('integer flags (#770)', () => {
     for (const [rest, tail] of cases) {
       const r = await capture([command, ...rest])
       expect(r.code).toBe(2)
-      expect(r.out).toBe('')
-      expect(r.err).toMatch(new RegExp(`^✗ --${flag} takes (an issue number|a number|a port number)${tail}\\n$`))
-      expect(r.err).not.toContain('a integer')
+      // `now` answers with its usage verdict on stdout (the sentence, then NOW_USAGE); the rest with a sentence on stderr.
+      const said = command === 'now' ? r.out : r.err
+      if (command === 'now') expect(r.err).toBe('')
+      else expect(r.out).toBe('')
+      if (command === 'now') for (const l of NOW_USAGE.split('\n')) expect(said).toContain(l)
+      else expect(said).toMatch(new RegExp(`^✗ --${flag} takes (an issue number|a number|a port number)${tail}\\n$`))
+      expect(said).toContain(`--${flag} takes`)
+      expect(said).not.toContain('a integer')
       vi.restoreAllMocks()
       const j = await capture([command, ...rest, '--json'])
       expect(j.code).toBe(2)
       expect(j.out.trim().split('\n')).toHaveLength(1)
-      expect(JSON.parse(j.out)).toMatchObject({ command, error: { code: 'usage' } })
+      if (command === 'now') expect(JSON.parse(j.out)).toMatchObject({ command, outcome: 'refused', reason: 'usage' })
+      else expect(JSON.parse(j.out)).toMatchObject({ command, error: { code: 'usage' } })
       vi.restoreAllMocks()
     }
   })
