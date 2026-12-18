@@ -189,24 +189,25 @@ export const awaitOpened = <P>(watch: TabWatch<P>, first: P, boundMs: number): E
 function adapt(first: PwPage): Page {
   let page = first
   // A tab the page opens is listed only once its first navigation commits, but its request is seen at once.
-  // Only requests still in flight count: one that finished or failed (a popup that loaded and closed) is history.
-  const inFlight = new Map<object, string>()
+  // Only requests still in flight count: one that finished or failed is history. So is one whose page has closed: a page
+  // that closes mid-navigation gets no requestfailed, so the request's end says nothing about its page's.
+  const inFlight = new Map<object, { url: string; page: PwPage | null }>()
   const pendingUrl = (): string | null => {
     let url: string | null = null
-    for (const u of inFlight.values()) url = u
+    for (const e of inFlight.values()) if (e.page === null || !e.page.isClosed()) url = e.url
     return url
   }
   const context = first.context()
   context.on('request', (req) => {
     if (!req.isNavigationRequest()) return
-    let fromFirst = false
+    let owner: PwPage | null = null
     try {
-      // Any frame of the first page (an iframe too) is the first page's, not a new tab's.
-      fromFirst = req.frame().page() === first
+      owner = req.frame().page()
     } catch {
       // A frame Playwright has not listed yet may throw: that is not the first page's.
     }
-    if (!fromFirst) inFlight.set(req, req.url())
+    // Any frame of the first page (an iframe too) is the first page's, not a new tab's.
+    if (owner !== first) inFlight.set(req, { url: req.url(), page: owner })
   })
   context.on('requestfinished', (req) => inFlight.delete(req))
   context.on('requestfailed', (req) => inFlight.delete(req))
