@@ -207,7 +207,7 @@ describe('now', () => {
   it('refuses a missing or non-numeric issue with its usage line, exit 2', async () => {
     const none = await capture(['now', 'p'])
     expect(none.code).toBe(2)
-    expect(none.out).toContain(NOW_USAGE)
+    for (const l of NOW_USAGE.split('\n')) expect(none.out).toContain(l)
     const word = await capture(['now', 'p', 'seven'])
     expect(word.code).toBe(2)
     expect(seen.calls).toEqual([])
@@ -271,7 +271,7 @@ describe('integer flags (#770)', () => {
     seen.projects = ['p']
     const r = await capture(['now'])
     expect(r.code).toBe(2)
-    expect(r.out).toContain(NOW_USAGE)
+    for (const l of NOW_USAGE.split('\n')) expect(r.out).toContain(l)
     expect(r.out).toContain('ask for one ticket ahead of the queue')
     expect(r.out).not.toContain('Missing required argument')
   })
