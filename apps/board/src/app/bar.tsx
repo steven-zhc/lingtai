@@ -45,10 +45,10 @@ export function Bar({
   return (
     <div className="bar">
       {/* An empty span carrying a background, not an `<img>`: which file the
-        mark is comes from `--mark`, so it follows the palette. `aria-hidden`
-        because the word beside it already says what it says. */}
+        mark is comes from `--mark`, so it follows the palette. It is an image
+        with a name, so the logo can be found as the logo (#1852: the title's left edge is held to it). */}
       <Link className="brand" href={homePath(project)}>
-        <span className="mark" aria-hidden="true" />
+        <span className="mark" role="img" aria-label="Lingtai logo" />
         Lingtai
       </Link>
       {children}
