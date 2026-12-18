@@ -236,10 +236,11 @@ describe('the seed flags', () => {
 })
 
 describe('the entry', () => {
-  it('refuses to run without LINGTAI_HOME', () => {
-    expect(homeOf({})).toEqual({ refused: expect.stringContaining('LINGTAI_HOME is not set') })
-    expect(homeOf({ LINGTAI_HOME: '' })).toHaveProperty('refused')
-    expect(homeOf({ LINGTAI_HOME: '/t/home' })).toBe('/t/home')
+  it('refuses to run without E2E_HOME', () => {
+    expect(homeOf({})).toEqual({ refused: expect.stringContaining('E2E_HOME is not set') })
+    expect(homeOf({ E2E_HOME: '' })).toHaveProperty('refused')
+    expect(homeOf({ E2E_HOME: '/t/home' })).toBe('/t/home')
+    expect(homeOf({ LINGTAI_HOME: '/t/home' })).toHaveProperty('refused')
   })
 
   it('has a SEED.md the reader accepts in each seed directory', async () => {
