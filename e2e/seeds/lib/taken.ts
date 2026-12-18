@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { integrationStream, reduceTicket, ticketStream } from '@lingtai/domain'
+import { integrationStream, reduceAttempt, reduceTicket, ticketStream } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
 import { listPrs, readDraft, readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
@@ -63,12 +63,12 @@ export const attemptTaken = (a: AttemptArgs, env: TakenEnv) =>
     const shape: Shape = { until: a.until ?? null, red: a.red ?? null }
     const want = expectedSteps(shape)
     let ended = rows.filter((e) => e.type === 'StepEnded').map((e) => e.data.outcome)
-    // A landing's rows follow `--until review` and nothing else: `proposed` ended, `merge` begun and ended.
+    // A landing's rows follow `--until review` and nothing else: `proposed` ended, `merge` begun and ended, the receipt.
     const landed =
       a.until === 'review' &&
-      rows.length >= 3 &&
-      rows.slice(-3).map((e) => `${e.type}:${e.data.step ?? e.data.outcome?.step}`).join() ===
-        'StepEnded:proposed,StepStarted:merge,StepEnded:merge'
+      rows.length >= 4 &&
+      rows.slice(-4).map((e) => `${e.type}:${e.data.step ?? e.data.outcome?.step}`).join() ===
+        'StepEnded:proposed,StepStarted:merge,StepEnded:merge,RunFinished:undefined'
     if (landed) ended = ended.slice(0, -2)
     const names = ended.map((o) => o.step as string)
     const said = `ticket ${a.project}#${a.ticket} ended ${names.join(',') || '(nothing)'}`
@@ -111,10 +111,15 @@ export const landingTaken = (a: { project: string; ticket: string }, env: TakenE
     if (state.lifecycle.status !== 'landed' || state.landed?.mergeCommit !== MERGE_COMMIT) {
       return yield* fail(`ticket ${a.project}#${a.ticket} has not landed at ${MERGE_COMMIT}`)
     }
-    const pass = (yield* read(claim.runId)) as Row[]
-    const last = pass[pass.length - 1]
+    const rows = yield* read(claim.runId)
+    const pass = rows as Row[]
+    // Ending `merge` leaves the attempt running: it is finished only by its receipt, `RunFinished`.
+    if (reduceAttempt(rows).lifecycle.status !== 'finished') {
+      return yield* fail(`ticket ${a.project}#${a.ticket}'s attempt ${claim.runId} is not finished: it has no RunFinished`)
+    }
+    const last = pass.filter((e) => e.type === 'StepEnded').at(-1)
     if (
-      last?.type !== 'StepEnded' ||
+      last === undefined ||
       last.data.outcome.step !== 'merge' ||
       last.data.outcome.actions[0]?.result?.integration?._tag !== 'Integrated'
     ) {

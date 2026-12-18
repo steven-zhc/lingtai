@@ -307,6 +307,8 @@ describe('landing', () => {
     expect(rows.some((e) => e.type === 'TicketReleased' || e.type === 'EndActionsResolved')).toBe(false)
     const state = reduceAttempt(await store.read(await runId(store)))
     expect(state.step).toBeNull()
+    expect(state.lifecycle.status).toBe('finished')
+    expect(state.receipt).not.toBeNull()
     expect(state.steps['merge:land the branch']?.verdict).toBe('passed')
     expect(await go(landingsInFlight('demo', 'lingtai-base', store))).toEqual([])
   })

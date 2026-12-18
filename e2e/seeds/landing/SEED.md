@@ -12,9 +12,9 @@ Run this from this directory after `attempt --until review`, once per ticket:
     node make.ts --project demo --ticket 1
 
 It takes the attempt the way a clean landing goes: `proposed` ends with nothing declared, `merge` begins and ends with
-one action that integrated, and the ticket lands on `lingtai-base` at a fixed merge commit. Three streams are
+one action that integrated and the attempt's receipt (`RunFinished`) closes it, and the ticket lands on `lingtai-base` at a fixed merge commit. Three streams are
 appended: the `pass-` stream the ticket's claim names (`StepEnded` of `proposed`, `StepStarted` and `StepEnded` of
-`merge`), the integration lane (`IntegrationAttempted` and `IntegrationSucceeded`, both, so the landing is neither in
+`merge`, then `RunFinished`, without which the attempt still reads `running`), the integration lane (`IntegrationAttempted` and `IntegrationSucceeded`, both, so the landing is neither in
 flight nor owed), and the ticket's own (`TicketLanded`, through the conductor's `landTicketEffect`). Nothing is
 written after `TicketLanded`: with no `end:` declared a real landing writes no `EndActionsResolved`, and merged work
 is never released.

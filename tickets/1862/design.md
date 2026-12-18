@@ -20,13 +20,14 @@ A landing is written to three streams. `packages/daemon/src/owed-landings.ts:4-5
 1. **The `pass-` stream named by the claim's `runId`** (`seeds.ts:117-118`). It continues from where `attempt --until review` left it, which is a `StepStarted{proposed}` that was never ended (`attempt.ts:107-109`):
    - **`StepEnded{proposed, actions: []}`.** `proposed: []` declares nothing, so `nextOf` answers `Advance` (`attempt-next.ts:243`) and no `ProposalRouted` is written. `conduct.ts:7203-7204` says why: *"a pass that sailed through decided nothing"*.
    - **`StepStarted{merge, round: 0}`.**
-   - **`StepEnded{merge}`** with one action:
+   - **`StepEnded{merge}`** with one action (below), then **`RunFinished{exitCode: 0, turns: 0, durationMs: 0}`**, the attempt's receipt.
+   - The action:
      - `plugin: 'merge'`. The plugin is the action's `kind` (`step-outcome.ts:85`), and the merge action's kind is `'merge'` (`merge-action.ts:113`).
      - `name: DEFAULT_ACTION.merge`, which is `'land the branch'`, imported from `@lingtai/recipe/defaults` (`defaults.ts:13-18`). This is the name `conduct.ts:5795` builds the default lane under.
      - `yields: 'merge'`, `onSha: HEAD`, and `evidence: 'merged as <first 7 of the merge commit>'` (`merge-action.ts:122`).
      - `result: { _tag: 'Completed', integration: { _tag: 'Integrated', mergeSha } }` (`action.ts:322-328`, `action.ts:83`).
 
-   This `StepEnded` is what ends the attempt. The reducer clears `step` when the open step ends (`attempt.ts:891`), and an `Integrated` merge is the only way `nextOf` answers `Landed` (`attempt-next.ts:215-221`).
+   This `StepEnded` ends the *step*, not the attempt. The reducer clears `step` when the open step ends (`attempt.ts:891`) and an `Integrated` merge is the only way `nextOf` answers `Landed` (`attempt-next.ts:215-221`), but `lifecycle.status` stays `running` and `receipt` stays `null` until a `RunFinished` (`attempt.ts:659`), which is what `outcomeOf` reads (`task.ts:1807`) and what `totalsOf` counts as in flight. So the seed's last pass row is `RunFinished`.
 
    **It also keeps the task page from drawing a fault.** On a landed ending, a step that has a planned action and recorded nothing is drawn `never-ran` (`progress.ts:345`). The seed writes no `StepsResolved`, and the task page passes no plan once the ticket has landed (`task.ts:2296-2299` only reads the plan for `running`/`blocked`). So `merge`'s plan is its default, `[DEFAULT_ACTION.merge]` (`plannedAt`, `defaults.ts:24-28`). Leave the merge row out and the page shows the landed ticket with `merge` in the fail colour.
 
@@ -47,7 +48,7 @@ A landing is written to three streams. `packages/daemon/src/owed-landings.ts:4-5
 
 So the ticket stream gets `TicketLanded` alone. Adding a release would itself be the *"state no real landing has"*.
 
-The log is what settles this. On a real landed ticket in a team project with no `end:`, the stream holds no `EndActionsResolved` and no `TicketReleased` after its `TicketLanded`. The pass stream's last rows are `StepEnded{proposed}`, `StepStarted{merge}` and `StepEnded{merge}`, whose action's `result.integration._tag` is `Integrated`. If a real stream shows a `ProposalRouted` between `proposed` and `merge` on a clean landing, copy it.
+The log is what settles this. On a real landed ticket in a team project with no `end:`, the stream holds no `EndActionsResolved` and no `TicketReleased` after its `TicketLanded`. The pass stream's last rows are `StepEnded{proposed}`, `StepStarted{merge}`, `StepEnded{merge}` and `RunFinished`; the merge action's `result.integration._tag` is `Integrated`. If a real stream shows a `ProposalRouted` between `proposed` and `merge` on a clean landing, copy it.
 
 ## Fixed values
 
@@ -76,7 +77,7 @@ The seed loop pre-checks every seed in the chain from the root down and runs any
 
 Fix it in `attemptTaken`:
 
-- An `--until` history whose ended steps start with `want.ended`, and whose remaining rows are exactly the landing's tail (`proposed` ended, `merge` begun and ended), answers *taken*. Make it say *"…; landed"*.
+- An `--until` history whose ended steps start with `want.ended`, and whose remaining rows are exactly the landing's tail (`proposed` ended, `merge` begun and ended, `RunFinished`), answers *taken*. Make it say *"…; landed"*.
 - Nothing else in its rules changes.
 
 Unit-test both readings.
@@ -86,7 +87,7 @@ Unit-test both readings.
 Answer *taken* only when all of these hold:
 
 - the ticket reduces to `landed` with the fixed `mergeCommit`;
-- the claim's pass stream ends with a `StepEnded{merge}` whose integration is `Integrated`;
+- the claim's pass stream reduces to `lifecycle.status === 'finished'` (a receipt), and its last `StepEnded` is the `merge` whose integration is `Integrated`;
 - the lane holds the `IntegrationSucceeded` for this ticket.
 
 Each failed condition is one line naming what is missing, as the other checks do (`taken.ts:1-3`).
@@ -95,7 +96,7 @@ Each failed condition is one line naming what is missing, as the other checks do
 
 - **Through the chain.** `project` → `ticket` → `attempt --until review` → `landing`, then check:
   - `reduceTicket` gives `landed`;
-  - the attempt reducer's `step` is `null`, and `merge:land the branch` is `passed`;
+  - the attempt reducer's `step` is `null`, `lifecycle.status` is `finished` with a non-null `receipt`, and `merge:land the branch` is `passed`;
   - `landingsInFlight(p, 'lingtai-base', store)` is `[]`;
   - the ticket stream's last event is `TicketLanded`, with no `TicketReleased` and no `EndActionsResolved`.
 - **Refusals.** `landing` after `--until build`, and after `--red build`, refuses with `NeedsFirst` and writes nothing. A second `landing` refuses with *already landed*.

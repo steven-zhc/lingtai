@@ -195,7 +195,8 @@ export const attempt = (
 /**
  * A ticket whose attempt waits at `proposed` (`attempt --until review`), taken through `merge` and landed: the pass's
  * last rows and the lane's two in one append, then `TicketLanded` on the ticket as the conductor writes it. No draft
- * PR is made (`pr-history`'s), and nothing ends the attempt but its `merge` step: this recipe declares no `end:`.
+ * PR is made (`pr-history`'s). The attempt is finished by its `RunFinished` receipt, which closes the pass's rows: ending
+ * `merge` alone leaves it `running`. Nothing is written on the ticket after `TicketLanded`: this recipe declares no `end:`.
  */
 export const landing = (args: { project: string; ticket: string }, env: SeedEnv): Effect.Effect<void, Error> =>
   Effect.gen(function* () {

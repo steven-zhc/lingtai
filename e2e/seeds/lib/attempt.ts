@@ -135,8 +135,9 @@ export const waitsAtProposed = (rows: readonly { type: string; data: any }[]): b
 
 /**
  * What a landing appends after `--until review`: the pass's `proposed` ended with nothing declared and `merge` run and
- * integrated, and the lane's `IntegrationAttempted` and `IntegrationSucceeded` for the same head. `TicketLanded` is the
- * ticket stream's and is written by the conductor's own function.
+ * integrated, then `RunFinished`, the attempt's receipt (ending the merge step leaves the attempt `running`; only the
+ * receipt finishes it), and the lane's `IntegrationAttempted` and `IntegrationSucceeded` for the same head.
+ * `TicketLanded` is the ticket stream's and is written by the conductor's own function.
  */
 export const landingEvents = (runId: string, p: { project: string; ticket: string; mergeCommit: string; base: string }) => {
   const ticketId = ticketStream(p.project, p.ticket)
@@ -150,6 +151,7 @@ export const landingEvents = (runId: string, p: { project: string; ticket: strin
       ev('StepEnded', { runId, outcome: { step: 'proposed', round: 0, actions: [] } }),
       ev('StepStarted', { runId, step: 'merge', round: 0 }),
       ev('StepEnded', { runId, outcome: { step: 'merge', round: 0, actions: [merge] } }),
+      ev('RunFinished', { exitCode: 0, turns: 0, durationMs: 0 }),
     ],
     lane: {
       streamId: integrationStream(p.project, p.base),
