@@ -1,11 +1,12 @@
 // The routing a stopped build leaves, shared by the `wait` seed (which appends it) and its `taken-if:` (which reads it
 // back). `conduct.ts`'s own `routeEvent` is a closure nothing can call, so its payload is copied here; the offer, the
 // reply, the decision and the wait's reason are not written by hand but derived by the functions the router calls.
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { parseArgs } from 'node:util'
 
 import { holdTicketEffect } from '@lingtai/conductor/ticket'
-import { offerFor, parsePayload, routeNext, decideRoute, stripEvidence, ticketStream } from '@lingtai/domain'
+import { agentBranchOf, offerFor, parsePayload, routeNext, decideRoute, stripEvidence, ticketStream } from '@lingtai/domain'
 import type { JudgeReply, Proposal } from '@lingtai/domain'
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
@@ -49,6 +50,37 @@ export function buildRedRoute(runId: string, output: string, endedVersion: numbe
   return { routed, reason: next.reason }
 }
 
+/** The head a run's branch is published at when the seed has no checkout to cut a real one in (the unit tests'). */
+const UNCHECKED_HEAD = 'a'.repeat(40)
+
+/**
+ * What the conductor's publish records before it asks a person (`RunRefsPublished`, `published`): the page offers *fix
+ * the refusal* and *redo the step* only on a head the project's remote still carries, so the branch is cut in `repo` —
+ * the checkout the project's recipe names as its remote — at its `main`, and the row names that commit.
+ */
+export const publishedRow = (ticket: string, repo: string | null) => {
+  const branch = agentBranchOf(ticket)
+  const headSha =
+    repo === null
+      ? UNCHECKED_HEAD
+      : (() => {
+          const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' }).toString().trim()
+          git('branch', '--force', branch, 'main')
+          return git('rev-parse', `refs/heads/${branch}`)
+        })()
+  return {
+    type: 'RunRefsPublished' as const,
+    actor: 'conductor',
+    data: parsePayload('RunRefsPublished', {
+      branch,
+      arm: `${branch}-attempt-1`,
+      headSha,
+      outcome: 'published',
+      detail: null,
+    }),
+  }
+}
+
 export type WaitArgs = { project: string; ticket: string; reason?: string }
 
 /** `--project <name> --ticket <n> [--reason <text>]`; an empty value is absent. */
@@ -75,7 +107,7 @@ export function waitArgs(argv: readonly string[]): WaitArgs | { refused: string 
  * The attempt must be the one `attempt --red build` leaves — its last event a refused `build` — and anything else is
  * refused by name. The reason a person is shown is the red step's own evidence, as it is for the conductor.
  */
-export const wait = (args: WaitArgs, env: SeedEnv) =>
+export const wait = (args: WaitArgs, env: SeedEnv, repo: string | null = null) =>
   Effect.gen(function* () {
     const { store } = env
     const at = `${args.project}#${args.ticket}`
@@ -105,7 +137,11 @@ export const wait = (args: WaitArgs, env: SeedEnv) =>
       )
     }
     const { routed, reason } = buildRedRoute(claim.runId, evidence, last.version)
-    yield* Effect.tryPromise({ try: () => store.append(claim.runId, rows.length, [routed]), catch: toError })
+    const published = yield* Effect.try({ try: () => publishedRow(args.ticket, repo), catch: toError })
+    yield* Effect.tryPromise({
+      try: () => store.append(claim.runId, rows.length, [published, routed]),
+      catch: toError,
+    })
     yield* holdTicketEffect(ticketStream(args.project, args.ticket), { waitId: randomUUID(), reason }, store)
   })
 

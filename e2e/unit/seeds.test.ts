@@ -1,4 +1,4 @@
-import { parsePayload, reduceTicket, ticketStream } from '@lingtai/domain'
+import { parsePayload, reduceAttempt, reduceTicket, rerunHeadOf, savedHeadOf, ticketStream } from '@lingtai/domain'
 /** The seeds against the memory store: the history a seed states is one the record functions can reach. */
 import { allowedResolutions } from '@lingtai/domain/wait'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
@@ -234,6 +234,11 @@ describe('wait', () => {
     expect(data.offer.proposal).toEqual({ _tag: 'BuildRed' })
     expect(parsePayload('ProposalRouted', data)).toEqual(data)
     expect(data.decision._tag).toBe('Escalated')
+    // The publish a stop makes before asking a person: without a saved head the page draws *cannot continue* cards.
+    expect(rows.at(-2)!.type).toBe('RunRefsPublished')
+    const state = reduceAttempt(rows)
+    expect(savedHeadOf(state)).toMatchObject({ _tag: 'Saved', ref: 'agent/1' })
+    expect(rerunHeadOf(state)).toMatchObject({ atRef: 'agent/1' })
   })
 
   it('refuses each attempt it cannot make a build-red wait of, naming the case', async () => {
