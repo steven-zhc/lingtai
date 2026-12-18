@@ -29,6 +29,8 @@ export const VERIFICATION_PATH: readonly string[] = [
   'apps/cli/src/seed-port.ts',
   'apps/cli/src/seed-claim.ts',
   'apps/cli/src/seed-run.ts',
+  'packages/sandbox/src/seed-shell.ts',
+  'packages/sandbox/src/seed-shell-child.ts',
   'packages/actions/src/verify-action.ts',
   'packages/actions/src/acceptance-action.ts',
   'packages/actions/src/case-review.ts',

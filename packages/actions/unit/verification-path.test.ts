@@ -46,7 +46,8 @@ const context = { runId: 'pass-abc', cwd: '/tmp/wt', env: {}, fixRoundsLeft: 2 }
 
 function build(changed: readonly string[] | null, read: VerifyCasesRead, ran: { n: number }) {
   const deps: VerifyPortDeps = {
-    readCases: () => Effect.succeed(read),
+    // The translation beside the cases is absent: `readSteps(null)` is no entries, so a run reaches `deps.run`.
+    readCases: (path) => Effect.succeed(path.endsWith('.steps.json') ? ({ _tag: 'Absent' } as const) : read),
     run: () =>
       Effect.sync(() => {
         ran.n++
@@ -88,12 +89,16 @@ describe('verify skips a change to the verification path (#1858)', () => {
   it('no match runs the cases as before', async () => {
     const ran = { n: 0 }
     const r = await Effect.runPromise(build(['apps/board/x.ts'], cases, ran).run(context))
+    expect(ran.n).toBe(1)
+    expect(r.verdict).toBe('passed')
     expect(r.evidence).not.toContain('acceptance skipped')
   })
 
   it('a failed read (null) runs the cases as before, never a skip', async () => {
     const ran = { n: 0 }
     const r = await Effect.runPromise(build(null, cases, ran).run(context))
+    expect(ran.n).toBe(1)
+    expect(r.verdict).toBe('passed')
     expect(r.evidence).not.toContain('acceptance skipped')
     expect(r.acceptance?.why).not.toBe('verification-path')
   })

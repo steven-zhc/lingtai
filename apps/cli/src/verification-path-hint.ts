@@ -7,7 +7,7 @@
  * person merged by hand is named too, and it stops by itself once the daemon's start commit contains the change.
  */
 import { onVerificationPath } from '@lingtai/actions'
-import { codeCurrencyEffect, type Currency, lastBeat, type CodeVersion } from '@lingtai/daemon'
+import { codeCurrencyEffect, codeRoot, type Currency, lastBeat, type CodeVersion } from '@lingtai/daemon'
 import { readStatusEffect } from '@lingtai/daemon/control'
 import { gitEffect } from '@lingtai/repo'
 import { Effect } from 'effect'
@@ -31,13 +31,10 @@ export function newestOnVerificationPath(log: string): string | null {
 }
 
 /** The commit on the base, past the running one, that changed the verification path; null where none, or the read failed. */
-export const verificationPathChange = (c: Currency, cwd?: string): Effect.Effect<string | null> =>
+export const verificationPathChange = (c: Currency, cwd: string = codeRoot()): Effect.Effect<string | null> =>
   c.unknown !== null || c.running === null || c.behind.length === 0
     ? Effect.succeed(null)
-    : gitEffect(
-        ['log', '--name-only', '--format=@@%h', `${c.running}..${c.base}`],
-        cwd === undefined ? {} : { cwd },
-      ).pipe(
+    : gitEffect(['log', '--name-only', '--format=@@%h', `${c.running}..${c.base}`], { cwd }).pipe(
         Effect.map(newestOnVerificationPath),
         Effect.orElseSucceed(() => null),
       )
