@@ -674,6 +674,30 @@ describe('the commit the results ran on (#1849)', () => {
     expect(html(view)).toContain(' · on e92ea5d')
   })
 
+  it('does not give the newest execution an earlier one’s commit, and judges freshness on the fallback', async () => {
+    const mixed = await readAcceptance(
+      fake(tree({ '2-1': { ...passed, commit: enc(OLD) }, '2-2': passed })),
+      input({ events: [build(2, FULL)] }),
+    )
+    expect(mixed?.onSha).toEqual(['a1b2c3d', 'e92ea5d'])
+    const none = await readAcceptance(
+      fake(tree({ '2-1': { ...passed, commit: enc(OLD) }, '2-2': passed })),
+      input({ events: [] }),
+    )
+    expect(none?.onSha).toEqual(['a1b2c3d'])
+    const stale = await readAcceptance(
+      fake(tree({ '2-1': { ...passed, commit: enc(OLD) }, '2-2': passed })),
+      input({ events: [build(2, FULL)], onThisCommit: (sha) => sha === FULL, head: FULL }),
+    )
+    expect(stale?.stale).toBeNull()
+    const same = await readAcceptance(
+      fake(tree({ '2-1': passed })),
+      input({ events: [build(2, FULL)], onThisCommit: (sha) => sha === FULL, head: FULL }),
+    )
+    expect(same?.stale).toBeNull()
+    expect(html(same)).not.toContain('earlier commit than this one')
+  })
+
   it('falls back the same way when the directory is gone', async () => {
     const view = await readAcceptance(
       fake({ h: { runs: {} } }),

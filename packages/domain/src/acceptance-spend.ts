@@ -83,7 +83,9 @@ export function fixRoundsOf(events: readonly { type: string; data: unknown }[]):
       if ((tag === 'Completed' || tag === 'Interrupted') && typeof a.result?.head === 'string' && a.result.head !== '')
         head = a.result.head
     }
-    const last = commits[commits.length - 1]
+    // The commit action that decided the round is the last one that ran: a trailing one never reached did nothing.
+    const ran = commits.filter((a) => a.result?._tag !== 'NotReached' && a.result?._tag !== 'NeverStarted')
+    const last = ran[ran.length - 1] ?? commits[commits.length - 1]
     const onSha = typeof last?.onSha === 'string' && last.onSha !== '' ? last.onSha : null
     byRound.set(o.round, {
       round: o.round,

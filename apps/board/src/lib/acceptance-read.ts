@@ -183,20 +183,12 @@ export async function readAcceptance(
     evidence: string | null
   },
 ): Promise<AcceptanceView | null> {
-  // Where the directory recorded no commit, the `verify` action of that round's `build` outcome says it.
-  const shasOf = (round: number, recorded: (string | null)[]): string[] => {
-    const own = distinctSha7(recorded)
-    if (own.length > 0) return own
-    const fallback = verifiedOnSha(input.events, round)
-    return distinctSha7([fallback])
-  }
-  const staleOf = (round: number, sha: string | null | undefined, onSha: string[]): AcceptanceView['stale'] =>
-    input.onThisCommit(sha)
-      ? null
-      : { round, onSha: onSha[onSha.length - 1] ?? null, now: distinctSha7([input.head])[0] ?? null }
+  // Where the newest execution's directory recorded no commit, the `verify` action of that round's `build` outcome says it.
+  const staleOf = (round: number, sha: string | null | undefined, shown: string | null): AcceptanceView['stale'] =>
+    input.onThisCommit(sha) ? null : { round, onSha: shown, now: distinctSha7([input.head])[0] ?? null }
   const goneView = (round: number, executions: number, stale?: AcceptanceView['stale']): AcceptanceView => {
-    const onSha = shasOf(round, [])
-    const staled = stale === undefined ? staleOf(round, undefined, onSha) : stale
+    const onSha = distinctSha7([verifiedOnSha(input.events, round)])
+    const staled = stale === undefined ? staleOf(round, undefined, onSha[0] ?? null) : stale
     return {
       round: `${round}`,
       executions,
@@ -247,7 +239,9 @@ export async function readAcceptance(
     const body = e === latest ? recorded : await orNull(() => io.readFile(join(verify!, e.name, 'commit')))
     recordedBy.push(body === null ? null : decode(body).trim() || null)
   }
-  const onSha = shasOf(top, recordedBy)
+  // Only the newest execution is the one the round's last `verify` action ran: an earlier one's own file is all it has.
+  const newestSha = sha ?? verifiedOnSha(input.events, top)
+  const onSha = distinctSha7([...recordedBy.slice(0, -1), newestSha])
   const before = earlier[earlier.length - 1]?.ex ?? null
   const cases = now.cases.map((c) => ({
     ...c,
@@ -280,6 +274,6 @@ export async function readAcceptance(
     zip: `${route}/allure-results.zip`,
     gone: false,
     onSha,
-    stale: staleOf(top, sha, onSha),
+    stale: staleOf(top, newestSha, distinctSha7([newestSha])[0] ?? null),
   }
 }

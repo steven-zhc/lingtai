@@ -56,6 +56,14 @@ describe('fixRoundsOf and its line (#1849)', () => {
     )
   })
 
+  it('keeps the interrupted marker when a commit action after it was never reached', () => {
+    const rounds = fixRoundsOf([
+      ended(2, commit('x', { _tag: 'Interrupted', head: FULL('b0b0b0b') }), commit('x', { _tag: 'NotReached' })),
+    ])
+    expect(rounds[0]).toMatchObject({ head: FULL('b0b0b0b'), interrupted: true })
+    expect(fixRoundsLine(rounds)).toBe('fix round 2 · interrupted at b0b0b0b')
+  })
+
   it('leaves a split round with the head of the visit that committed', () => {
     const rounds = fixRoundsOf([ended(2, commit('x', done(FULL('c0de000')))), ended(2, commit('x', done(null)))])
     expect(rounds).toHaveLength(1)
