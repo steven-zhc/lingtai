@@ -13,6 +13,7 @@ import {
   LINGTAI_REPOSITORY,
   type ToolingLine,
   toolingKey,
+  toolingTitle,
 } from '../src/tooling-filing.ts'
 import { memoryTickets } from '../test/memory-tickets.ts'
 
@@ -292,5 +293,40 @@ describe('filing a tooling line (#1826)', () => {
     const creating: Tickets = { ...tickets, createIssue: () => Promise.reject(new Error('422')) }
     await expect(run(fileTooling(options({ tickets: creating }), line()))).rejects.toThrow(/422/)
     expect(await tickets.listIssuesSince(new Date(0))).toHaveLength(1)
+  })
+})
+
+describe('the title of a filed tooling line (#1841)', () => {
+  const e1832 =
+    "The seed's make step and its taken check agree on the admit worktree, so a long worktree path on the admit row makes the check pass."
+  const e1833 =
+    "The attempt seed makes the red build step with the given evidence on the ticket's existing attempt, or the ticket seed leaves no attempt for it to collide with."
+
+  it('states what should be true, in lower case, cut at a clause', () => {
+    expect(toolingTitle('seed', e1832)).toBe(
+      "fix(seed): the seed's make step and its taken check agree on the admit worktree",
+    )
+  })
+  it('cuts a long clause at the last whole word', () => {
+    expect(toolingTitle('seed', e1833)).toBe(
+      'fix(seed): the attempt seed makes the red build step with the given evidence on',
+    )
+  })
+  it('keeps the case of an acronym, a path or a backticked identifier', () => {
+    expect(toolingTitle('seed', 'URL parsing keeps the query.')).toBe('fix(seed): URL parsing keeps the query')
+    expect(toolingTitle('runner', 'make.ts runs once')).toBe('fix(runner): make.ts runs once')
+    expect(toolingTitle('seed', '`taken-if` accepts closed="none"')).toBe('fix(seed): `taken-if` accepts closed="none"')
+  })
+  it('drops a trailing full stop and stays within 80 characters', () => {
+    expect(toolingTitle('seed', 'The seed accepts it.')).toBe('fix(seed): the seed accepts it')
+    for (const e of [e1832, e1833, 'word '.repeat(60), 'x'.repeat(200)]) {
+      expect(toolingTitle('translation', e).length).toBeLessThanOrEqual(80)
+    }
+  })
+  it('is the title fileTooling opens', async () => {
+    const { created, options } = setup()
+    const l = line({ expected: e1832 })
+    await run(fileTooling(options(), l))
+    expect(created[0]?.title).toBe(toolingTitle(l.part, l.expected))
   })
 })
