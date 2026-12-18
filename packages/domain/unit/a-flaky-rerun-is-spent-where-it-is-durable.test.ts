@@ -150,4 +150,31 @@ describe("a landing is the attempt's from its StepRedone, and spends nothing (#1
     const verified = reduceAttempt([row, ended(e, ['run', 'verify'], true)])
     expect(verified.landing).toBeUndefined()
   })
+
+  it('is kept by a build whose later `verify` was not reached: `verify: api`, a red `pnpm test`, `verify: web`', () => {
+    const e = makeStream('attempt-r1')
+    const done = { _tag: 'Completed', assessment: { verdict: 'accepted', findings: [] } }
+    const action = (plugin: 'run' | 'verify', result: object) => ({
+      plugin,
+      name: plugin,
+      onSha: 'sha',
+      evidence: '',
+      yields: 'verdict' as const,
+      result: result as never,
+    })
+    const row = landed('the implementer disputed: x')
+    const ended = e('StepEnded', {
+      runId: 'r1',
+      outcome: {
+        step: 'build',
+        round: 0,
+        actions: [
+          action('verify', done),
+          action('run', { _tag: 'Completed', assessment: { verdict: 'refused', findings: [] } }),
+          action('verify', { _tag: 'NotReached' }),
+        ],
+      },
+    })
+    expect(reduceAttempt([row, ended]).landing).toBe('the implementer disputed: x')
+  })
 })

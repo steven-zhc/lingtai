@@ -900,7 +900,7 @@ export const continuationSpent = (run: AttemptState) => ({
   blockedLines: run.blockedLines ?? [],
   // The lines a judge ruled on a second time, by key (#1827): once per line per attempt.
   reRuled: run.reRuled ?? ([] as readonly string[]),
-  // The landing a `land-not-passed` rerun began (#1859): until the `build` it began ends, so a continuation lands as the attempt did.
+  // The landing a `land-not-passed` rerun began (#1859): until a `build` it began ends with every `verify` run (one stopped before a `verify` keeps it), so a continuation lands as the attempt did.
   landing: run.landing,
 })
 

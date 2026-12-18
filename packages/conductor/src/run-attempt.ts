@@ -1613,7 +1613,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
     let blockedLines: readonly BlockedLine[] = options.from?.blockedLines ?? []
     /**
      * **One `build`'s** (#1859): a `land-not-passed` rerun is taken, the `build` it buys lands a `brief` ticket's red as *acceptance
-     * not passed*, and that build's record clears it, so a later red with a fix round on offer is routed to it as ever.
+     * not passed*, and the record of a build whose every `verify` ran clears it (one stopped before a `verify` keeps it), so a later red with a fix round on offer is routed to it as ever.
      */
     let landing: string | undefined = options.from?.landing
     let landingRetriesSpent = options.from?.landingRetriesSpent ?? 0

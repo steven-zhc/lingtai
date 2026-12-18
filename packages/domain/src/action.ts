@@ -508,13 +508,14 @@ export function verifiedOn(outcome: StepOutcome): readonly string[] {
 }
 
 /**
- * Whether a `build`'s `verify:` ran (#1859): a `verify` action that was reached. A landing is spent by the `verify` it told
- * to land, so a `build` an earlier `run:` check stopped before it never consumed it.
+ * Whether a `build`'s `verify:` ran (#1859): every `verify` action was reached, and there is one. A landing is spent by the
+ * `verify` it told to land, so a `build` an earlier `run:` check stopped before a later `verify` (`verify: api`, `pnpm test`
+ * red, `verify: web` not reached) never consumed it: the `verify` that did not run is the one still owed the landing.
  */
 export function verifyRan(outcome: StepOutcome): boolean {
-  return (
-    outcome.step === 'build' && outcome.actions.some((a) => a.plugin === 'verify' && a.result._tag !== 'NotReached')
-  )
+  if (outcome.step !== 'build') return false
+  const verifies = outcome.actions.filter((a) => a.plugin === 'verify')
+  return verifies.length > 0 && verifies.every((a) => a.result._tag !== 'NotReached')
 }
 
 function lastDecidingIndex(actions: Action[]): number {

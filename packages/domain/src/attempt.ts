@@ -272,7 +272,7 @@ export interface AttemptState {
   blockedLines?: BlockedLine[]
   /**
    * Set once a `land-not-passed` rerun was taken (#1859): the one `build` it buys lands a `brief` ticket's red as
-   * *acceptance not passed*, and that build's end clears it. The string is what the PR says under the red heading ('' where nothing was said).
+   * *acceptance not passed*, and the end of a build whose every `verify` ran clears it (a build stopped before one keeps it). The string is what the PR says under the red heading ('' where nothing was said).
    */
   landing?: string
   /** The keys of the lines a judge ruled on a second time (a route whose proposal is an agent disputing its line, or a `StepStarted` of a visit that ruling split, #1827); absent is none. */
@@ -705,7 +705,7 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         ...(d.cause === 'acceptance-blocked' && d.blocked !== undefined
           ? { blockedReruns: Math.max(state.blockedReruns ?? 0, d.blocked) }
           : {}),
-        // #1859: a landing rerun lasts one `build` (the next `StepEnded` of `build` clears it); its words are on the row that is durable.
+        // #1859: a landing rerun lasts one `build` (the next `StepEnded` of a `build` whose every `verify` ran clears it; one stopped before a `verify` keeps it); its words are on the row that is durable.
         ...(d.cause === 'acceptance-landing' ? { landing: d.landing ?? '' } : {}),
         // The lines held are on every redo's row, whichever route it was (#1826): a flaky rerun's too.
         ...(d.blockedLines === undefined || d.blockedLines.length === 0
