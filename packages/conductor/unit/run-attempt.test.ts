@@ -5866,7 +5866,7 @@ describe('an agent that disputes the line a judge gave it is ruled on once more,
     expect(StepRedone.safeParse(landing[0]!.data).success).toBe(true)
     // The ruling is the judge's own cause and reason, not the router's sentence about who was on offer.
     expect(landing[0]!.data).toMatchObject({ landing: expect.stringContaining('ruling: line 12 is code') })
-    expect(landing[0]!.data.landing).not.toContain('nothing but a person was on offer')
+    expect((landing[0]!.data as { landing?: string }).landing).not.toContain('nothing but a person was on offer')
     // The build after the landing is the one told to land; the ones before it were not.
     expect(landings.at(-1)).toContain('implementer disputed')
     expect(landings[0]).toBeUndefined()
