@@ -25,7 +25,14 @@ export type SandboxInput = Pick<AttemptState, 'lifecycle' | 'resolved' | 'steps'
 /** `fail` is the fail colour, `signal` the warning one, `muted` is what a person chose, `ok` is sandboxed. */
 export type Tone = 'ok' | 'muted' | 'signal' | 'fail'
 
-export type MarkState = 'sandboxed' | 'off by choice' | 'runtime cannot' | 'degraded' | 'stopped' | 'not recorded'
+export type MarkState =
+  | 'sandboxed'
+  | 'off by choice'
+  | 'runtime cannot'
+  | 'host command'
+  | 'degraded'
+  | 'stopped'
+  | 'not recorded'
 
 /** The small state mark. It says *sandboxed*, never *safe*. */
 export interface Mark {
@@ -139,6 +146,13 @@ export function markOf(boundary: SandboxInvocation['boundary']): Mark {
     case 'refused':
       return { state: 'stopped', tone: 'fail', why: boundary.why }
     case 'unsandboxed':
+      if (boundary.reason === 'host command') {
+        return {
+          state: 'host command',
+          tone: 'muted',
+          why: boundary.why ?? 'a project command, run on the host by design',
+        }
+      }
       if (boundary.reason === 'runtime cannot') {
         return {
           state: 'runtime cannot',

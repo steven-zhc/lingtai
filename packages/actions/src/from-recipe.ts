@@ -12,7 +12,6 @@ import {
   type ActionKind,
   DESIGN_FILE,
   folderWritten,
-  type SandboxDecision,
   type StepAction,
   kindOfAction,
   kindRefusedAt,
@@ -50,7 +49,7 @@ import {
   type KeptRunPortDeps,
 } from './kept-run-action.ts'
 import { makeMergeAction, mergePortDepsFrom, type MergeActionDeps, type MergePortDeps } from './merge-action.ts'
-import { type CommandRunner, type FlakyPort, type RunSandbox, makeProcessAction } from './process-action.ts'
+import { type CommandRunner, type FlakyPort, makeProcessAction } from './process-action.ts'
 import { makeQueueAction, queuePortDepsFrom, type QueueActionDeps, type QueuePortDeps } from './queue-action.ts'
 import { makeVerifyAction, verifyPortDepsFrom, type VerifyActionDeps, type VerifyPortDeps } from './verify-action.ts'
 import { makeWatchAction, watchPortDepsFrom, type WatchActionDeps, type WatchPortDeps } from './watch-action.ts'
@@ -191,17 +190,7 @@ export interface ActionDeps {
    */
   keptRun?: KeptRunActionDeps
   /**
-   * What this run is, decided once per pass before the claim (#1147): every `run:` is wrapped when it is
-   * *sandboxed*. Absent is the same as *unsandboxed* — a caller that decided nothing spawns as it always has.
-   * **A *sandboxed* or *refused* decision with no `sandbox` below refuses a `run:` by name**: only a decision
-   * that is not sandboxed may spawn as today, and an unwrapped spawn under `required: true` is the failure
-   * this exists to prevent (#1152).
-   */
-  sandboxDecision?: SandboxDecision
-  /** The wrap a sandboxed decision's `run:` commands go through. Built per pass in `conduct.ts`. */
-  sandbox?: RunSandbox
-  /**
-   * Appends the boundary of a `run:` the pass decided not to wrap (#1164): its step and action. Absent, nothing is
+   * Appends the boundary of a `run:` (#1164): its step and action, always unsandboxed (0127 §15). Absent, nothing is
    * recorded for it. Built per pass in `conduct.ts`, which holds the store.
    */
   recordUnwrapped?: (keys: { readonly step: Step; readonly action: string }) => Effect.Effect<void>
@@ -236,8 +225,6 @@ export interface ActionPortDeps {
   fileBrief?: FileBriefPortDeps
   env?: ActionDeps['env']
   keptRun?: KeptRunPortDeps
-  sandboxDecision?: ActionDeps['sandboxDecision']
-  sandbox?: ActionDeps['sandbox']
   recordUnwrapped?: ActionDeps['recordUnwrapped']
   command?: ActionDeps['command']
   flaky?: ActionDeps['flaky']
@@ -264,8 +251,6 @@ export const actionPortDepsFrom = (deps: ActionDeps): ActionPortDeps => {
     fileBrief: deps.fileBrief === undefined ? undefined : fileBriefPortDepsFrom(deps.fileBrief),
     env: deps.env,
     keptRun: deps.keptRun === undefined ? undefined : keptRunPortDepsFrom(deps.keptRun),
-    sandboxDecision: deps.sandboxDecision,
-    sandbox: deps.sandbox,
     recordUnwrapped: deps.recordUnwrapped,
     command: deps.command,
     flaky: deps.flaky,
@@ -400,21 +385,6 @@ export function actionPortsFromRecipe(
         // and read as a broken build rather than as an action built wrong.
         throw new ActionUnavailableError(action.name, kind, 'no environment resolver was supplied to actionsFromRecipe')
       }
-      // Fail closed (#1152): only a decision that is not *sandboxed* spawns as today, and `refused` is
-      // not a licence to spawn either. A missing wrap is a refusal by name, never a silent unwrapped spawn.
-      const decision = deps.sandboxDecision
-      const decided = decision?.kind
-      const wrapped = decided === 'sandboxed'
-      // A `refused` decision is a failed action, never a throw and never a spawn (#1157): the command is not
-      // wrapped, so it neither calls `wrap` nor the runner.
-      const refusedWhy = decision?.kind === 'refused' ? decision.why : undefined
-      if (wrapped && !deps.sandbox) {
-        throw new ActionUnavailableError(
-          action.name,
-          kind,
-          `this run is ${decided} and no sandbox was supplied to actionsFromRecipe`,
-        )
-      }
       const inner = makeProcessAction({
         name: action.name,
         run: action.run,
@@ -423,9 +393,8 @@ export function actionPortsFromRecipe(
         // nothing gets only what any process needs, never the daemon's.
         env: deps.env(action.env),
         step,
-        ...(refusedWhy === undefined ? {} : { refused: refusedWhy }),
-        ...(wrapped && deps.sandbox ? { sandbox: deps.sandbox } : {}),
-        ...(!wrapped && refusedWhy === undefined && deps.recordUnwrapped
+        // Every `run:` is unsandboxed (0127 §15), under every decision, and says so (#1164).
+        ...(deps.recordUnwrapped
           ? { recordUnwrapped: () => deps.recordUnwrapped!({ step, action: action.name }) }
           : {}),
         ...(deps.command ? { command: deps.command } : {}),
