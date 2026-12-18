@@ -5,7 +5,7 @@
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 
 import { verifyOf } from '@lingtai/recipe/settings'
 import { type Browser, type Cookie, type Page, type Seed, type UseCase, parseCases, runCases } from '@lingtai/verify'
@@ -236,12 +236,12 @@ describe('a relative output directory', () => {
         enterEnvironment(portOf(built), {
           signal: new AbortController().signal,
           died: () => {},
-          outDir: 'reports/run1',
+          outDir: relative(process.cwd(), join(dir, 'run1')),
           world,
           seed: seedRunOf(),
         }),
       ),
     ).catch(() => {})
-    expect(built[0]!.logDir).toBe(join(process.cwd(), 'reports/run1'))
+    expect(built[0]!.logDir).toBe(join(dir, 'run1'))
   })
 })

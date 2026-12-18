@@ -630,12 +630,19 @@ export function verifyRun(
       let unmade = 0
       const seedModel: Model = {
         ask: (q) =>
-          Effect.gen(function* () {
+          Effect.suspend(() => {
             const t0 = Date.now()
-            const answer = yield* model.ask(q)
-            tally(q.model, answer.costUsd, Date.now() - t0)
-            unmade += 1
-            return answer
+            // A finalizer runs uninterruptibly, so an answer that came back is counted even if the abort lands
+            // between the answer and the next statement; a generator continuation could be cancelled there.
+            return model.ask(q).pipe(
+              Effect.onExit((exit) =>
+                Effect.sync(() => {
+                  if (exit._tag !== 'Success') return
+                  tally(q.model, exit.value.costUsd, Date.now() - t0)
+                  unmade += 1
+                }),
+              ),
+            )
           }),
       }
       const seedSpent: Spent = (r) =>
