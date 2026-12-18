@@ -630,7 +630,7 @@ CI 一直不出必需的检查时：等到 `pr.ci.required` 的超时，PR 页�
 
 ## 第 5 块：judge 的回答不再读不懂（#1622、#1671–#1675）
 
-> **⬜ 未测**
+> **🟡 第一条看到了 · 12-18** · Django #1 上 findings 判官和 acceptance-red 判官都给了结构化回答（`StructuredOutput`，各 2 轮约 $0.11），票照常往下走，没出现“读不懂 judge 的回答”。后两条（读不懂时发回再问、任务页显示原话且没有 *Merge anyway*）这次没触发
 
 这块是被动的，没法主动触发。以后有票停在 judge 那里时看一眼：
 
@@ -761,4 +761,6 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 12-18 1.6 | 已改文档 | 1.6.5 说 fork 上有 draft PR 指向 `main`；团队项目的 draft 在灵台里，`lingtai pr submit` 才在 GitHub 上开 PR。这次没 submit |
 | Studio | 12-18 1.7 | 已开票 | 手工跑 cases，UC1 的列表里有两本 *Foundation*：`namesAParam` 只认 `$name`（`packages/verify/src/seed-lint.ts:72-74`），Python 种子的 `taken-if` 用 `os.environ['title']` 读参数，于是不预检，种子再跑一遍又造一本书；`seedLint` 也不提醒。本地项目第二次 attempt 的“两本 Dune”也是它 → #1878 |
 | Studio | 12-18 | 已做 | 你定的：种子跟着 fork 的 `main` 走。Django fork 的 `main` 加了 `b5d6aeb`（`e2e/seeds/` 四个种子、`write-seed` 技能、`e2e/example.md`），和 Express fork 的 `e2f44c4` 一样；应用代码还是 MDN 的，票的改动不进 `main` |
+| Studio | 12-18 抽查 | 通过 | 第 6 块：lingtai #1876（19:44–19:52Z）和 Django fork #1（19:48Z 领）同时在跑，跨项目也是两张。第 3、7、9 块这次没有触发的场景，没重测 |
+| Studio | 12-18 1.2 | 待复查 | #1876 已落地（`0a1becd4e`）。`lingtai add` 是 CLI，不用重启；下次注册 Python 项目时看向导是否提 venv + `pip install` 和 `manage.py test`。这次没为它重跑 `add`，因为重跑会改写现有 recipe |
 | | | | |
