@@ -72,8 +72,50 @@ export interface AcceptanceView {
   zip: string | null
   /** The directory is gone: only what the log still holds is said, and `cases` are read back from its refusal text. */
   gone: boolean
-  /** Set when these results were written for an earlier commit than the attempt is on now: not this commit's. */
-  stale: { round: number } | null
+  /**
+   * The commits the results were written on, short, oldest first: one per execution that recorded one, and the `verify`
+   * action's own `onSha` where the directory recorded none. Empty is unknown, never a guess.
+   */
+  onSha: string[]
+  /**
+   * Set when these results were written for an earlier commit than the attempt is on now: not this commit's. `onSha`
+   * is the commit they ran on and `now` the attempt's head, each null where unknown.
+   */
+  stale: { round: number; onSha: string | null; now: string | null } | null
+}
+
+/** The 7-character short form of a commit, or null where it is unknown: `''`, null and undefined all are. */
+export const sha7 = (sha: string | null | undefined): string | null =>
+  sha === null || sha === undefined || sha === '' ? null : sha.slice(0, 7)
+
+/** The distinct known short commits of `shas`, in the order first seen. */
+export const distinctSha7 = (shas: readonly (string | null | undefined)[]): string[] => {
+  const out: string[] = []
+  for (const s of shas) {
+    const x = sha7(s)
+    if (x !== null && !out.includes(x)) out.push(x)
+  }
+  return out
+}
+
+/**
+ * The commit the last `build` outcome of `round` says its `verify` action ran on: the fallback for a results directory
+ * that recorded none. A `verify` that was not reached or never started has an `onSha` and no results, so it says nothing.
+ */
+export function verifiedOnSha(events: readonly { type: string; data: unknown }[], round: number): string | null {
+  let found: string | null = null
+  for (const e of events) {
+    if (e.type !== 'StepEnded') continue
+    const o = (e.data as { outcome?: { step?: unknown; round?: unknown; actions?: unknown } } | null)?.outcome
+    if (o?.step !== 'build' || o.round !== round || !Array.isArray(o.actions)) continue
+    found = null
+    for (const a of o.actions as { plugin?: unknown; onSha?: unknown; result?: { _tag?: unknown } }[]) {
+      const tag = a?.result?._tag
+      if (a?.plugin !== 'verify' || tag === 'NotReached' || tag === 'NeverStarted') continue
+      if (typeof a.onSha === 'string') found = sha7(a.onSha) ?? found
+    }
+  }
+  return found
 }
 
 type Param = { name?: unknown; value?: unknown }

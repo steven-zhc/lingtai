@@ -23,8 +23,9 @@
 import Link from 'next/link'
 import { useState, useTransition } from 'react'
 
-import { type AcceptanceView, acceptanceLine } from '@/lib/acceptance-view'
+import { type AcceptanceView, acceptanceLine, distinctSha7 } from '@/lib/acceptance-view'
 import type { DiffFile } from '@/lib/diff'
+import { type FixRound, fixRoundsLine } from '@/lib/fix-rounds'
 import type { AttemptProgress } from '@/lib/progress'
 
 import { AcceptanceBlock } from './acceptance-block.tsx'
@@ -34,6 +35,8 @@ export interface StepEvidence {
   step: string
   state: string
   stale: boolean
+  /** The commit the verdict is about, null where unknown. */
+  onSha?: string | null
   evidence: string | null
   findings: {
     file: string
@@ -123,12 +126,16 @@ const SEVERITY_ORDER = ['blocking', 'major', 'minor']
 interface StepSays {
   state: string
   stale: boolean
+  /** The distinct commits the stale verdicts are about, oldest first: what *about an earlier commit* names. */
+  staleOn: string[]
   evidence: string | null
   /** The evidence the one line is cut from: a refusing action's before a passing one's. */
   said: string | null
   findings: StepEvidence['findings']
   earlier: StepEvidence[]
 }
+
+const commitsSaid = (shas: readonly string[]): string => (shas.length === 0 ? '' : `, ${shas.join(', then ')}`)
 
 const stepOf = (verdictName: string): string => verdictName.split(':')[0] ?? verdictName
 
@@ -147,6 +154,7 @@ function saysOf(verdicts: readonly StepEvidence[]): Map<string, StepSays> {
     out.set(name, {
       state: used[used.length - 1]?.state ?? '',
       stale: fresh.length === 0,
+      staleOn: distinctSha7(used.filter((v) => v.stale).map((v) => v.onSha)),
       evidence: withEvidence.map((v) => v.evidence).join('\n') || null,
       said: (refusing.length > 0 ? refusing : withEvidence).at(-1)?.evidence ?? null,
       findings: used.flatMap((v) => v.findings),
@@ -157,7 +165,7 @@ function saysOf(verdicts: readonly StepEvidence[]): Map<string, StepSays> {
 }
 
 function oneLine(g: StepSays | undefined, state: string): string {
-  const earlier = g?.stale ? ' · about an earlier commit' : ''
+  const earlier = g?.stale ? ` · about an earlier commit${commitsSaid(g.staleOn)}` : ''
   if (g !== undefined && g.findings.length > 0) {
     const worst = [...g.findings].sort(
       (a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity),
@@ -201,12 +209,15 @@ export function StepRows({
   open = null,
   acceptance = null,
   acceptanceProblem = null,
+  fixRounds = [],
 }: {
   verdicts: readonly StepEvidence[]
   progress: AttemptProgress | null
   open?: string | null
   acceptance?: AcceptanceView | null
   acceptanceProblem?: string | null
+  /** What each fix round left, drawn as one facts line under the implement row's summary. */
+  fixRounds?: readonly FixRound[]
 }) {
   const found = silentSteps(verdicts, progress)
   let { rows, silent } = found
@@ -246,6 +257,9 @@ export function StepRows({
                 </span>
               )}
             </summary>
+            {name === 'implement' && fixRoundsLine(fixRounds) !== null ? (
+              <p className="facts">{fixRoundsLine(fixRounds)}</p>
+            ) : null}
             {g !== undefined && g.findings.length > 0 ? <Findings findings={g.findings} /> : null}
             {/* The way into the backlog (#137), and here rather than on the bar:
                 a minor is a batch a person works when they choose to. So it is
@@ -265,7 +279,7 @@ export function StepRows({
             {g?.earlier.map((v) =>
               v.evidence || v.findings.length > 0 ? (
                 <div key={v.step} className="note">
-                  {v.step}, about an earlier commit:
+                  {v.step}, about an earlier commit{commitsSaid(distinctSha7([v.onSha]))}:
                   {v.findings.length > 0 ? <Findings findings={v.findings} /> : null}
                   {v.evidence ? <pre className="gevidence">{v.evidence}</pre> : null}
                 </div>

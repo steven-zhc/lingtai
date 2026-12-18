@@ -12,11 +12,13 @@ import {
 import {
   type AcceptanceCase,
   type AcceptanceView,
+  distinctSha7,
   inCasesOrder,
   keyed,
   parseResult,
   sameFailure,
   spanOf,
+  verifiedOnSha,
 } from './acceptance-view.ts'
 import type { VerifyIo } from './verify-files.ts'
 
@@ -175,17 +177,30 @@ export async function readAcceptance(
      * settles it and never the round number, which a person's rounds and a clean base merge each move apart from the head.
      */
     onThisCommit: (sha: string | null | undefined) => boolean
+    /** The attempt's head, the one the page says as `head …`; null where unknown. */
+    head?: string | null
     /** The current build verdict's evidence, which holds the refusal's use case lines; null where there is none. */
     evidence: string | null
   },
 ): Promise<AcceptanceView | null> {
-  const staleOf = (round: number, sha: string | null | undefined): AcceptanceView['stale'] =>
-    input.onThisCommit(sha) ? null : { round }
-  const goneView = (round: number, executions: number, stale = staleOf(round, undefined)): AcceptanceView => {
+  // Where the directory recorded no commit, the `verify` action of that round's `build` outcome says it.
+  const shasOf = (round: number, recorded: (string | null)[]): string[] => {
+    const own = distinctSha7(recorded)
+    if (own.length > 0) return own
+    const fallback = verifiedOnSha(input.events, round)
+    return fallback === null ? [] : [fallback]
+  }
+  const staleOf = (round: number, sha: string | null | undefined, onSha: string[]): AcceptanceView['stale'] =>
+    input.onThisCommit(sha)
+      ? null
+      : { round, onSha: onSha[onSha.length - 1] ?? null, now: distinctSha7([input.head])[0] ?? null }
+  const goneView = (round: number, executions: number, stale?: AcceptanceView['stale']): AcceptanceView => {
+    const onSha = shasOf(round, [])
+    const staled = stale === undefined ? staleOf(round, undefined, onSha) : stale
     return {
       round: `${round}`,
       executions,
-      cases: stale === null ? casesOfEvidence(input.evidence) : [],
+      cases: staled === null ? casesOfEvidence(input.evidence) : [],
       earlierRed: [],
       unreadable: [],
       running: input.running,
@@ -194,7 +209,8 @@ export async function readAcceptance(
       keptUntil: null,
       zip: null,
       gone: true,
-      stale,
+      onSha,
+      stale: staled,
     }
   }
   const verify = await verifyDirOf(io, input.runId)
@@ -226,6 +242,12 @@ export async function readAcceptance(
   // The commit the newest execution wrote its results at; a directory that recorded none is of an unknown commit.
   const recorded = await orNull(() => io.readFile(join(verify!, latest.name, 'commit')))
   const sha = recorded === null ? null : decode(recorded).trim() || null
+  const recordedBy: (string | null)[] = []
+  for (const e of mine) {
+    const body = e === latest ? recorded : await orNull(() => io.readFile(join(verify!, e.name, 'commit')))
+    recordedBy.push(body === null ? null : decode(body).trim() || null)
+  }
+  const onSha = shasOf(top, recordedBy)
   const before = earlier[earlier.length - 1]?.ex ?? null
   const cases = now.cases.map((c) => ({
     ...c,
@@ -257,6 +279,7 @@ export async function readAcceptance(
     keptUntil: now.newest === 0 ? null : now.newest + VERIFY_KEEP_MS,
     zip: `${route}/allure-results.zip`,
     gone: false,
-    stale: staleOf(top, sha),
+    onSha,
+    stale: staleOf(top, sha, onSha),
   }
 }

@@ -123,6 +123,7 @@ import {
   type WaitingNeighbour,
 } from './board.ts'
 import { shownOf, type PromptShown } from './expand-prompts.ts'
+import { type FixRound, fixRoundsOf } from './fix-rounds.ts'
 import { type HistoryLine, type LineContext, summarise, toLine } from './history.ts'
 import { landingLineOf, type LandingLine } from './landing-line'
 import { controlObserve, readProjectLocks } from './locks.ts'
@@ -2700,6 +2701,8 @@ export interface AttemptTabDetail {
   acceptance?: AcceptanceView | null
   /** Why `acceptance` could not be read: said in the build row, while the rest of the tab is drawn. */
   acceptanceProblem?: string | null
+  /** What each fix round left (#1849), from the same events as the acceptance block. */
+  fixRounds?: FixRound[]
   /** What the short names of paths stand for: this process's own, which is the daemon's in the ordinary case. */
   roots?: PathRoots
 }
@@ -2785,6 +2788,7 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
       runId: run.runId,
       events: attemptEvents,
       running: buildRunning,
+      head: state?.headSha ?? null,
       // Whose commit the results are is the commit the directory recorded against the build verdicts, never a round
       // number: a verify verdict alone proves nothing about a directory it may not have written.
       onThisCommit: (resultsSha) =>
@@ -2821,6 +2825,7 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
     sandboxProblem,
     acceptance,
     acceptanceProblem,
+    fixRounds: fixRoundsOf(attemptEvents),
     roots: { home: homedir(), lingtaiHome: stateDir(), project: project ?? '' },
   }
 }
