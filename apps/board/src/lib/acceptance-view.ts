@@ -98,26 +98,6 @@ export const distinctSha7 = (shas: readonly (string | null | undefined)[]): stri
   return out
 }
 
-/**
- * The commit the last `build` outcome of `round` says its `verify` action ran on: the fallback for a results directory
- * that recorded none. A `verify` that was not reached or never started has an `onSha` and no results, so it says nothing.
- */
-export function verifiedOnSha(events: readonly { type: string; data: unknown }[], round: number): string | null {
-  let found: string | null = null
-  for (const e of events) {
-    if (e.type !== 'StepEnded') continue
-    const o = (e.data as { outcome?: { step?: unknown; round?: unknown; actions?: unknown } } | null)?.outcome
-    if (o?.step !== 'build' || o.round !== round || !Array.isArray(o.actions)) continue
-    found = null
-    for (const a of o.actions as { plugin?: unknown; onSha?: unknown; result?: { _tag?: unknown } }[]) {
-      const tag = a?.result?._tag
-      if (a?.plugin !== 'verify' || tag === 'NotReached' || tag === 'NeverStarted') continue
-      if (typeof a.onSha === 'string') found = sha7(a.onSha) ?? found
-    }
-  }
-  return found
-}
-
 type Param = { name?: unknown; value?: unknown }
 type Att = { name?: unknown; source?: unknown }
 interface RawStep {

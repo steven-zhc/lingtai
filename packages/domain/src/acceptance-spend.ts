@@ -28,3 +28,69 @@ export function lastAcceptanceRound(events: readonly { type: string; data: unkno
   }
   return last
 }
+
+type Act = { plugin?: unknown; yields?: unknown; onSha?: unknown; result?: { _tag?: unknown; head?: unknown } }
+type Outcome = { step?: unknown; round?: unknown; actions?: unknown }
+const outcomeOf = (e: { type: string; data: unknown }): Outcome | null =>
+  e.type === 'StepEnded' ? ((e.data as { outcome?: Outcome } | null)?.outcome ?? null) : null
+
+/**
+ * The commit the last `build` outcome of `round` says its `verify` action ran on (#1849): what a results directory that
+ * recorded none falls back to. A `verify` that was not reached or never started has an `onSha` and no results, so it
+ * says nothing; neither does an empty one. Null where nothing is known.
+ */
+export function verifiedOnSha(events: readonly { type: string; data: unknown }[], round: number): string | null {
+  let found: string | null = null
+  for (const e of events) {
+    const o = outcomeOf(e)
+    if (o?.step !== 'build' || o.round !== round || !Array.isArray(o.actions)) continue
+    found = null
+    for (const a of o.actions as Act[]) {
+      const tag = a?.result?._tag
+      if (a?.plugin !== 'verify' || tag === 'NotReached' || tag === 'NeverStarted') continue
+      if (typeof a.onSha === 'string' && a.onSha !== '') found = a.onSha
+    }
+  }
+  return found
+}
+
+/** What one fix round left on the branch (#1849). */
+export interface FixRoundHead {
+  round: number
+  /** The round's last non-null head across its outcomes; null where it committed nothing. */
+  head: string | null
+  /** The round's last outcome ended on an interrupted commit. */
+  interrupted: boolean
+  /** Where the branch stood when the round's last commit action's turn came; null where unknown. */
+  onSha: string | null
+}
+
+/**
+ * The fix rounds the attempt's `StepEnded` events show, by round ascending. A fix round is an `implement` outcome from
+ * round 1: round 0 is the implement itself. A round may end more than once (a judge's split visits, a redo), so its
+ * head is the last non-null one across them. A round still running has no `StepEnded` and is not listed.
+ */
+export function fixRoundsOf(events: readonly { type: string; data: unknown }[]): FixRoundHead[] {
+  const byRound = new Map<number, FixRoundHead>()
+  for (const e of events) {
+    const o = outcomeOf(e)
+    if (o?.step !== 'implement' || typeof o.round !== 'number' || o.round < 1 || !Array.isArray(o.actions)) continue
+    const commits = (o.actions as Act[]).filter((a) => a?.yields === 'commit')
+    const prior = byRound.get(o.round)
+    let head = prior?.head ?? null
+    for (const a of commits) {
+      const tag = a.result?._tag
+      if ((tag === 'Completed' || tag === 'Interrupted') && typeof a.result?.head === 'string' && a.result.head !== '')
+        head = a.result.head
+    }
+    const last = commits[commits.length - 1]
+    const onSha = typeof last?.onSha === 'string' && last.onSha !== '' ? last.onSha : null
+    byRound.set(o.round, {
+      round: o.round,
+      head,
+      interrupted: last?.result?._tag === 'Interrupted',
+      onSha: onSha ?? prior?.onSha ?? null,
+    })
+  }
+  return [...byRound.values()].sort((a, b) => a.round - b.round)
+}

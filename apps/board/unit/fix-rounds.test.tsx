@@ -37,7 +37,7 @@ describe('fixRoundsOf and its line (#1849)', () => {
       ended(1, commit('a', done(FULL('1111111')))),
       ended(2, commit(FULL('2222222'), done(null))),
     ])
-    expect(rounds[1]).toMatchObject({ head: null, onSha: '2222222' })
+    expect(rounds[1]).toMatchObject({ head: null, onSha: FULL('2222222') })
     expect(fixRoundsLine(rounds)).toContain('fix round 2 · committed nothing · head stays 2222222')
   })
 

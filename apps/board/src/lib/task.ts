@@ -123,7 +123,7 @@ import {
   type WaitingNeighbour,
 } from './board.ts'
 import { shownOf, type PromptShown } from './expand-prompts.ts'
-import { type FixRound, fixRoundsOf } from './fix-rounds.ts'
+import { type FixRoundHead, fixRoundsOf } from './fix-rounds.ts'
 import { type HistoryLine, type LineContext, summarise, toLine } from './history.ts'
 import { landingLineOf, type LandingLine } from './landing-line'
 import { controlObserve, readProjectLocks } from './locks.ts'
@@ -2702,7 +2702,7 @@ export interface AttemptTabDetail {
   /** Why `acceptance` could not be read: said in the build row, while the rest of the tab is drawn. */
   acceptanceProblem?: string | null
   /** What each fix round left (#1849), from the same events as the acceptance block. */
-  fixRounds?: FixRound[]
+  fixRounds?: FixRoundHead[]
   /** What the short names of paths stand for: this process's own, which is the daemon's in the ordinary case. */
   roots?: PathRoots
 }

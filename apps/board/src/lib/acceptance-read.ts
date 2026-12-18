@@ -4,6 +4,7 @@ import {
   lastAcceptanceRound,
   readEvidenceOfRed,
   spentIn,
+  verifiedOnSha,
   VERIFY_KEEP_MS,
   VERIFY_NAME,
   VERIFY_ROUND,
@@ -18,7 +19,6 @@ import {
   parseResult,
   sameFailure,
   spanOf,
-  verifiedOnSha,
 } from './acceptance-view.ts'
 import type { VerifyIo } from './verify-files.ts'
 
@@ -188,7 +188,7 @@ export async function readAcceptance(
     const own = distinctSha7(recorded)
     if (own.length > 0) return own
     const fallback = verifiedOnSha(input.events, round)
-    return fallback === null ? [] : [fallback]
+    return distinctSha7([fallback])
   }
   const staleOf = (round: number, sha: string | null | undefined, onSha: string[]): AcceptanceView['stale'] =>
     input.onThisCommit(sha)

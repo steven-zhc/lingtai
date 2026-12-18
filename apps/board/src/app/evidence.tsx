@@ -25,7 +25,7 @@ import { useState, useTransition } from 'react'
 
 import { type AcceptanceView, acceptanceLine, distinctSha7 } from '@/lib/acceptance-view'
 import type { DiffFile } from '@/lib/diff'
-import { type FixRound, fixRoundsLine } from '@/lib/fix-rounds'
+import { type FixRoundHead, fixRoundsLine } from '@/lib/fix-rounds'
 import type { AttemptProgress } from '@/lib/progress'
 
 import { AcceptanceBlock } from './acceptance-block.tsx'
@@ -217,7 +217,7 @@ export function StepRows({
   acceptance?: AcceptanceView | null
   acceptanceProblem?: string | null
   /** What each fix round left, drawn as one facts line under the implement row's summary. */
-  fixRounds?: readonly FixRound[]
+  fixRounds?: readonly FixRoundHead[]
 }) {
   const found = silentSteps(verdicts, progress)
   let { rows, silent } = found
