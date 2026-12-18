@@ -34,20 +34,20 @@
 
 ### 1.1 准备
 
-> **⬜ 未测**
+> **🟡 通过，文档漏了一步 · 12-18** · 克隆、装依赖都好；`manage.py test` 先出 24 个 error（`Missing staticfiles manifest entry`），因为设置用的是 whitenoise 的 manifest 存储，要先 `collectstatic`（项目 README 第 47 行写了，本文漏了）。加上后 43 个测试全过，空库首页全是 0
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
 | 1.1.1 | `git clone https://github.com/steven-zhc/django-locallibrary-tutorial /Volumes/Forge/workspace/django-locallibrary && cd /Volumes/Forge/workspace/django-locallibrary` | 克隆下来，`origin` 是你的 fork |
 | 1.1.2 | `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` | 几秒钟装完，没有报错 |
-| 1.1.3 | `.venv/bin/python manage.py migrate && .venv/bin/python manage.py test` | 迁移建出 `db.sqlite3`；测试全过 |
+| 1.1.3 | `.venv/bin/python manage.py migrate && .venv/bin/python manage.py collectstatic --noinput && .venv/bin/python manage.py test` | 迁移建出 `db.sqlite3`；测试全过（43 个）。不先 `collectstatic`，24 个测试报 `Missing staticfiles manifest entry` |
 | 1.1.4 | `.venv/bin/python manage.py runserver 127.0.0.1:3200`，打开 http://127.0.0.1:3200/catalog/，看完 Ctrl+C | 首页的统计全是 0，这是对的：空库 |
 | 1.1.5 | `rm db.sqlite3` | 1.1.3 造的库删掉，后面由灵台的环境自己建 |
 | 1.1.6 | `pnpm lingtai doctor`（在灵台目录） | daemon 不落后 |
 
 ### 1.2 注册项目：灵台能不能认出这是一个 Python 项目
 
-> **⬜ 未测**
+> **🟡 测了一半 · 12-18** · GitHub 注册被挡：App 在 steven-zhc 上的安装缺 actions/checks/statuses 三项权限，要你在 GitHub 上接受（见记录）。改注册成**本地项目** `django-locallibrary`（同一个检出，票表）。**向导没认出 Python**：只有 `requirements.txt`、没有 uv/poetry 锁文件时按设计不提 install 和 build，`--defaults` 下连那句提示也不打印，项目以“无 install、无检查”注册。用 `--install`/`--build` 补上后试构建 15 秒通过
 
 ```
 pnpm lingtai add
@@ -63,7 +63,7 @@ pnpm lingtai add
 
 ### 1.3 起草环境：`verify init`
 
-> **⬜ 未测**
+> **✅ 通过，有一个发现 · 12-18** · 草稿好：`reset` 是 `manage.py flush --no-input`，库在 `{run:dir}/db.sqlite3`（`DATABASE_URL`），虚拟环境也建在 `{run:dir}` 下。确认那一问能用 `expect` 驱动，但 pty 要设宽度（不设时提问被拆成一字一行）。示例种子 `genre` 用 ORM（`manage.py shell`）；两次起草一次 took 一次没 took，落地的那个在真正跑种子的目录里找不到 `manage.py` → #1874。两次约 $0.66
 
 ```
 cd /Volumes/Forge/workspace/django-locallibrary
@@ -80,7 +80,7 @@ lt verify init --name web
 
 ### 1.4 写种子：`seed write`（每个大约 $0.2）
 
-> **⬜ 未测**
+> **✅ 通过，链要分开跑 · 12-18** · `author` 第一轮 took；`book` 的 `needs` 是 `[author, genre]`，第一次被坏掉的 `genre` 拖住（#1874），`seed write` 重写 `genre` 后再写 `book` 就 took；`bookinstance` took。四个种子都走 ORM，先 `cd ../../..` 回到项目根。`seed run` 一句话要“两本副本”时答 *no seed fits*：一条链里每个种子只跑一次，`bookinstance` 一次造一本。改成一句一本：四环都 took，书页显示作者、体裁和一本 *Available*。写种子约 $1.2
 
 一种数据一个种子，先写上游再写下游：
 
@@ -103,7 +103,7 @@ lt seed run "two copies of The Name of the Wind by Patrick Rothfuss, one availab
 
 ### 1.5 接上验收
 
-> **⬜ 未测**
+> **✅ 通过 · 12-18** · 照抄 `steps:`，build 是 `.venv/bin/python manage.py test`；recipe 有效。备份 `recipe.yml.bak-20261218-pre-acceptance`
 
 备份 recipe，`steps:` 下同第 1B.5 块，只是 build 的命令换成 1.2 里向导写的那条：
 
@@ -223,7 +223,7 @@ lt verify run tickets/1/cases.md --env web
 
 ### 1A.2 看种子：`seed list`、`seed show`（#1754、#1757）
 
-> **⬜ 未测**
+> **✅ 通过 · 12-18** · `list` 现在六个种子（多了 `landing`、`wait`）；`show ticket` 说票从 1 开始编号；`show attempt` 的 `until`/`red` 写着二选一，`taken-if` 是元数据里的一行。拒绝的情况没试
 
 ```
 pnpm lingtai seed list --project lingtai
@@ -575,9 +575,9 @@ pnpm lingtai now lingtai --issue <n>
 
 ## 第 2 块：任务页重做（#1652–#1656）
 
-> **⬜ 未测**
+> **✅ 通过 · 12-18** · 在 lingtai 的 #1852（两次 attempt）、#1861、#1872 上看：两栏；没有标签页；`← Attempt 2 of 2 →` 和按结果着色的小圆片；步骤行、action 小圆片、最后一行记录；Discussion 占位 *ask about attempt 2…*；没进日志的 #1872 说 *not in Lingtai’s log yet*，不是 404。开发版控制台有一个 React 重复 key 的报错
 
-打开 1.5 那张票的任务页（在 http://127.0.0.1:17820/p/chapter-garden/ 里），或者 `github-weekly-rank` 的 #1。
+打开一张有两次 attempt 的票的任务页，比如 http://localhost:17820/p/lingtai/ticket/1852（`next dev` 用 localhost，127.0.0.1 拿不到页面的 chunk）。
 
 | # | 看什么 | 应该看到 |
 |---|---|---|
@@ -615,13 +615,13 @@ CI 一直不出必需的检查时：等到 `pr.ci.required` 的超时，PR 页�
 
 ## 第 4 块：凭据、讨论 agent、doctor（#1612–#1618、#1621、#1638）
 
-> **⬜ 未测**
+> **🟡 大部分通过 · 12-18** · 4.1 通过；4.2 凭据都有效，看不到修复建议那一行，不报价那句是大白话；4.3 那一行在 `/p/<project>/recipe` 的 *Discussions*（`/setup` 现在是 404，本文的位置过时了）；4.4 默认 *first usable of claude-code, codex, copilot*；4.5 能答，但答错了 attempt：它拿到的日志只标运行 id，不知道哪个是 attempt 2 → #1873；4.6 用 `--defaults` 走的，没看到
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
 | 4.1 | `pnpm lingtai token --help` | 有 claude、copilot、**codex** 三个；每个都先说怎么拿到凭据，再问你要（#1612） |
 | 4.2 | `pnpm lingtai doctor` | 每个凭据那一行的修复建议只写一条 `lingtai token <runtime>` 命令（#1638）；不报价的 runtime 那句用大白话说什么在限制它的花费（#1621） |
-| 4.3 | 看板 `/setup` 页 | 有一行写着讨论由哪个 agent 回答（#1616） |
+| 4.3 | 看板 `/p/<project>/recipe` 页（原来写的 `/setup` 已经没有了） | 有一行写着讨论由哪个 agent 回答（#1616） |
 | 4.4 | recipe 里没有 `discuss.agent` | 默认用本机能跑的第一个：claude-code、codex、copilot；都不能跑时 doctor 才警告（#1615） |
 | 4.5 | 在任一任务页的 Discussion 问一句话 | 能回答；它在沙箱里跑（#1614） |
 | 4.6 | 0.7 的 `lingtai add` | 已经顺带看过：中途提出帮你配凭据（#1613），最后一问的措辞（#1618） |
@@ -674,7 +674,7 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 
 ## 第 8 块：发版说明（#1623、#1624）
 
-> **⬜ 未测**
+> **⬜ 未测（等 tag）· 12-18 预演了 8.1 的一半** · 按发版流程的同一段范围（`v0.16.0..origin/main` 的合并提交）数出 183 张票，追平合并都正确排除。但**手工合并不会被算进去**：只认 `Merge branch 'agent/N' into HEAD`（`packages/repo/src/landing-subject.ts:13`），今天手工合的 #1821、#1846、#1861 写的是 `… into steven-zhc/studio`，进 main 之后不会出现在 *Tickets landed* 里（见记录，待定）
 
 等打 0.17.0 的 tag 时看：
 
@@ -745,4 +745,14 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 12-18 | 已开票 | #1852（任务页铺满窗口）的 cases agent 要“等人决定”和“已落地”的票，种子造不出来，停下问人。答：只用现有种子，这两种布局人对照图目测；种子另开 → #1861（`wait`）、#1862（`landing`） |
 | Studio | 12-18 | 已定 | 文档示例改成 MDN LocalLibrary 的两个版本：Express（第 1B 块）和 Django（新第 1 块），都是你名下的 fork；chapter-garden 不再用，原第 0 步和第 1 块删掉 |
 | Studio | 12-18 | 待查 | 重启后 `lingtai status` 一直说 *the daemon is draining*，其实 daemon 在正常领票；重启前发的 `now` 也没传到新 daemon，要重发 |
+| Studio | 12-18 1.1 | 已改文档 | Django 版的 `manage.py test` 要先 `collectstatic`（whitenoise 的 manifest 存储），不然 24 个 error；项目 README 写了，本文漏了 |
+| Studio | 12-18 1.2 | 待你处理 | `lingtai add steven-zhc/django-locallibrary-tutorial` 停下：App 在 steven-zhc 上的安装缺 `actions: write`、`checks: read`、`statuses: read`，要到 https://github.com/settings/installations/158078268 接受。doctor 按设计不查安装权限（`skip github: installation`），所以 3.1 说的“doctor 按名字指出来”现在由 `add` 来做。先注册成本地项目继续 |
+| Studio | 12-18 1.2 | 待定 | 向导没认出 Python 项目：只有 `requirements.txt`、没有 uv/poetry 锁文件时按设计不提 install/build（`packages/setup/src/detect-setup.ts:420-462`），只在提问旁边附一句提示；`--defaults` 下提示不打印，项目以“无 install、无检查”注册。要不要认 `requirements.txt` + `manage.py`，要你定 |
+| Studio | 12-18 1.3 | 已开票 | `verify init` 在仓库外的临时目录里试示例种子，提示也不许用相对种子目录的路径；真正跑种子是在 worktree 里种子自己的目录。Django 的种子只能走 `manage.py`，两次起草一次 took 一次没 took，落地的那个实际跑不了 → #1874 |
+| Studio | 12-18 1.3 | 已知 | `verify init` 的确认能用 `expect` 驱动，pty 要设宽度（`stty_init "columns 220"`），不然 clack 的提问一字一行，匹配不上 |
+| Studio | 12-18 1.4 | 已定（设计如此） | `seed run` 一句话要两本副本答 *no seed fits*：一条链里每个种子跑一次。要几本就写几条 `given:` |
+| Studio | 12-18 4.5 | 已开票 | Discussion 问 attempt 2，答成 attempt 1、说看不到 attempt 2：给它的日志只标运行 id，没说哪个运行是第几次 attempt（`apps/cli/src/discuss.ts:283-327`）→ #1873 |
+| Studio | 12-18 4.3 | 已改文档 | 讨论由哪个 agent 回答，那一行在 `/p/<project>/recipe` 的 *Discussions*；`/setup` 是 404 |
+| Studio | 12-18 8.1 | 待定 | 手工合并的提交主题不是 `Merge branch 'agent/N' into HEAD`，发版说明数不到 #1821、#1846、#1861。要么以后手工合并用这个主题（`git merge --no-ff -m "Merge branch 'agent/N' into HEAD"`），要么解析器也认 `into <个人分支>` |
+| Studio | 12-18 | 已知 | 删掉的 `locallibrary` 项目 doctor 还报三条 problem（*refused by the last turn*、recipe 不解析、环境读不了）；没有“移除项目”的命令 |
 | | | | |
