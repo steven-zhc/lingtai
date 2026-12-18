@@ -131,7 +131,7 @@ lingtai doctor
 
 ### 用你自己的仓库?
 
-setup 会针对仓库根目录的技术栈建议安装和构建命令:Node、Python、Go、Java 或 Rust。只有 `requirements.txt` 的 Python 项目,得到的是一条让你自己输入安装命令的提示,而不是一个建议。
+setup 会针对仓库根目录的技术栈建议安装和构建命令:Node、Python、Go、Java 或 Rust。有 `requirements.txt` 而没有 `uv.lock` 或 `poetry.lock` 的 Python 项目,安装建议为 `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`;根目录还有 `manage.py` 时,构建建议为 `.venv/bin/python manage.py test`。
 
 ## 分诊
 
