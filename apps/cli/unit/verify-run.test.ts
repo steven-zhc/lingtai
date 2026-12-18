@@ -59,7 +59,7 @@ const rig = (
         events.push(`claim ${id}`)
         atClaim.push(listening())
         yield* Effect.addFinalizer(() => Effect.sync(() => void events.push(`release ${id}`)))
-        return true
+        return { ok: true } as const
       }),
     readSeeds: () => Effect.succeed({ names: [], refused: [] }),
     agent: () => Effect.die('unused'),

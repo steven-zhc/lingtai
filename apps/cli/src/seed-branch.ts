@@ -19,6 +19,7 @@ import { posix } from 'node:path'
 import type { EnvironmentFailed } from '@lingtai/verify/environment'
 import { Effect, Scope } from 'effect'
 
+import { type ClaimAnswer, holderLine } from './seed-claim.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 import { type Spend, spendLine } from './verify.ts'
 
@@ -105,11 +106,12 @@ export interface SeedSession {
   list: (dir: string) => Effect.Effect<string[], Error>
   remove: (path: string) => Effect.Effect<void, Error>
   /**
-   * Takes a worktree's id for this command alone, until the scope ends: true when it is ours, false where another live
-   * command holds it. A holder that died does not hold it. Every command that removes or moves a worktree takes it first,
+   * Takes a worktree's id for this command alone, until the scope ends: `ok` when it is ours, otherwise the holder the kernel's file
+   * lock names (null when it did not name itself). The kernel holds the claim, so a holder that died never holds it and a
+   * refusal always means the holder is running. Every command that removes or moves a worktree takes it first,
    * so two of them never work on the same one, and a worktree nobody holds is one nobody is using.
    */
-  claim: (id: string) => Effect.Effect<boolean, Error, Scope.Scope>
+  claim: (id: string) => Effect.Effect<ClaimAnswer, Error, Scope.Scope>
   /** The seeds under `dir` that `readSeeds` accepts, and the ones it refuses. */
   readSeeds: (dir: string) => Effect.Effect<{ names: string[]; refused: { name: string; reason: string }[] }, Error>
   agent: (request: AgentRequest) => Effect.Effect<AgentOutcome, Error>
@@ -277,10 +279,11 @@ export const removeWorktree = (session: SeedSession, path: string): Effect.Effec
 const claimAll = (session: SeedSession, ids: readonly string[]): Effect.Effect<void, Error, Scope.Scope> =>
   Effect.gen(function* () {
     for (const id of ids) {
-      if (!(yield* session.claim(id))) {
+      const answer = yield* session.claim(id)
+      if (!answer.ok) {
         return yield* Effect.fail(
           new Error(
-            `the worktree ${session.facts.worktreeOf(id)} is in use by another seed command — nothing was changed`,
+            `the worktree ${session.facts.worktreeOf(id)} is in use by another seed command (${holderLine(answer.holder)}) — nothing was changed`,
           ),
         )
       }
@@ -340,7 +343,7 @@ const reclaimPending = (session: SeedSession, world: SeedWorld): Effect.Effect<v
       const path = session.facts.worktreeOf(id)
       const reclaimed = yield* Effect.scoped(
         Effect.gen(function* () {
-          if (!(yield* session.claim(id))) return false
+          if (!(yield* session.claim(id)).ok) return false
           yield* removeWorktree(session, path)
           return true
         }),
@@ -383,7 +386,9 @@ export const cutWorktree = (
     const id = `${prefix}${session.stamp()}`
     // Held before the worktree exists and until this command ends, so a later command sweeping abandoned worktrees finds
     // this one taken, and one whose command is gone not.
-    if (!(yield* session.claim(id))) return yield* Effect.fail(new Error(`${id} is held by another command`))
+    const answer = yield* session.claim(id)
+    if (!answer.ok)
+      return yield* Effect.fail(new Error(`${id} is held by another command (${holderLine(answer.holder)})`))
     const path = facts.worktreeOf(id)
     if (claimed !== undefined) yield* claimed(path)
     yield* must(session, 'git worktree add', ['worktree', 'add', '--force', '--detach', path, cut], { write: true })
@@ -585,9 +590,12 @@ export function seedNew(
             // Taken before anything is decided about the name: a `seed merge` or `seed drop` of it, or a second `seed write`
             // that chose it, holds it for as long as it works there, and is refused by ours.
             const taken = yield* session.list(facts.worktreesDir)
-            if (taken.includes(worktreeId(chosen)) || !(yield* session.claim(worktreeId(chosen)))) {
+            const answer = taken.includes(worktreeId(chosen))
+              ? ({ ok: false, holder: null } as ClaimAnswer)
+              : yield* session.claim(worktreeId(chosen))
+            if (!answer.ok) {
               world.err(
-                `a worktree ${worktreeId(chosen)} already exists at ${moved} — another seed command has that name`,
+                `a worktree ${worktreeId(chosen)} already exists at ${moved} — another seed command has that name${taken.includes(worktreeId(chosen)) ? '' : ` (${holderLine(answer.holder)})`}`,
               )
               world.err(`the work is left at ${path}`)
               return 2

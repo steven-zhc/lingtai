@@ -53,9 +53,10 @@ export async function askConfirm(
   flag: string,
   how: Interactivity,
   initialValue = true,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   assertAskable(flag, how)
-  return answer(await clack.confirm({ message, initialValue }))
+  return answer(await clack.confirm({ message, initialValue, ...(signal === undefined ? {} : { signal }) }))
 }
 
 /** There is no resume (0125 §9): a rerun starts at the first question, and what was saved is its default. */
