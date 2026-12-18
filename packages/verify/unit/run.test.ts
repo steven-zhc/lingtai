@@ -582,6 +582,13 @@ describe('do:', () => {
     expect(r.log).toEqual(['act press null ControlOrMeta+K'])
     expect(r.summary.results[0]!.status).toBe('passed')
   })
+  it('a key press naming no element is a press on the page whatever action the model answered', async () => {
+    const r = await run('## a\n- do: Press ControlOrMeta+K.', {
+      answers: [answer({ ref: null, action: 'click', reason: 'a page-level key' })],
+    })
+    expect(r.log).toEqual(['act press null ControlOrMeta+K'])
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
   it('a tab switch is carried out as the tab action whatever the model would answer, and never asks it', async () => {
     const r = await run('## a\n- do: switch to the tab the page opened', {
       answers: [answer({ ref: null, action: 'click', reason: 'no tab in the snapshot' })],

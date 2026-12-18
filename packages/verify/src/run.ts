@@ -45,6 +45,10 @@ export const asksForOpenedTab = (instruction: string): boolean =>
   /\b(switch|go|move|change|navigate)\b.*\b(tab|window|popup|pop-up)\b/i.test(instruction) &&
   /\b(opened|new|other|second|newest|latest)\b/i.test(instruction)
 
+/** The key of an instruction that is only a key press, naming no element: `Press ControlOrMeta+K.` */
+export const pageKeyOf = (instruction: string): string | null =>
+  /^\s*press\s+(?:the\s+)?(\S+?)\s*[.!]?\s*$/i.exec(instruction)?.[1] ?? null
+
 export const ACT_SCHEMA: JsonSchema = {
   type: 'object',
   properties: {
@@ -494,6 +498,11 @@ function runSteps(
           if (act.ref === null && act.action !== 'tab' && act.action !== 'scroll' && asksForOpenedTab(instruction)) {
             act = { ...act, action: 'tab' }
           }
+          // The same for a key pressed on the page: the model finds no element for it and may answer a click with no ref.
+          const pageKey =
+            act.ref === null && act.action !== 'tab' && act.action !== 'scroll' ? pageKeyOf(instruction) : null
+          if (pageKey !== null)
+            act = { ...act, action: 'press', value: act.action === 'press' && act.value !== '' ? act.value : pageKey }
           const ref = act.action === 'tab' ? null : act.ref
           if (ref === null && act.action !== 'tab' && act.action !== 'scroll' && act.action !== 'press')
             return fail(`no element: ${act.reason}`)
