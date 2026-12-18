@@ -451,8 +451,12 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
         // requeue runs under the edited recipe or the repaired host (#1157).
         case 'SetupRefused':
         case 'SandboxRefused':
-        case 'EnvironmentFailed':
           return ['StartNewAttempt', 'Close']
+        // An environment stop judged nothing about the change, so it buys no
+        // round (0108 §18; `action.ts`). A person may still change the
+        // ticket's scope, which no host repair can do (#1835).
+        case 'EnvironmentFailed':
+          return ['StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         // 0108 §14: no reviewer ran, so `Approve` here waives nothing — it
         // means *review the clipped diff anyway* (#892) — and there is no round
         // to grant. `Split` still waits on triage's plan.

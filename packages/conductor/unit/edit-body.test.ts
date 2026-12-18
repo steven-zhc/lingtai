@@ -163,6 +163,51 @@ describe('editBodyAndRequeueHolding', () => {
     expect(issue.body).toContain('use the helper in foo.ts')
   })
 
+  it('an EnvironmentFailed wait offers the body edit: section written, wait resolved, ticket back in the queue (#1835)', async () => {
+    const store = createMemoryEventStore()
+    const ticketId = ticketStream(PROJECT, ISSUE)
+    const item = makeStream(ticketId)
+    const waitId = aWaitId()
+    await seed(store, ticketId, [
+      ...aClaim(item, 'pass-1'),
+      ...aWait(
+        item,
+        {
+          _tag: 'ProposedEscalated',
+          run: anAttemptRef('pass-1'),
+          proposal: { _tag: 'EnvironmentFailed', from: 'build', said: 'cannot be tested locally' },
+          because: { _tag: 'NotAsked' },
+        },
+        waitId,
+      ),
+    ])
+    const tickets = memoryTickets()
+    await tickets.createIssue({ title: 't', body: 'the ticket.', labels: [] })
+
+    const result = await Effect.runPromise(
+      editBodyAndRequeueHoldingEffect(
+        {
+          project: PROJECT,
+          issue: ISSUE,
+          waitId,
+          text: 'out of scope: local only',
+          by: 'human:steven',
+          github: tickets,
+          store,
+        },
+        store,
+        ticketId,
+      ),
+    )
+
+    expect(result).toMatchObject({ ok: true, written: true })
+    const events = await store.read(ticketId)
+    const resolved = events.findLast((e) => e.type === 'WaitResolved')
+    expect(resolved?.data).toMatchObject({ waitId, resolution: { _tag: 'EditBodyAndStartNewAttempt' } })
+    expect((await tickets.getIssue(ISSUE)).body).toContain('out of scope: local only')
+    expect(reduceTicket(events).lifecycle.status).toBe('backlog')
+  })
+
   it('running it twice for one wait leaves one section', async () => {
     const store = createMemoryEventStore()
     const { ticketId, waitId } = await aBlockedTicket(store)
