@@ -147,7 +147,7 @@ export interface TabWatch<P> {
   pages(): readonly P[]
   /** Resolves when a page is listed, rejects at `timeoutMs`. */
   nextPage(timeoutMs: number): Promise<P>
-  /** The newest navigation requested by a page other than the case's first and not yet listed; null when none was seen. */
+  /** The newest navigation of a page other than the first (any of its frames) still in flight; null when none. */
   pendingUrl(): string | null
 }
 
@@ -189,17 +189,27 @@ export const awaitOpened = <P>(watch: TabWatch<P>, first: P, boundMs: number): E
 function adapt(first: PwPage): Page {
   let page = first
   // A tab the page opens is listed only once its first navigation commits, but its request is seen at once.
-  let pending: string | null = null
-  first.context().on('request', (req) => {
+  // Only requests still in flight count: one that finished or failed (a popup that loaded and closed) is history.
+  const inFlight = new Map<object, string>()
+  const pendingUrl = (): string | null => {
+    let url: string | null = null
+    for (const u of inFlight.values()) url = u
+    return url
+  }
+  const context = first.context()
+  context.on('request', (req) => {
     if (!req.isNavigationRequest()) return
     let fromFirst = false
     try {
-      fromFirst = req.frame() === first.mainFrame()
+      // Any frame of the first page (an iframe too) is the first page's, not a new tab's.
+      fromFirst = req.frame().page() === first
     } catch {
       // A frame Playwright has not listed yet may throw: that is not the first page's.
     }
-    if (!fromFirst) pending = req.url()
+    if (!fromFirst) inFlight.set(req, req.url())
   })
+  context.on('requestfinished', (req) => inFlight.delete(req))
+  context.on('requestfailed', (req) => inFlight.delete(req))
   const locate = (ref: string) => (page as unknown as Ref).getByRef(ref)
   const click = (ref: string): Effect.Effect<void, PageError> =>
     Effect.gen(function* () {
@@ -222,7 +232,7 @@ function adapt(first: PwPage): Page {
     goto: (url) =>
       Effect.sync(() => {
         page = first
-        pending = null
+        inFlight.clear()
       }).pipe(
         Effect.andThen(pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 }))),
         Effect.andThen(settle(settlingOf(page))),
@@ -241,12 +251,11 @@ function adapt(first: PwPage): Page {
     act: (ref, action, value) =>
       Effect.gen(function* () {
         if (action === 'tab') {
-          const context = page.context()
           const opened = yield* awaitOpened(
             {
               pages: () => context.pages(),
               nextPage: (timeout) => context.waitForEvent('page', { timeout }),
-              pendingUrl: () => pending,
+              pendingUrl,
             },
             first,
             TAB_BOUND_MS,

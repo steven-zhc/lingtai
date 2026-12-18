@@ -13,7 +13,7 @@ The change stays inside `act`'s `tab` branch (`packages/verify/src/playwright.ts
 **2. "Opened but never loaded" needs a listener installed before the step, not during it.**
 The ticket's reproduction shows the `page` event fires at commit (6102 ms), not when the tab is created, and with `noopener` (`apps/board/src/app/palette.tsx:240`) there is no `popup` event on the opener either. So inside the `tab` step, nothing on the context can tell "never opened" from "opened, still loading". The one early signal is the one the trace shows: a request from a second page (`page@c616…`, `/report`) about 30 ms after the ⌘Enter. That is during the *previous* step, before `tab` runs.
 
-So `adapt(first)` (`:147`, called once per case at `:441` on the page from `context.newPage()` at `:439`) should add a `context.on('request', …)` listener when it is built. The listener records the URL of the latest navigation request (`req.isNavigationRequest()`) that is not from `first`'s main frame. `pendingUrl()` reads that value. A tab already listed by `pages()` is not "pending", because it has committed.
+So `adapt(first)` (`:147`, called once per case at `:441` on the page from `context.newPage()` at `:439`) should add a `context.on('request', …)` listener when it is built. The listener records each navigation request (`req.isNavigationRequest()`) whose frame does not belong to `first` (`req.frame().page() !== first`, so an iframe of the first page is not a new tab), and drops it on `requestfinished` or `requestfailed`. `pendingUrl()` reads the newest one still in flight. A tab that committed and finished loading, or loaded and closed again, is not "pending".
 
 Messages when the bound runs out:
 - `pendingUrl() === null`: `no tab was opened by the page within 15 s`
