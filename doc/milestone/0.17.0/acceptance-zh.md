@@ -136,7 +136,7 @@ lt seed run "two copies of The Name of the Wind by Patrick Rothfuss, one availab
 
 ### 1.6 开一张票，看它走完（会花一张票的钱）
 
-> **⬜ 未测**
+> **🟡 落地了，但验收的 check 一条也没真过（→ #1877）· 12-18** · fork 上开 #1，`now` 后 28 分钟落地到 `steven-zhc/studio`（`285a901`），$1.40 + ~$0.17 估算，codex 没计价。1.6.1 打了 `lingtai:spec`；1.6.2 design 先写 `tickets/1/design.md`，cases agent 和实现者同时起，两个用例都用 `given: bookinstance`，日期是 2027 年，每本副本有自己的 `imprint`；1.6.3 写代码的 agent 自己跑了 `manage.py test`（47 个过）；1.6.4 `manage.py test` 绿，验收第一次红（10 分 43 秒，判官让重跑），第二次绿；review 提出“数量和列表两次查询可能不一致”，修一轮；修后的验收 0/2：`check: the page contains "2 of 3 copies available"` 读的是页面地址不是页面文字，判官判成 runner 的问题，票照常往下走（→ #1877）。同一轮的 `look:` 都答 YES，功能本身是好的。1.6.5 `tickets/1/` 有 `TICKET.md`、`design.md`、`cases.md`；**fork 上没有 draft PR**：团队项目的 draft 在灵台里（`lingtai pr` 的 *Next PR* 列着 #1），GitHub 上的 PR 要 `lingtai pr submit` 才开，这一行的期望写错了，已改
 
 这张票加的东西，在 Express 版和 Django 版里原来都没有：书的详情页说**还有几本可借**。
 
@@ -172,11 +172,11 @@ pnpm lingtai now django-locallibrary-tutorial --issue 1
 | 1.6.2 | implement | cases agent 和实现者同时起；`tickets/1/cases.md` 里两个用例都有 `given:` 行，用 1.4 的种子造书和副本；日期用票里写的 2027 年，不用今天 |
 | 1.6.3 | implement | 写代码的 agent 能跑 `manage.py test`（在沙箱里起 SQLite 不需要端口，应该不会像 Express 版那样被拦） |
 | 1.6.4 | build | `manage.py test` 绿；`verify run` 起应用、每个用例前清库、跑种子链、再看页面；两个用例都绿 |
-| 1.6.5 | review、落地 | 落地到个人分支；`tickets/1/` 有 `TICKET.md`、`design.md`、`cases.md`；fork 上有一个 draft PR 指向 `main` |
+| 1.6.5 | review、落地 | 落地到个人分支；`tickets/1/` 有 `TICKET.md`、`design.md`、`cases.md`；`lingtai pr django-locallibrary-tutorial` 的 *Next PR* 列着 #1（GitHub 上的 draft PR 要 `lingtai pr submit` 才开，这次不开：fork 的 `main` 只放 MDN 的代码和种子） |
 
 ### 1.7 手工跑那张票的 cases
 
-> **⬜ 未测**
+> **🟡 跑完，0/2 红，两个都是灵台的问题 · 12-18** · 在 `285a901` 的分离 worktree 里 `lt verify run tickets/1/cases.md --env web`：起新应用、跑种子链、两个用例都跑到了，退出码 0（红了也是 0），约 $0.12、214 秒。UC1 红在第一次点击：列表里有**两本 *Foundation***——`author`、`book` 的 `taken-if` 只用 `os.environ[...]` 读参数，不认作“名字里带参数”，所以不做预检，第二条 `given:` 又造了一本书（→ #1878）；UC2 红在 `the page contains`，读的是地址（→ #1877）
 
 在落地分支的一个分离 worktree 里：
 
@@ -757,4 +757,8 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 12-18 | 已知 | 删掉的 `locallibrary` 项目 doctor 还报三条 problem（*refused by the last turn*、recipe 不解析、环境读不了）；没有“移除项目”的命令。`lingtai status` 也照样列出删掉的 `locallibrary` 和 `django-locallibrary`，后者写 *recipe INVALID — no recipe at …* |
 | Studio | 12-18 1.6 | 已开票 | Django #1 第 0 轮 build（`manage.py test` + 验收）全绿；review 的 blocker 修完后，同样的用例两轮红在“2 of 3 copies”：`bookinstance` 的 `taken-if` 只问“有没有这样一本”，第二条要同样状态副本的 `given:` 被当成已有而跳过。判官判 cases，cases agent 提异议，停下等人（约 $3.3）。技能没讲“同一种数据会有好几个”→ #1875。项目这边用 `seed write` 给 `bookinstance` 加了 `imprint` 参数，`start-new-attempt` 重来。本地项目上的第二次 attempt（`bookinstance` 加了 `imprint` 区分副本）实现、cases、`manage.py test` 都过，验收又红：库里有两本 *Dune*，检查落在另一本的页面上；cases agent 不认那一行，停在等人（约 $1.8，整条链约 $5 加没计价的 codex）。本地项目随后撤掉，没再回答 |
 | Studio | 12-18 1B | 待定 | daemon 重启后自己领了 Express 项目票表里的旧 #1，两次 attempt 都停在 implement：第一次 cases agent 报 *missing-seed*（Express 的 `bookinstance` 种子只造 Loaned 的副本），第二次 cases 有 runner 做不了的步骤；写代码的 agent 在沙箱里起不了内存 MongoDB（`listen EPERM`，#1848 未落地）。没再花钱 |
+| Studio | 12-18 1.6 | 已开票 | fork 的 #1 落地时验收 0/2：`Check that the page says "X"` 译成 `check: the page contains "X"`，取值模型把“the page”当成地址，拿 URL 去比（`packages/verify/src/run.ts:547-551`、`:583-589`）；判官判成 runner 的问题，票照常落地。反过来的 `does not contain` 读地址时对任何页面都是绿的 → #1877 |
+| Studio | 12-18 1.6 | 已改文档 | 1.6.5 说 fork 上有 draft PR 指向 `main`；团队项目的 draft 在灵台里，`lingtai pr submit` 才在 GitHub 上开 PR。这次没 submit |
+| Studio | 12-18 1.7 | 已开票 | 手工跑 cases，UC1 的列表里有两本 *Foundation*：`namesAParam` 只认 `$name`（`packages/verify/src/seed-lint.ts:72-74`），Python 种子的 `taken-if` 用 `os.environ['title']` 读参数，于是不预检，种子再跑一遍又造一本书；`seedLint` 也不提醒。本地项目第二次 attempt 的“两本 Dune”也是它 → #1878 |
+| Studio | 12-18 | 已做 | 你定的：种子跟着 fork 的 `main` 走。Django fork 的 `main` 加了 `b5d6aeb`（`e2e/seeds/` 四个种子、`write-seed` 技能、`e2e/example.md`），和 Express fork 的 `e2f44c4` 一样；应用代码还是 MDN 的，票的改动不进 `main` |
 | | | | |
