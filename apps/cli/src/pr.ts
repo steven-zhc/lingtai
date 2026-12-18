@@ -6,9 +6,13 @@
  * does** — *in progress* once `PrInProgress` lands within a minute, the serve's own refusal if it came, and where
  * nothing conducts, the sentence that says when it will be served.
  */
+import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { dirname, resolve } from 'node:path'
 
 import { describePr, inProgressStepNames, prHostOf } from '@lingtai/conductor'
+import { currentRecipeEffect } from '@lingtai/conductor/projects'
 import { conductorLockHolder } from '@lingtai/daemon'
 import {
   type PrState,
@@ -39,6 +43,7 @@ import {
   editPrSummary,
   grantPrRounds,
   listPrs,
+  loadProjectsEffect,
   openPr,
   prByAddress,
   readPr,
@@ -50,6 +55,7 @@ import {
 } from '@lingtai/project'
 import { readTasksEffect } from '@lingtai/projector'
 import { type Recipe, ceilingOf, modeOf, prDestinationOf } from '@lingtai/recipe'
+import { remoteOf } from '@lingtai/recipe/settings'
 import { Effect } from 'effect'
 
 import { heading, keyValues, renderNextColon, section, symbol, table } from './output.ts'
@@ -497,23 +503,81 @@ export const prSubmitVerdict = (
     } satisfies Answered
   })
 
-/** The project a command is about: the one named, else the only one registered. Anything else is a refusal by name. */
+/** What git says of a checkout: every root it is one of (a linked worktree is also its main checkout), and `origin`. */
+export interface Checkout {
+  roots: readonly string[]
+  origin: string | null
+}
+
+/** What a registered project says of where it lives. */
+export interface ProjectFacts {
+  project: string
+  owner: string | null
+  /** The recipe's `repo.remote`; a path only when it starts with `/` or `~`. */
+  remote: string | null
+}
+
+/** The directory a command was run in: `INIT_CWD` when pnpm set it (it changes into Lingtai's own first), else the cwd. */
+export const callerDirectory = (
+  env: { readonly INIT_CWD?: string | undefined } = process.env,
+  cwd: () => string = () => process.cwd(),
+): string => (env.INIT_CWD !== undefined && env.INIT_CWD !== '' ? env.INIT_CWD : cwd())
+
+/** The `owner/repo` an `origin` URL names, in any of its three forms, lower-cased; null when it is not one of them. */
+export const originSlug = (origin: string): string | null => {
+  const m =
+    /^(?:https?:\/\/(?:[^/@]+@)?[^/]+\/|ssh:\/\/(?:[^/@]+@)?[^/]+\/|[^/@\s]+@[^/:\s]+:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(
+      origin.trim(),
+    )
+  return m === null ? null : `${m[1]}/${m[2]}`.toLowerCase()
+}
+
+/** The projects, out of those given, that the checkout is: by path for a local project, by `origin` for a GitHub one. */
+export const matchCheckout = (
+  checkout: Checkout,
+  facts: readonly ProjectFacts[],
+  home: string = homedir(),
+): string[] => {
+  const slug = checkout.origin === null ? null : originSlug(checkout.origin)
+  const strip = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, '') : p)
+  const roots = checkout.roots.map(strip)
+  return facts.flatMap((f) => {
+    const remote = f.remote
+    if (remote !== null && (remote.startsWith('/') || remote.startsWith('~'))) {
+      const path = strip(remote.startsWith('~') ? home + remote.slice(1) : remote)
+      return roots.includes(path) ? [f.project] : []
+    }
+    return slug !== null && f.owner !== null && slug === `${f.owner}/${f.project}`.toLowerCase() ? [f.project] : []
+  })
+}
+
+/** What a command's project is chosen from: the names registered, and which of them the caller's checkout is. */
+export interface ProjectPorts {
+  registered: () => Effect.Effect<readonly string[], Error>
+  /** Of the names given, those matching the caller's checkout. It never fails: not in a checkout is no match. */
+  here: (names: readonly string[]) => Effect.Effect<readonly string[]>
+}
+
+/** The project a command is about: the one named, else the checkout it is run in, else the only one registered. Anything else is a refusal by name. */
 export const chooseProject = (
   given: string | undefined,
-  registered: () => Effect.Effect<readonly string[], Error>,
+  ports: ProjectPorts,
   command = 'pr',
 ): Effect.Effect<{ project: string } | { refused: Answered }, Error> =>
   Effect.gen(function* () {
     if (given !== undefined) return { project: given }
-    const projects = yield* registered()
-    if (projects.length === 1) return { project: projects[0]! }
+    const projects = yield* ports.registered()
+    if (projects.length <= 1) {
+      if (projects.length === 1) return { project: projects[0]! }
+      return { refused: refusal(2, 'usage', 'no project is registered — run lingtai add <owner>/<repo>') }
+    }
+    const matched = yield* ports.here(projects)
+    if (matched.length === 1) return { project: matched[0]! }
     return {
       refused: refusal(
         2,
         'usage',
-        projects.length === 0
-          ? 'no project is registered — run lingtai add <owner>/<repo>'
-          : `name the project: lingtai ${command} <project> (${projects.join(', ')})`,
+        `name the project: lingtai ${command} <project> (${(matched.length > 1 ? matched : projects).join(', ')})`,
       ),
     }
   })
@@ -521,6 +585,42 @@ export const chooseProject = (
 /** The registered projects' names. */
 export const registeredProjects = (): Effect.Effect<readonly string[], Error> =>
   livePrPorts(eventStore, () => {}).projects()
+
+const git = (dir: string, args: string[]) =>
+  Effect.try({
+    try: () => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(),
+    catch: (e) => e,
+  })
+
+/** The caller's checkout, or null outside one or where git fails. */
+const checkoutOf = (dir: string): Effect.Effect<Checkout | null> =>
+  Effect.gen(function* () {
+    const top = yield* git(dir, ['rev-parse', '--show-toplevel'])
+    const common = yield* git(dir, ['rev-parse', '--git-common-dir']).pipe(Effect.orElseSucceed(() => null))
+    const origin = yield* git(dir, ['remote', 'get-url', 'origin']).pipe(Effect.orElseSucceed(() => null))
+    return { roots: [top, ...(common === null ? [] : [dirname(resolve(dir, common))])], origin }
+  }).pipe(Effect.orElseSucceed(() => null))
+
+/** The live ports: the log's projects, and the checkout `callerDirectory()` is in. */
+export const projectPorts: ProjectPorts = {
+  registered: registeredProjects,
+  here: (names) =>
+    Effect.gen(function* () {
+      const checkout = yield* checkoutOf(callerDirectory())
+      if (checkout === null) return []
+      const states = yield* loadProjectsEffect()
+      const facts = yield* Effect.forEach(
+        states.filter((s) => s.project !== null && names.includes(s.project)),
+        (state) =>
+          currentRecipeEffect(state).pipe(
+            Effect.map((r) => remoteOf(r.recipe)),
+            Effect.orElseSucceed(() => null),
+            Effect.map((remote): ProjectFacts => ({ project: state.project!, owner: state.owner, remote })),
+          ),
+      )
+      return matchCheckout(checkout, facts)
+    }).pipe(Effect.orElseSucceed((): readonly string[] => [])),
+}
 
 type Ask = 'retry' | 'rounds' | 'back'
 

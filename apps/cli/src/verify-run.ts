@@ -14,6 +14,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { stepsPathOf } from '@lingtai/verify'
 import { Effect, type Scope } from 'effect'
 
+import { callerDirectory } from './pr.ts'
 import {
   cutWorktree,
   removeWorktree,
@@ -48,7 +49,8 @@ export interface VerifyRunParts {
 
 export const realVerifyRunParts: VerifyRunParts = {
   checkoutRoot: Effect.try({
-    try: () => execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(),
+    try: () =>
+      execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: callerDirectory(), encoding: 'utf8' }).trim(),
     catch: (e) => new Error(`not inside a git checkout: ${messageOf(e)}`),
   }),
   exists: (path) =>
@@ -57,7 +59,7 @@ export const realVerifyRunParts: VerifyRunParts = {
       Effect.catch(() => Effect.succeed(false)),
     ),
   environment: environmentFromRecipe,
-  cwd: () => process.cwd(),
+  cwd: () => callerDirectory(),
 }
 
 export function verifyRunInWorktree(
