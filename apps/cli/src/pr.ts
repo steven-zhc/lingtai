@@ -56,6 +56,7 @@ import {
 import { readTasksEffect } from '@lingtai/projector'
 import { type Recipe, ceilingOf, modeOf, prDestinationOf } from '@lingtai/recipe'
 import { remoteOf } from '@lingtai/recipe/settings'
+import { mirrorPathFor } from '@lingtai/repo'
 import { Effect } from 'effect'
 
 import { heading, keyValues, renderNextColon, section, symbol, table } from './output.ts'
@@ -506,6 +507,8 @@ export const prSubmitVerdict = (
 /** What git says of a checkout: every root it is one of (a linked worktree is also its main checkout), and `origin`. */
 export interface Checkout {
   roots: readonly string[]
+  /** The git common directory, absolute: a Lingtai mirror when the checkout is one of its seed worktrees. */
+  commonDir?: string | null
   origin: string | null
 }
 
@@ -523,10 +526,10 @@ export const callerDirectory = (
   cwd: () => string = () => process.cwd(),
 ): string => (env.INIT_CWD !== undefined && env.INIT_CWD !== '' ? env.INIT_CWD : cwd())
 
-/** The `owner/repo` an `origin` URL names, in any of its three forms, lower-cased; null when it is not one of them. */
+/** The `owner/repo` a github.com `origin` URL names, in any of its three forms, lower-cased; null for any other host or form. */
 export const originSlug = (origin: string): string | null => {
   const m =
-    /^(?:https?:\/\/(?:[^/@]+@)?[^/]+\/|ssh:\/\/(?:[^/@]+@)?[^/]+\/|[^/@\s]+@[^/:\s]+:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(
+    /^(?:https?:\/\/(?:[^/@]+@)?github\.com\/|ssh:\/\/(?:[^/@]+@)?github\.com\/|[^/@\s]+@github\.com:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(
       origin.trim(),
     )
   return m === null ? null : `${m[1]}/${m[2]}`.toLowerCase()
@@ -537,11 +540,15 @@ export const matchCheckout = (
   checkout: Checkout,
   facts: readonly ProjectFacts[],
   home: string = homedir(),
+  mirrorOf: (project: string) => string = (project) => mirrorPathFor(project),
 ): string[] => {
   const slug = checkout.origin === null ? null : originSlug(checkout.origin)
   const strip = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, '') : p)
   const roots = checkout.roots.map(strip)
+  const common = checkout.commonDir === undefined || checkout.commonDir === null ? null : strip(checkout.commonDir)
   return facts.flatMap((f) => {
+    // A seed worktree is cut from Lingtai's own mirror of the project, so its common directory is that mirror.
+    if (common !== null && common === strip(mirrorOf(f.project))) return [f.project]
     const remote = f.remote
     if (remote !== null && (remote.startsWith('/') || remote.startsWith('~'))) {
       const path = strip(remote.startsWith('~') ? home + remote.slice(1) : remote)
@@ -598,7 +605,8 @@ const checkoutOf = (dir: string): Effect.Effect<Checkout | null> =>
     const top = yield* git(dir, ['rev-parse', '--show-toplevel'])
     const common = yield* git(dir, ['rev-parse', '--git-common-dir']).pipe(Effect.orElseSucceed(() => null))
     const origin = yield* git(dir, ['remote', 'get-url', 'origin']).pipe(Effect.orElseSucceed(() => null))
-    return { roots: [top, ...(common === null ? [] : [dirname(resolve(dir, common))])], origin }
+    const commonDir = common === null ? null : resolve(dir, common)
+    return { roots: [top, ...(commonDir === null ? [] : [dirname(commonDir)])], commonDir, origin }
   }).pipe(Effect.orElseSucceed(() => null))
 
 /** The live ports: the log's projects, and the checkout `callerDirectory()` is in. */

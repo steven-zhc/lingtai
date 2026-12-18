@@ -500,7 +500,7 @@ export function verifyRun(
       }
 
       const text = yield* Effect.tryPromise({
-        try: () => readFile(place.casesPath ?? options.cases, 'utf8'),
+        try: () => readFile(place.casesPath ?? resolve(callerDirectory(), options.cases), 'utf8'),
         catch: (e) => e,
       }).pipe(Effect.result)
       if (text._tag === 'Failure') {
@@ -514,7 +514,7 @@ export function verifyRun(
       }
       // The translation beside the cases (0132 §2). An absent file is no entries; one that cannot be read is
       // never overwritten.
-      const stepsPath = stepsPathOf(options.cases)
+      const stepsPath = stepsPathOf(resolve(callerDirectory(), options.cases))
       const readSteps_ = (path: string) =>
         Effect.tryPromise({ try: () => readFile(path, 'utf8'), catch: (e) => e }).pipe(Effect.result)
       let stepsText = yield* readSteps_(stepsPath)

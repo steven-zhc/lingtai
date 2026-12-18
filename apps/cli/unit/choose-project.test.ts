@@ -45,6 +45,26 @@ describe('matchCheckout', () => {
     expect(matchCheckout(at(['/anywhere'], origin), facts)).toEqual(['lingtai'])
   })
 
+  it('does not match another host that has the same owner/repo', () => {
+    for (const origin of [
+      'git@gitlab.com:steven-zhc/lingtai.git',
+      'https://gitlab.com/steven-zhc/lingtai',
+      'ssh://git@gitlab.com/steven-zhc/lingtai',
+      'https://github.com.evil.example/steven-zhc/lingtai',
+    ])
+      expect(matchCheckout(at(['/anywhere'], origin), facts)).toEqual([])
+  })
+
+  it('matches a seed worktree through the project mirror its common directory is', () => {
+    const mirrorOf = (p: string) => `/home/me/.lingtai/repos/${p}.git`
+    const seed: Checkout = {
+      roots: ['/tmp/seed/x', '/home/me/.lingtai/repos'],
+      commonDir: '/home/me/.lingtai/repos/locallibrary.git',
+      origin: '/w/locallibrary',
+    }
+    expect(matchCheckout(seed, facts, '/home/me', mirrorOf)).toEqual(['locallibrary'])
+  })
+
   it('cannot match a project with no owner by URL', () => {
     expect(matchCheckout(at(['/x'], 'git@github.com:a/b.git'), [github('b', null)])).toEqual([])
   })
