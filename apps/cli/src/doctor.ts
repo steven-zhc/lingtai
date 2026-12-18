@@ -186,6 +186,7 @@ import { continuation, heading, labelled, renderNextLine, section, symbol, thing
 import { RUN_UNDER_A_PAUSE } from './run.ts'
 import { liveCanary, type CanaryResult } from './sandbox-canary.ts'
 import { probeSeaBuild, type SeaProbe } from './sea-build.ts'
+import { restartHintSentence, verificationPathChange } from './verification-path-hint.ts'
 import { versionFacts } from './version.ts'
 
 /**
@@ -1757,7 +1758,7 @@ export function daemonCurrency(
     }
 
     const currency = yield* codeCurrencyEffect({ sha: status.codeSha, dirty: status.codeDirty })
-    return currencyRow(currency)
+    return currencyRow(currency, yield* verificationPathChange(currency))
   })
 }
 
@@ -1765,7 +1766,7 @@ export function daemonCurrency(
 const RESTART_FIX = 'lingtai restart "picking up main"'
 
 /** The grading of a comparison, apart from the git read that made it. */
-export function currencyRow(c: Currency): CheckResult {
+export function currencyRow(c: Currency, pathChangedIn: string | null = null): CheckResult {
   const name = 'daemon: currency'
   if (c.unknown || c.behind.length === 0) return { name, status: 'ok', detail: describeCurrency(c) }
   const at = c.running ? c.running.slice(0, 7) : 'an unrecorded commit'
@@ -1774,7 +1775,10 @@ export function currencyRow(c: Currency): CheckResult {
   return {
     name,
     status: 'warn',
-    title: `the daemon is ${c.behind.length} commit(s) behind ${base}`,
+    title:
+      pathChangedIn === null
+        ? `the daemon is ${c.behind.length} commit(s) behind ${base}`
+        : restartHintSentence(pathChangedIn),
     detail: [
       `running ${at}${dirty}; a restart takes the new commits`,
       ...c.behind.map((b) => `${b.sha} ${b.subject}`),

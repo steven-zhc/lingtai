@@ -34,8 +34,8 @@ import { thePathForThisTicket, type VerifyEnvironment } from '@lingtai/recipe'
 import { parseSentences, readSteps, resolve, stepsPathOf, type UseCase } from '@lingtai/verify'
 import { Cause, Effect } from 'effect'
 
-import { onVerificationPath } from './verification-path.ts'
 import { type ActionContext, type ActionPort, type ActionResult, type ActionSpent, liftPromise } from './action.ts'
+import { onVerificationPath } from './verification-path.ts'
 
 /** One step as the results left it: the line it is on in the cases, as written, and how it ended. */
 export interface VerifyStepRead {
@@ -256,7 +256,9 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
                 }))
                 said = ''
               } else said = `the cases at ${path} did not parse`
-            } else said = read._tag === 'Absent' ? `no cases were written at ${path}` : `the cases at ${path} could not be read`
+            } else
+              said =
+                read._tag === 'Absent' ? `no cases were written at ${path}` : `the cases at ${path} could not be read`
           }
           return {
             verdict: 'passed',
