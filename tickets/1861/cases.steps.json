@@ -2,7 +2,7 @@
   {
     "hash": "8b561914b528e6dd00a6cb87250ffd6ab55d3565dea6960ac7b992ea53fdb162",
     "sentence": "Open the task page of ticket 1 in project demo.",
-    "step": "do: open /projects/demo/tickets/1"
+    "step": "do: open /p/demo/ticket/1"
   },
   {
     "hash": "bf50df54eef87fcb9208e6223581505d3dae9be0f26140f88063beeb36539f7f",
@@ -46,7 +46,7 @@
   {
     "hash": "833afca4e12c518e5535ac19ca6ecb9e204ed5ac56ab400133180d76da0cc808",
     "sentence": "Open the board of project demo.",
-    "step": "do: open /projects/demo/board"
+    "step": "do: open /p/demo"
   },
   {
     "hash": "16dc3e1015b6dc7a6b649f06e8d5878776eb7ec09913949413b9d80b3c103e4f",
