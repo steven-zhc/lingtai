@@ -190,13 +190,20 @@ function adapt(first: PwPage): Page {
           if (opened === null) return yield* Effect.fail(new PageError({ message: 'no tab was opened by the page' }))
           page = opened
           yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
-          return yield* settle(settlingOf(page))
+          // Reaching the tab is the step; a page that stays busy (a loading state that never ends) is the next step's to judge.
+          return yield* settle(settlingOf(page)).pipe(Effect.catch((e) => (e.unsettled ? Effect.void : Effect.fail(e))))
         }
         if (action === 'scroll') {
           if (ref === null) {
             const dy = value === 'up' ? -1 : 1
             yield* pw(() => page.evaluate(`window.scrollBy(0, ${dy} * window.innerHeight)`))
           } else yield* pw(() => locate(ref).scrollIntoViewIfNeeded())
+          return yield* settle(settlingOf(page))
+        }
+        if (ref === null && action === 'press') {
+          // A page-level key press (a shortcut) names no element: the key goes to the page.
+          yield* pw(() => page.keyboard.press(value === '' ? 'Enter' : value))
+          yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
           return yield* settle(settlingOf(page))
         }
         if (ref === null) return yield* Effect.fail(new PageError({ message: `${action} needs an element` }))

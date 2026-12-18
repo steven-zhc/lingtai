@@ -400,6 +400,11 @@ describe('the actions the agents are told', () => {
       const actions = (ACT_SCHEMA['properties'] as { action: { enum: string[] } }).action.enum
       expect(actions).toEqual([...PAGE_ACTIONS])
       for (const a of PAGE_ACTIONS) expect(line).toContain(ACTION_WORDS[a])
+      // Exact, not inclusion: the list sits between its lead-in and the one fixed tail, so an extra action fails here.
+      const list = PAGE_ACTIONS.map((a) => ACTION_WORDS[a]).join(', ')
+      const escaped = list.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      expect(line).toMatch(new RegExp(`(such as |\\()${escaped}(, or |, )choosing an option[.)]`))
+      expect(line.split(list)).toHaveLength(2)
       expect(line).toContain(UPLOAD_REFUSAL)
       expect(line).not.toMatch(/not (a )?(key|hover|scroll|second tab)/i)
     })
