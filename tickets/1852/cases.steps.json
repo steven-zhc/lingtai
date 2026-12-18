@@ -1,0 +1,138 @@
+[
+  {
+    "hash": "19428a3042cbe6f8dc04ca6ea05105e58972715e954d502b3fc3de70eed9c254",
+    "sentence": "Open /p/demo/ticket/1 in a window 1440×900.",
+    "step": "do: open /p/demo/ticket/1 at 1440×900"
+  },
+  {
+    "hash": "38e6294e0e518c09b2ef551b5c126e127ace105d451695870268fb0f6f1f43f0",
+    "sentence": "Check that the ticket's title starts at the same left edge as the logo in the bar.",
+    "step": "check: the left edge of the ticket's title = the left edge of the logo in the bar"
+  },
+  {
+    "hash": "e52fa0c92ebf37feab5581d7683cfa1f6d1e158f31bf1a20dbf718751b272d31",
+    "sentence": "Check that the content sits 16 pixels from the left edge and 16 pixels from the right edge of the window.",
+    "steps": [
+      "check: the distance from the left edge of the window to the left edge of the content = 16",
+      "check: the distance from the right edge of the content to the right edge of the window = 16"
+    ]
+  },
+  {
+    "hash": "207e91ecfbbf1505a4dad8a1c7cf1c4af66e31700639e669dab661413cbc6d34",
+    "sentence": "Check that the right column sits against the right edge of the content and is not held in a centred column.",
+    "steps": [
+      "look: does the right column sit against the right edge of the content?",
+      "look: is the right column not held in a centred column?"
+    ]
+  },
+  {
+    "hash": "b250cab2995321b366d9224a10e76de0e4b8c936a5fc2da59244a430cede5b73",
+    "sentence": "Check that the attempt on the left side fills the space up to the right column.",
+    "step": "look: does the attempt on the left side fill the space up to the right column?"
+  },
+  {
+    "hash": "b65c341a0b8992eec3ccd2bdc253586bf3bfbba00fdd21df0acc4f0f2aa209e6",
+    "sentence": "Check that there is no grid pattern behind the page.",
+    "step": "look: is there no grid pattern behind the page?"
+  },
+  {
+    "hash": "caa5e0c931371b77d93518b4b321272a6b2232c6027d77329a5fbab88b93602f",
+    "sentence": "Look at the page: does it span the window like the PR page does, with no empty margins on either side?",
+    "step": "look: does the page span the window like the PR page does, with no empty margins on either side?"
+  },
+  {
+    "hash": "a1e7e91a9814724ee5fefb3957bbd3df460cf73abf319659f93efa61773c3772",
+    "sentence": "Check that the right column sits against the right edge of the content.",
+    "step": "look: does the right column sit against the right edge of the content?"
+  },
+  {
+    "hash": "82e07667e2ff68f514cced1949d0f83a1fb5ce0de32788f5974e4bae19727bce",
+    "sentence": "Check that a single line runs under the title and its facts, and not two lines close together.",
+    "step": "check: the lines under the title and its facts count = 1"
+  },
+  {
+    "hash": "9d517afaace3eb1a08d70c201364faee9d3b1aa1afcc63b9f099fa50338f37b8",
+    "sentence": "Check that the ticket's box holds its text with no second box drawn inside it.",
+    "step": "look: does the ticket's box hold its text with no second box drawn inside it?"
+  },
+  {
+    "hash": "206918d2c13b18b647ce6cdc4e09f37d1776ac306aa10061718ee477ad342408",
+    "sentence": "Check that the top of the ticket's box has no empty line.",
+    "step": "look: is the top of the ticket's box free of an empty line?"
+  },
+  {
+    "hash": "b780f3503af148d6f52a93b645006dc8cc23c33d924f7e82dd4ea81b0aa13061",
+    "sentence": "Check that the \"Where it is\" box has no second frame inside it.",
+    "step": "look: does the \"Where it is\" box have no second frame inside it?"
+  },
+  {
+    "hash": "73dd26fdf04fadd547c9fa1d6fbfe4d76639162e3afaf54ea211914a00b527df",
+    "sentence": "Check that the attempt's box has one line under its header, not two.",
+    "step": "look: does the attempt's box have one line under its header, not two?"
+  },
+  {
+    "hash": "ef5b9d7597883397481708f1bb3d8ef4258b9ef2bda384ef987c58aeab2eb19b",
+    "sentence": "Check that no coloured stripe runs down the left edge of the page.",
+    "step": "look: is there no coloured stripe running down the left edge of the page?"
+  },
+  {
+    "hash": "970368869e8d30815ad12fc47ed64767941dd167f08e2109882da4e551efa4e6",
+    "sentence": "Look at the page: does every block have one frame and one rule, with nothing drawn twice?",
+    "step": "look: does every block have one frame and one rule, with nothing drawn twice?"
+  },
+  {
+    "hash": "7dde85599a72f8cf10d9188e117482d81ad9cde4c8417f79df8793287cb4555b",
+    "sentence": "Look at the page: is the area behind the blocks plain, with no pattern or accent line?",
+    "step": "look: is the area behind the blocks plain, with no pattern or accent line?"
+  },
+  {
+    "hash": "d44c70374fd49014a08ec7556c474ea10554ac19335fdf1de99073867665aa7b",
+    "sentence": "Check that the page does not scroll sideways.",
+    "step": "look: does the page not scroll sideways?"
+  },
+  {
+    "hash": "03f264215fc95731a4ce9eb95f730548c961e0f3fbaee5e7f899034a877546f0",
+    "sentence": "Check that the long worktree path stays inside its own box and does not run past the edge of the page.",
+    "step": "look: does the long worktree path stay inside its own box and not run past the edge of the page?"
+  },
+  {
+    "hash": "afc509bd354772d5da4c5d291275c50331701386bd09f8ddbbb8e891095a8ea9",
+    "sentence": "Check that the attempt's step rows stay inside the attempt's card.",
+    "step": "look: do the attempt's step rows stay inside the attempt's card?"
+  },
+  {
+    "hash": "24c73307a8cde84acbb6eda6605c1495b9b23d3174b5ec380fbedf2658a42b00",
+    "sentence": "Open /p/demo/ticket/1 in a window 900×900.",
+    "step": "do: open /p/demo/ticket/1 at 900×900"
+  },
+  {
+    "hash": "57e3f2090edb79a018c6d855b3aec92cc797336a972f40f9aea75c9d8a9a82e7",
+    "sentence": "Check that the right column sits under the left column and not beside it.",
+    "step": "look: does the right column sit under the left column and not beside it?"
+  },
+  {
+    "hash": "2902d15c96484655e0958ac5ce2229da148bec80fe153400248b2e446c691dc6",
+    "sentence": "Look at the page: are both columns the full width of the window, with the same 16-pixel edges as the bar?",
+    "step": "look: are both columns the full width of the window, with the same 16-pixel edges as the bar?"
+  },
+  {
+    "hash": "645be8eb76321646728a18aeedfa4cb39e79ecc17758de9f556d3572d6b7782c",
+    "sentence": "Open /p/demo/ticket/1 in a window 1100×800.",
+    "step": "do: open /p/demo/ticket/1 at 1100×800"
+  },
+  {
+    "hash": "fd991bd8ee8365f3389bc8b0c1d890a9a557880e11db3ca8aa9f4955eb50081d",
+    "sentence": "Check that the right column sits beside the left column and not under it.",
+    "step": "look: does the right column sit beside the left column and not under it?"
+  },
+  {
+    "hash": "f9c1fd8b0331374d5e863b8662e64b8406d3d3abc39e790b217610ba3fecb553",
+    "sentence": "Open /p/demo/pr in a window 1440×900.",
+    "step": "do: open /p/demo/pr at 1440×900"
+  },
+  {
+    "hash": "87b6c756a072ac43b6801802357edfcf82f5005c1501f561a6b5fa985161cb9c",
+    "sentence": "Look at the page: does it look as it did before, with nothing changed by the ticket page's width?",
+    "step": "look: does the page look as it did before, with nothing changed by the ticket page's width?"
+  }
+]
