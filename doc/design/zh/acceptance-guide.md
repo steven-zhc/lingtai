@@ -158,9 +158,9 @@ verify:
       ports:
         board: free
       env:
-        LINGTAI_HOME: '{run:dir}/home'
-        LINGTAI_BOARD_PORT: '{port:board}'
-        LINGTAI_BOARD_HOST: 127.0.0.1
+        E2E_HOME: '{run:dir}/home'
+        E2E_BOARD_PORT: '{port:board}'
+        E2E_BOARD_HOST: 127.0.0.1
         NEXT_TELEMETRY_DISABLED: '1'
       setup: pnpm e2e:init
       reset: pnpm e2e:reset
@@ -172,8 +172,8 @@ verify:
 几个要点：
 
 - **不再有 `seed:` 键。** 环境里写 `seed:` 会被拒绝；seed 是 `verify.seeds`（默认 `e2e/seeds`）下的目录，不属于某个环境（`packages/recipe/src/verify-block.ts:49-64` 的环境 schema 里没有它，`:226-239` 只在读旧的 `StepsResolved` 时丢掉它）。
-- `env` 里的**值**不能读 `$LINGTAI_*` 变量；`LINGTAI_HOME` 作为**键**没问题，它是给被测应用的一次性值（`verify-block.ts:93-104`）。
-- `pnpm e2e:init` 只会在 `{run:dir}` 里建一个新的 home，**它拒绝写 `~/.lingtai`**（`e2e/env/init.ts`）；`pnpm e2e:reset` 同样要求 `LINGTAI_HOME` 已设置，把那份 SQLite 里的行删光、文件留着，所以正在读它的看板不用重起（`e2e/env/reset.ts:1-12`）。
+- `env` 里的**值**不能读 `$LINGTAI_*` 变量；环境里不能声明任何 `LINGTAI_*` 名字（`verify-block.ts:97-108`，#1843）：环境声明 `E2E_*`，由 `e2e/` 下的脚本在它们启动的进程上设置 `LINGTAI_*`。
+- `pnpm e2e:init` 只会在 `{run:dir}` 里建一个新的 home，**它拒绝写 `~/.lingtai`**（`e2e/env/init.ts`）；`pnpm e2e:reset` 同样要求 `E2E_HOME` 已设置，把那份 SQLite 里的行删光、文件留着，所以正在读它的看板不用重起（`e2e/env/reset.ts:1-12`）。
 - 旧的目录占位符（花括号里只写 `tmp`）和不带名字的 `port` 会被拒绝，错误里写着该换成什么（`packages/verify/src/placeholders.ts:40-55`）。
 
 **`verify run` 不跑 seed：** 它没有接上 seed 的执行器（`apps/cli/src/verify.ts:434-460` 没有传 seed 端口，`doc/cli.md` 的 `verify run` 一节也这样写）。所以带 `given:` 的用例文件，比如 `tickets/1547/cases.md`（每个用例都以 `given: pr-history …` 开头），用 `verify run` 跑会让每个用例都是 `broken`（`no seed declared`），浏览器步骤全部跳过（`packages/verify/src/run.ts:339`）。带 `given:` 的用例只在流水线的 `build` 里跑（第四节），那里 seed 才会执行。
