@@ -227,3 +227,21 @@ describe('--base', () => {
     expect(message).not.toContain('no seed declared')
   })
 })
+
+describe('a relative output directory', () => {
+  it('reaches the seed port as an absolute logDir, for a shell started in another directory', async () => {
+    const built: SeedRun[] = []
+    await Effect.runPromise(
+      Effect.scoped(
+        enterEnvironment(portOf(built), {
+          signal: new AbortController().signal,
+          died: () => {},
+          outDir: 'reports/run1',
+          world,
+          seed: seedRunOf(),
+        }),
+      ),
+    ).catch(() => {})
+    expect(built[0]!.logDir).toBe(join(process.cwd(), 'reports/run1'))
+  })
+})

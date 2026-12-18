@@ -5,6 +5,7 @@
  * Imported lazily by the command, and `playwright` lazily inside the adapter.
  */
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
@@ -328,8 +329,6 @@ export interface EnteredEnvironment {
    * fails is a restart too. Answers where the application is now; only a restart that fails is a failure.
    */
   between: (next: number) => Effect.Effect<{ base: string; seed?: Seed }, EnvironmentFailed>
-  /** Whether any seed port was built: `seeds.log` is there to name. */
-  seeded: () => boolean
 }
 
 /**
@@ -403,7 +402,7 @@ export const enterEnvironment = (
       const { stamp, ...rest } = run.seed
       const n = built
       built += 1
-      return e.seed({ ...rest, runStamp: n === 0 ? stamp : `${stamp}-${n}`, logDir: run.outDir })
+      return e.seed({ ...rest, runStamp: n === 0 ? stamp : `${stamp}-${n}`, logDir: resolve(run.outDir) })
     }
     let seed = seedOf(current)
     const withSeed = (): { base: string; seed?: Seed } => ({
@@ -439,7 +438,7 @@ export const enterEnvironment = (
         seed = seedOf(current)
         return withSeed()
       })
-    return { ...withSeed(), between, seeded: () => built > 0 }
+    return { ...withSeed(), between }
   })
 
 const median = (xs: number[]): number => {
@@ -617,16 +616,32 @@ export function verifyRun(
         where: lookWhere,
         results: realResults,
       })
-      // Every call lands here once, the seed's included: the seed loop pairs each `ask` with one `spent`, and this
-      // tally is made only here. A call an abort interrupts between the two goes uncounted, as `do:` and `check:` do.
-      const spent: Spent = (r) =>
+      const tally = (name: string, costUsd: number | null, ms: number): void => {
+        const m = byModel.get(name) ?? { calls: 0, usd: 0, unpriced: 0 }
+        m.calls += 1
+        latencies.push(ms)
+        if (costUsd === null) m.unpriced += 1
+        else m.usd += costUsd
+        byModel.set(name, m)
+      }
+      const spent: Spent = (r) => Effect.sync(() => tally(r.model, r.costUsd, r.ms))
+      // The seed's calls are tallied at `ask`, before an abort can interrupt the loop ahead of its own `spent`; that
+      // `spent` then skips the call `ask` already counted, as `seed run` does with `unmade`.
+      let unmade = 0
+      const seedModel: Model = {
+        ask: (q) =>
+          Effect.gen(function* () {
+            const t0 = Date.now()
+            const answer = yield* model.ask(q)
+            tally(q.model, answer.costUsd, Date.now() - t0)
+            unmade += 1
+            return answer
+          }),
+      }
+      const seedSpent: Spent = (r) =>
         Effect.sync(() => {
-          const m = byModel.get(r.model) ?? { calls: 0, usd: 0, unpriced: 0 }
-          m.calls += 1
-          latencies.push(r.ms)
-          if (r.costUsd === null) m.unpriced += 1
-          else m.usd += r.costUsd
-          byModel.set(r.model, m)
+          if (unmade > 0) unmade -= 1
+          else tally(r.model, r.costUsd, r.ms)
         })
       // Said by a seed port that cannot go on; checked before the exit code, which would answer 130 for the abort.
       let sandboxDown: string | null = null
@@ -634,7 +649,6 @@ export function verifyRun(
       let base = options.base ?? ''
       let seed: Seed | undefined = options.base === null ? undefined : baseSeed
       let between: ((next: number) => Effect.Effect<{ base: string; seed?: Seed }, EnvironmentFailed>) | undefined
-      let seeded = (): boolean => false
       if (port !== null) {
         const started = yield* enterEnvironment(port, {
           signal: abort.signal,
@@ -644,8 +658,8 @@ export function verifyRun(
           here: options.here === true,
           seed: {
             stamp,
-            model,
-            spent,
+            model: seedModel,
+            spent: seedSpent,
             signal: abort.signal,
             onShellDown: (message) => {
               sandboxDown ??= message
@@ -660,7 +674,6 @@ export function verifyRun(
         if (typeof started === 'number') return started
         base = started.base
         seed = started.seed
-        seeded = started.seeded
         between = (next) => started.between(next).pipe(Effect.tap((now) => Effect.sync(() => void (base = now.base))))
       }
 
@@ -781,7 +794,7 @@ export function verifyRun(
         world.err(`seeds.log could not be written, so the record of the seed is incomplete: ${lost}`)
       world.log(po.closing(spendLine(byModel, latencies), true))
       world.log(po.closing(`results: ${path}`))
-      if (seeded()) world.log(po.closing(`seeds.log: ${join(outDir, 'seeds.log')}`))
+      if (existsSync(join(outDir, 'seeds.log'))) world.log(po.closing(`seeds.log: ${join(outDir, 'seeds.log')}`))
       world.log(renderNextColon(`npx allure serve ${path}`, po.ink))
       if (gone !== null || writeFailed || noSandbox !== null || lost !== null) return 2
       return exitCodeOf(summary)
