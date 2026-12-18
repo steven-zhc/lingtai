@@ -28,12 +28,12 @@ import { type MachineParts, makeVerifyMachine, readOf, unavailableOf } from '../
 const SNAP = '- button "Save" [ref=e1]\n- heading "Saved" [ref=e2]'
 
 const page: Page = {
-  goto: () => Effect.void,
+  goto: () => Effect.succeed(null),
   setViewport: () => Effect.void,
   snapshot: () => Effect.succeed(SNAP),
   url: () => 'http://127.0.0.1:1/',
   shown: () => Effect.succeed({ text: 'Saved', href: '', state: false }),
-  act: () => Effect.void,
+  act: () => Effect.succeed(null),
   screenshot: () => Effect.succeed(new Uint8Array([1, 2, 3])),
   addCookies: () => Effect.void,
 }
@@ -802,7 +802,7 @@ describe('every use case starts from clean data (#1696)', () => {
             ...deps,
             browser: {
               useCase: (n, body) =>
-                body({ ...page, goto: (url: string) => Effect.sync(() => void bases.push(url)) }).pipe(
+                body({ ...page, goto: (url: string) => Effect.sync(() => (bases.push(url), null)) }).pipe(
                   Effect.map((value) => ({ value, trace: new Uint8Array([9]), traceError: null })),
                 ),
             },

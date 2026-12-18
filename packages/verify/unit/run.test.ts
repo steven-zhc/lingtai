@@ -30,6 +30,7 @@ interface PageOpts {
   url?: string
   gotoFails?: string
   gotoUnsettled?: boolean
+  gotoNote?: string
   actFails?: string
 }
 
@@ -40,7 +41,7 @@ function fakePage(opts: PageOpts = {}) {
     goto: (u) => {
       log.push(`goto ${u}`)
       return opts.gotoFails === undefined
-        ? Effect.void
+        ? Effect.succeed(opts.gotoNote ?? null)
         : Effect.fail(
             new PageError({
               message: opts.gotoFails,
@@ -59,7 +60,7 @@ function fakePage(opts: PageOpts = {}) {
     },
     act: (ref, action, value) => {
       log.push(`act ${action} ${ref} ${value}`)
-      return opts.actFails === undefined ? Effect.void : Effect.fail(new PageError({ message: opts.actFails }))
+      return opts.actFails === undefined ? Effect.succeed(null) : Effect.fail(new PageError({ message: opts.actFails }))
     },
     screenshot: () => Effect.succeed(new Uint8Array([1])),
     addCookies: (c) => Effect.sync(() => void cookies.push(c)),
@@ -653,6 +654,12 @@ describe('the base', () => {
     expect(r.summary.results.map((u) => u.status)).toEqual(['failed'])
     expect(r.summary.results[0]!.message).toMatch(/never settled/)
   })
+  it('an open that goes on still aria-busy passes, and its step carries the note', async () => {
+    const note = 'still aria-busy: 1 element (div.skeleton in dialog.palette)'
+    const r = await run('## a\n- do: open /x', { page: { gotoNote: note } })
+    expect(r.summary.results.map((u) => u.status)).toEqual(['passed'])
+    expect(r.written[0]!.steps[0]!.message).toBe(note)
+  })
   it('a net failure after the base answered once is an ordinary broken use case', async () => {
     const good = fakePage().page
     const flaky = fakePage({ gotoFails: 'net::ERR_ABORTED' }).page
@@ -845,7 +852,11 @@ describe('between cases (#1696)', () => {
         deps({
           browser: browserOf(() => {
             const f = fakePage()
-            f.page.goto = (url: string) => Effect.sync(() => void gotos.push(url))
+            f.page.goto = (url: string) =>
+              Effect.sync(() => {
+                gotos.push(url)
+                return null
+              })
             return f.page
           }),
           between: (next) =>

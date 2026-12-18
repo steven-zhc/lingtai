@@ -42,8 +42,8 @@ export function PaletteView({
   onQuery,
   onPick,
 }: {
-  /** `'pending'` while the index is being fetched; `null` when the fetch failed. */
-  index: Index | 'pending' | null
+  /** `'pending'` while the index is being fetched; `'closed'` while the palette is shut (nothing is asked, so nothing is busy); `null` when the fetch failed. */
+  index: Index | 'pending' | 'closed' | null
   query: string
   /** An index into the flat result list, in group order. Headings are not options. */
   selected: number
@@ -51,7 +51,7 @@ export function PaletteView({
   onQuery?: (q: string) => void
   onPick?: (e: Entry) => void
 }) {
-  const results = index === null || index === 'pending' ? [] : search(index, query)
+  const results = index === null || index === 'pending' || index === 'closed' ? [] : search(index, query)
   const active = results.length > 0 ? optionId(Math.min(selected, results.length - 1)) : undefined
   return (
     <div className="palette-body">
@@ -78,7 +78,7 @@ export function PaletteView({
         </ul>
       ) : null}
       {index === 'pending' ? <Skeleton shape="lines" count={3} /> : null}
-      {index !== null && index !== 'pending' && results.length === 0 && query.trim() !== '' ? (
+      {index !== null && index !== 'pending' && index !== 'closed' && results.length === 0 && query.trim() !== '' ? (
         <p className="empty">nothing matches “{query.trim()}”</p>
       ) : null}
       <ul className="palette-list" role="listbox" id={LIST} aria-label="Results">
@@ -124,12 +124,16 @@ export function Palette() {
   const dialog = useRef<HTMLDialogElement>(null)
   const opens = useRef(0)
   const from = useRef<Element | null>(null)
-  const [index, setIndex] = useState<Index | 'pending' | null>('pending')
+  const [index, setIndex] = useState<Index | 'pending' | 'closed' | null>('closed')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
 
-  const results = useMemo(() => (index === null || index === 'pending' ? [] : search(index, query)), [index, query])
-  const problems = index === null ? ['the board could not be asked'] : index === 'pending' ? [] : index.problems
+  const results = useMemo(
+    () => (index === null || index === 'pending' || index === 'closed' ? [] : search(index, query)),
+    [index, query],
+  )
+  const problems =
+    index === null ? ['the board could not be asked'] : index === 'pending' || index === 'closed' ? [] : index.problems
 
   useEffect(() => {
     // Which key the page's `Search` hint shows: the server cannot know, so CSS reads this.
@@ -143,6 +147,7 @@ export function Palette() {
       if (initial !== undefined) setQuery(initial)
       // Each open is a new question; an answer to an older one is dropped.
       const n = ++opens.current
+      setIndex('pending')
       fetch('/api/search', { cache: 'no-store' })
         .then((r) => {
           if (!r.ok) throw new Error(String(r.status))
@@ -221,7 +226,7 @@ export function Palette() {
     opens.current++
     setQuery('')
     setSelected(0)
-    setIndex('pending')
+    setIndex('closed')
     const back = from.current
     from.current = null
     if (back instanceof HTMLElement) back.focus()

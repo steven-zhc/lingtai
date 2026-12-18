@@ -113,6 +113,11 @@ describe('PaletteView', () => {
     expect(pending).toContain('class="skeleton"')
     expect(pending.match(/class="[^"]*sk-line/g)).toHaveLength(3)
     expect(pending).not.toContain('nothing matches')
+    // A shut palette asks nothing, so nothing in it is busy: the verify runner counts hidden elements too.
+    const closed = renderToStaticMarkup(<PaletteView index="closed" query="" selected={0} problems={[]} />)
+    expect(closed).not.toContain('aria-busy')
+    expect(closed).not.toContain('class="skeleton"')
+    expect(closed).not.toContain('nothing matches')
   })
   it('ends with one line naming its keys, outside the listbox, with both platform forms', () => {
     for (const idx of [index, null, 'pending' as const]) {
