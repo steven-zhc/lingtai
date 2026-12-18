@@ -340,6 +340,25 @@ describe('a build told to land (#1859)', () => {
     expect((await landing(undefined, { landing: 'x' })).verdict).toBe('failed')
   })
 
+  it('lands a brief ticket whose every red line is blocked as not passed, with its words, not as a pass with blocked lines', async () => {
+    const { deps } = build(read(step(4, 'open the board', 'failed'), step(5, 'see "x"', 'passed')))
+    const result = await Effect.runPromise(
+      makeVerifyAction({ name: 'verify', environment: 'web' }, { ...deps, brief: true }).run(
+        context({
+          fixRoundsLeft: 2,
+          blocked: [blocked('open the board')],
+          landing: 'ruling: line 4 is tooling: the page is down',
+        }),
+      ),
+    )
+    expect(result.verdict).toBe('passed')
+    expect(result.acceptance).toMatchObject({
+      why: 'red',
+      reason: 'ruling: line 4 is tooling: the page is down',
+      useCases: [{ blocked: [{ line: 4, ticket: '1830' }] }],
+    })
+  })
+
   it('is still red without the flag while rounds are left', async () => {
     expect((await landing(true)).verdict).toBe('failed')
   })

@@ -25,6 +25,7 @@ import {
   type ImplementOutcome,
   type PortFailure,
   type Step,
+  StepRedone,
 } from '@lingtai/domain'
 import { StepMap, type StepAction } from '@lingtai/recipe'
 /**
@@ -5861,6 +5862,11 @@ describe('an agent that disputes the line a judge gave it is ruled on once more,
     expect(landing[0]!.data).toMatchObject({
       landing: expect.stringContaining('implementer disputed: line 12: the page is not mine to change'),
     })
+    // The row is one the log's schema takes: a landing spends no step redo, and `rerun` is still a positive count.
+    expect(StepRedone.safeParse(landing[0]!.data).success).toBe(true)
+    // The ruling is the judge's own cause and reason, not the router's sentence about who was on offer.
+    expect(landing[0]!.data).toMatchObject({ landing: expect.stringContaining('ruling: line 12 is code') })
+    expect(landing[0]!.data.landing).not.toContain('nothing but a person was on offer')
     // The build after the landing is the one told to land; the ones before it were not.
     expect(landings.at(-1)).toContain('implementer disputed')
     expect(landings[0]).toBeUndefined()

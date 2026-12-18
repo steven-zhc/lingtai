@@ -1291,6 +1291,19 @@ function emitAsPromiseWith(
  * The promise ports lifted to Effects with `Effect.promise`, the rest copied key
  * by key (never spread: an `undefined` key would read as present).
  */
+/**
+ * The ruling a landing says in the PR (#1859): the judge's cause and reason for each line, from this answer's lines or, for an
+ * automatic landing that asked nobody again, from the lines the dispute carries. Only where none is held is it the router's
+ * own sentence, which is never a judge's ruling dressed as one.
+ */
+function rulingWords(proposal: Proposal, reply: JudgeReply | { readonly neverStarted: unknown }): string[] {
+  const answered = 'lines' in reply && Array.isArray(reply.lines) ? reply.lines : []
+  const held = 'lines' in proposal ? proposal.lines : []
+  const lines: readonly { line: number; cause: string; why: string }[] = answered.length > 0 ? answered : held
+  if (lines.length > 0) return lines.map((l) => `ruling: line ${l.line} is ${l.cause}: ${l.why}`)
+  return '_tag' in reply && reply._tag === 'Selected' ? [`ruling: ${reply.why}`] : []
+}
+
 export function attemptPortsFrom(options: AttemptOptions): AttemptPortOptions {
   const { judge, mergeBase, baseIsRed, resetToHead } = options
   return {
@@ -1598,8 +1611,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      */
     let blockedLines: readonly BlockedLine[] = options.from?.blockedLines ?? []
     /**
-     * **Sticky for the attempt** (#1859): once a `land-not-passed` rerun is taken, every `build` after it lands a `brief` ticket's
-     * red as *acceptance not passed*, a fix round's included, so a later red never reaches a dead end with no landing left.
+     * **One `build`'s** (#1859): a `land-not-passed` rerun is taken, the `build` it buys lands a `brief` ticket's red as *acceptance
+     * not passed*, and that build's record clears it, so a later red with a fix round on offer is routed to it as ever.
      */
     let landing: string | undefined = options.from?.landing
     let landingRetriesSpent = options.from?.landingRetriesSpent ?? 0
@@ -1842,7 +1855,11 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      */
     const record = (visit: StepReached): StepReached => {
       steps.push(visit)
-      if (visit.step === 'build') acceptanceOnceNext = false
+      if (visit.step === 'build') {
+        acceptanceOnceNext = false
+        // #1859: the landing is spent by the one `build` it was told to land; a later red is judged on its own rounds.
+        landing = undefined
+      }
       if (visit.ending.head !== undefined) onSha = visit.ending.head
       resolveApproval()
       return visit
@@ -1968,7 +1985,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         if (saved !== null) return cannot(`its head could not be saved before the wait — ${saved.failed}`)
         yield* emitStepRedone(
           redo.step,
-          redo.blocked ?? redo.retry,
+          // `rerun` is a positive count on the row: a landing spends no step redo, so its `retry` may be 0, and the row says 1 (the reducer reads none of it).
+          redo.blocked ?? (redo.landing === undefined ? redo.retry : Math.max(1, redo.retry)),
           redo.said,
           redo.wait,
           redo.cause,
@@ -2471,7 +2489,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                     offer.proposal._tag === 'ImplementerDisagrees' || offer.proposal._tag === 'CasesDisagrees'
                       ? `the ${offer.proposal._tag === 'ImplementerDisagrees' ? 'implementer' : 'cases agent'} disputed: ${offer.proposal.objection.trim()}`
                       : '',
-                    reply._tag === 'Selected' ? `ruling: ${reply.why}` : '',
+                    ...rulingWords(offer.proposal, reply),
                   ]
                     .filter((w) => w !== '')
                     .join('\n')

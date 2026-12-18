@@ -282,6 +282,22 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           hits: ReadonlyMap<number, readonly BlockedLine[]>,
         ): ActionResult => {
           const said = [...hits.values()].flat().map(blockedWords)
+          // #1859: a build told to land says *acceptance not passed* with the dispute and ruling, though every red line is blocked.
+          if (deps.brief === true && context.landing !== undefined) {
+            return {
+              verdict: 'passed',
+              evidence: ['acceptance not passed', ...said.map((w) => `- ${w}`)].join('\n'),
+              findings: [],
+              acceptance: notPassed(
+                spec.environment,
+                'red',
+                path,
+                context.landing === '' ? null : context.landing,
+                useCases,
+                hits,
+              ),
+            }
+          }
           return {
             verdict: 'passed',
             evidence: [
