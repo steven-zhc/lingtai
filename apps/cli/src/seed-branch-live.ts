@@ -33,7 +33,7 @@ import { SeedFiles, readSeeds } from '@lingtai/verify'
 import { EnvironmentFailed } from '@lingtai/verify/environment'
 import { Effect } from 'effect'
 
-import { chooseProject, registeredProjects } from './pr.ts'
+import { chooseProject, projectPorts } from './pr.ts'
 import { runSandboxOf } from './run-sandbox.ts'
 import { processSandbox } from './sandbox.ts'
 import type { GitAnswer, SeedBranchParts, SeedSession, TryRequest, TryResult } from './seed-branch.ts'
@@ -72,7 +72,7 @@ const isGone = (e: Error): boolean => (e as NodeJS.ErrnoException).code === 'ENO
 /** Lingtai's mirror of the project is where every seed worktree is cut from: never the person's checkout. */
 const openSession = (project: string | null): Effect.Effect<SeedSession | string, Error> =>
   Effect.gen(function* () {
-    const chosen = yield* chooseProject(project ?? undefined, registeredProjects)
+    const chosen = yield* chooseProject(project ?? undefined, projectPorts)
     if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
     const name = chosen.project
     const state = yield* readProjectEffect(name).pipe(Effect.mapError(asError))

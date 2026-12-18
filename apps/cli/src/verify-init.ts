@@ -35,7 +35,7 @@ import { parse as parseYaml, stringify } from 'yaml'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { keyValues, section, symbol } from './output.ts'
-import { chooseProject, registeredProjects } from './pr.ts'
+import { chooseProject, projectPorts } from './pr.ts'
 import { PromptRefused, askConfirm, interactivity } from './prompt.ts'
 import {
   VERIFY_INIT,
@@ -869,7 +869,7 @@ export const realInitParts: InitParts = {
   },
   facts: (project) =>
     Effect.gen(function* () {
-      const chosen = yield* chooseProject(project ?? undefined, registeredProjects)
+      const chosen = yield* chooseProject(project ?? undefined, projectPorts)
       if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
       const state = yield* readProjectEffect(chosen.project)
       if (state === null) return `no project named ${chosen.project} is registered — run lingtai add <owner>/<repo>`

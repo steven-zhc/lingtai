@@ -390,7 +390,7 @@ const now = Command.make(
         const issue = args.issue._tag === 'Some' ? args.issue.value : Number(given(args.second) ?? Number.NaN)
         if (!Number.isInteger(issue)) return refusal(2, 'usage', NOW_USAGE)
         const pr = yield* lift(() => import('./pr.ts'))
-        const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects, 'now')
+        const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts, 'now')
         if ('refused' in chosen) return refusal(2, 'usage', `${chosen.refused.verdict.detail}\n${NOW_USAGE}`)
         const { nowVerdict } = yield* lift(() => import('./now.ts'))
         return yield* nowVerdict(chosen.project, issue, `human:${process.env['USER'] ?? 'operator'}`)
@@ -407,7 +407,7 @@ const prSubmit = Command.make('submit', { project: prProject, json, noColor }, (
   answerWith('pr submit', args, () =>
     Effect.gen(function* () {
       const pr = yield* lift(() => import('./pr.ts'))
-      const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+      const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
       if ('refused' in chosen) return chosen.refused
       return yield* pr.prSubmitVerdict(chosen.project, `human:${process.env['USER'] ?? 'operator'}`, pr.livePrWorld())
     }),
@@ -418,7 +418,7 @@ const prRetry = Command.make('retry', { project: prProject, pr: prNumber, json, 
   answerWith('pr retry', args, () =>
     Effect.gen(function* () {
       const pr = yield* lift(() => import('./pr.ts'))
-      const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+      const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
       if ('refused' in chosen) return chosen.refused
       return yield* pr.prRequestVerdict(
         'retry',
@@ -436,7 +436,7 @@ const prRounds = Command.make('rounds', { project: prProject, pr: prNumber, json
   answerWith('pr rounds', args, () =>
     Effect.gen(function* () {
       const pr = yield* lift(() => import('./pr.ts'))
-      const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+      const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
       if ('refused' in chosen) return chosen.refused
       return yield* pr.prRequestVerdict(
         'rounds',
@@ -454,7 +454,7 @@ const prBack = Command.make('back', { project: prProject, json, noColor }, (args
   answerWith('pr back', args, () =>
     Effect.gen(function* () {
       const pr = yield* lift(() => import('./pr.ts'))
-      const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+      const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
       if ('refused' in chosen) return chosen.refused
       return yield* pr.prRequestVerdict(
         'back',
@@ -473,7 +473,7 @@ const prSummary = Command.make(
     answerWith('pr summary', args, () =>
       Effect.gen(function* () {
         const pr = yield* lift(() => import('./pr.ts'))
-        const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+        const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
         if ('refused' in chosen) return chosen.refused
         return yield* pr.prSummaryVerdict(
           chosen.project,
@@ -489,7 +489,7 @@ const prCommand = Command.make('pr', { project: prProject, json, noColor }, (arg
   Effect.gen(function* () {
     if (args.noColor) applyNoColor()
     const pr = yield* lift(() => import('./pr.ts'))
-    const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+    const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
     if ('refused' in chosen) {
       if (args.json) printJson('pr', verdictJson(chosen.refused.verdict))
       else console.log(chosen.refused.verdict.detail)

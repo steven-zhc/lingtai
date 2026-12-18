@@ -13,7 +13,10 @@ const seen = vi.hoisted(() => ({
 vi.mock('../src/pr.ts', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/pr.ts')>()
   const { Effect: E } = await import('effect')
-  return { ...original, registeredProjects: () => E.sync(() => [...seen.projects]) }
+  return {
+    ...original,
+    projectPorts: { registered: () => E.sync(() => [...seen.projects]), here: () => E.succeed([]) },
+  }
 })
 
 vi.mock('../src/close.ts', () => ({

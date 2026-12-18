@@ -45,7 +45,7 @@ import { Cause, Effect, Exit, Scope } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { renderNextColon, symbol, table } from './output.ts'
-import { chooseProject, registeredProjects } from './pr.ts'
+import { callerDirectory, chooseProject, projectPorts } from './pr.ts'
 import { type SeedPortDeps, seedPortOver } from './seed-port.ts'
 import { placeSteps } from './steps-file.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
@@ -261,7 +261,7 @@ export interface RecipeFacts {
 /** The project and its recipe's verify block. A string is the refusal to print. */
 export const recipeOf = (project: string | null, at?: string): Effect.Effect<RecipeFacts | string> =>
   Effect.gen(function* () {
-    const chosen = yield* chooseProject(project ?? undefined, registeredProjects)
+    const chosen = yield* chooseProject(project ?? undefined, projectPorts)
     if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
     const state = yield* readProjectEffect(chosen.project)
     if (state === null) return `no project named ${chosen.project} is registered — run lingtai add <owner>/<repo>`
@@ -271,7 +271,8 @@ export const recipeOf = (project: string | null, at?: string): Effect.Effect<Rec
     const root =
       at ??
       (yield* Effect.try({
-        try: () => execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(),
+        try: () =>
+          execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: callerDirectory(), encoding: 'utf8' }).trim(),
         catch: (e) => e,
       }))
     return {
@@ -499,7 +500,7 @@ export function verifyRun(
       }
 
       const text = yield* Effect.tryPromise({
-        try: () => readFile(place.casesPath ?? options.cases, 'utf8'),
+        try: () => readFile(place.casesPath ?? resolve(callerDirectory(), options.cases), 'utf8'),
         catch: (e) => e,
       }).pipe(Effect.result)
       if (text._tag === 'Failure') {
@@ -513,7 +514,7 @@ export function verifyRun(
       }
       // The translation beside the cases (0132 §2). An absent file is no entries; one that cannot be read is
       // never overwritten.
-      const stepsPath = stepsPathOf(options.cases)
+      const stepsPath = stepsPathOf(resolve(callerDirectory(), options.cases))
       const readSteps_ = (path: string) =>
         Effect.tryPromise({ try: () => readFile(path, 'utf8'), catch: (e) => e }).pipe(Effect.result)
       let stepsText = yield* readSteps_(stepsPath)
