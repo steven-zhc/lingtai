@@ -318,6 +318,9 @@ import { Cause, Clock, type Duration, Effect, Exit, Result } from 'effect'
 import { reachAccountLimit, readAccount } from './account.ts'
 import { appendOnce } from './append-once.ts'
 import { armsOnOriginEffect } from './arms.ts'
+// The one composer, shared with the board. See `prompt.ts` for why it is not
+// here any more.
+import { askedBrief, askedRun } from './asked-run.ts'
 import {
   type Brief,
   type Claimed,
@@ -382,8 +385,6 @@ import { AgentHost, Repo } from './ports.ts'
 import { currentRecipeEffect } from './projects.ts'
 import { copilotTokenSignedIn, signedInHere } from './projects.ts'
 import { resolvePromptRefs } from './prompt-refs.ts'
-// The one composer, shared with the board. See `prompt.ts` for why it is not
-// here any more.
 import { buildCommands, nextPrompt, renderPromptParts, splitReturnParagraph } from './prompt.ts'
 import { recordPrompt, type RecordPart } from './record-prompt.ts'
 import { restartReason } from './restart.ts'
@@ -5978,6 +5979,12 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   onDecision: (_r, hook, verdict, call) =>
                     runLog.note(call.tool === '' ? hook : call.tool, `${verdict.padEnd(6)}${call.target}`),
                   onLifecycle: (_r, hook) => runLog.note('hook', hook),
+                  runDeclared: askedRun({ cwd: tree.path, build: recipe.steps.build, envFor: envForExtension }),
+                  onRun: (_r, name, reply, ms) =>
+                    runLog.note(
+                      'run',
+                      `${name} ${reply.ran ? `exit ${reply.exitCode ?? 'none'}` : 'refused'} in ${ms}ms`,
+                    ),
                 })
 
                 yield* appendNow(runId, [
@@ -6043,9 +6050,16 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                           // `TheDesign.locator` is (0066 §4). A plugin at `implement`
                           // that wants the location reads it off `context.design` itself.
                           brief.design.document,
-                          took?.claimVersion === undefined || took.ticket !== brief.ticket
-                            ? {}
-                            : { bodyAt: { stream: took.ticketId, version: took.claimVersion } },
+                          {
+                            asked: askedBrief(recipe.steps.build, {
+                              socketPath: wiring.socketPath,
+                              runId,
+                              hookBinary: options.hookBinary,
+                            }),
+                            ...(took?.claimVersion === undefined || took.ticket !== brief.ticket
+                              ? {}
+                              : { bodyAt: { stream: took.ticketId, version: took.claimVersion } }),
+                          },
                         ),
                         // The recipe's own words at `implement` (`#266`), the split paragraph and the redo
                         // note are instructions, so they go right after the opening lines, ahead of the
@@ -6460,6 +6474,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                       : { diffAt: { from: underReview.from, to: underReview.to } }),
                     diffBytes: recipe.runtime.budget.diff,
                     checks: buildCommands(recipe.steps),
+                    asked: askedBrief(recipe.steps.build, {
+                      socketPath: wiring.socketPath,
+                      runId,
+                      hookBinary: options.hookBinary,
+                    }),
                     ticket: {
                       title: brief.ticket.title,
                       body: brief.ticket.body,
@@ -6520,6 +6539,12 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   onDecision: (_r, hook, verdict, call) =>
                     runLog.note(call.tool === '' ? hook : call.tool, `fix:${round} ${verdict.padEnd(6)}${call.target}`),
                   onLifecycle: (_r, hook) => runLog.note('hook', `fix:${round} ${hook}`),
+                  runDeclared: askedRun({ cwd: tree.path, build: recipe.steps.build, envFor: envForExtension }),
+                  onRun: (_r, name, reply, ms) =>
+                    runLog.note(
+                      'run',
+                      `fix:${round} ${name} ${reply.ran ? `exit ${reply.exitCode ?? 'none'}` : 'refused'} in ${ms}ms`,
+                    ),
                 })
                 // After `recordPrompt`: `register` reads the stream's length (#928).
                 yield* Effect.acquireRelease(

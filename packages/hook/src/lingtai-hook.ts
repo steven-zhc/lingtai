@@ -25,8 +25,15 @@
  */
 import { connect } from 'node:net'
 
-/** A hook that has not answered in this long is a hook that failed. */
-const TIMEOUT_MS = Number(process.env['LINGTAI_HOOK_TIMEOUT_MS'] ?? 2_000)
+import { codeOf, exitLine, planOf } from './run-plan.ts'
+
+const plan = planOf(process.argv, process.env)
+
+/**
+ * A hook that has not answered in this long is a hook that failed. A `run` request has its own bound
+ * (`LINGTAI_HOOK_RUN_TIMEOUT_MS`) and never uses this one.
+ */
+const TIMEOUT_MS = plan.mode === 'hook' ? plan.timeoutMs : 2_000
 
 const DENY = 2
 const ALLOW = 0
@@ -50,16 +57,21 @@ function readStdin(): Promise<string> {
 interface Reply {
   allow?: boolean
   reason?: string
+  /** A `run` answer: the command ran, and this is how it ended. */
+  ran?: boolean
+  exitCode?: number | null
+  timedOut?: boolean
+  output?: string
 }
 
-async function ask(socketPath: string, line: string): Promise<Reply> {
+async function ask(socketPath: string, line: string, timeoutMs = TIMEOUT_MS): Promise<Reply> {
   return new Promise<Reply>((resolve, reject) => {
     const socket = connect(socketPath)
     let buffer = ''
     const timer = setTimeout(() => {
       socket.destroy()
-      reject(new Error(`no answer from the conductor in ${TIMEOUT_MS}ms`))
-    }, TIMEOUT_MS)
+      reject(new Error(`no answer from the conductor in ${timeoutMs}ms`))
+    }, timeoutMs)
 
     socket.on('connect', () => socket.write(`${line}\n`))
     socket.on('data', (chunk) => {
@@ -91,6 +103,26 @@ if (!socketPath || !runId) {
   // The conductor renders this configuration itself, outside the worktree, so
   // its absence means the wiring is wrong rather than that this run is exempt.
   deny('lingtai-hook: LINGTAI_HOOK_SOCKET and LINGTAI_HOOK_RUN_ID are not set — refusing to allow anything')
+}
+
+if (plan.mode === 'refuse') deny(plan.reason)
+
+if (plan.mode === 'run') {
+  // Chosen before stdin is read: the Bash tool's stdin is nothing this mode wants, and reading it would hold the client.
+  let answer: Reply
+  try {
+    answer = await ask(socketPath, JSON.stringify({ runId, run: plan.name }), plan.timeoutMs)
+  } catch (err) {
+    deny(`lingtai-hook: ${(err as Error).message}`)
+  }
+  // A refusal, or a conductor that did not run it (an older one answers `allow` and nothing else): exit 2, and say why.
+  if (answer.allow !== true || answer.ran !== true) {
+    deny(answer.reason ?? 'lingtai-hook: the conductor did not run it')
+  }
+  const code = codeOf({ exitCode: answer.exitCode ?? null, timedOut: answer.timedOut === true })
+  const output = answer.output ?? ''
+  process.stdout.write(`${output}${output === '' || output.endsWith('\n') ? '' : '\n'}${exitLine(plan.name, code)}\n`)
+  process.exit(code)
 }
 
 const raw = await readStdin()

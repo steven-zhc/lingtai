@@ -28,7 +28,7 @@ import { dirname } from 'node:path'
  */
 import { type PayloadOf, parsePayload } from '@lingtai/domain'
 import { type EventStore, eventStore } from '@lingtai/event-store'
-import { Effect, FiberSet, type Fiber } from 'effect'
+import { Effect, Fiber, FiberSet } from 'effect'
 
 import { AgentHostFailed } from './hook-config.ts'
 
@@ -129,7 +129,17 @@ export interface RegisteredRun {
   touched: { path: string; op: 'edit' | 'write' | 'delete' }[]
   /** The stream version the next append expects. */
   version: number
+  /** The declared command this run has asked for and not yet had answered; never two at once (#1848). */
+  running: string | null
 }
+
+/**
+ * What a declared command answered (#1848): the exit code and the output the build would have kept, or the reason
+ * it was not run. `exitCode` is null when the process never exited (a timeout or a kill).
+ */
+export type RunReply =
+  | { readonly ran: true; readonly exitCode: number | null; readonly timedOut: boolean; readonly output: string }
+  | { readonly ran: false; readonly reason: string }
 
 export interface HookServerOptions {
   socketPath: string
@@ -151,6 +161,14 @@ export interface HookServerOptions {
    * diff, which needs git, which does not belong on the hot path.
    */
   onLifecycle?: (runId: string, hook: HookName, payload: unknown) => void
+  /**
+   * Runs the command a recipe declared, by name (#1848). Injected, because this package cannot import the build's
+   * runner: the socket finds the run, and the handler decides everything else. Absent, every `run` request is
+   * refused. It is only ever handed a name — never a command line, an argument list or an environment.
+   */
+  runDeclared?: (name: string) => Effect.Effect<RunReply>
+  /** One line per asked command, once it has answered: for the run's log. */
+  onRun?: (runId: string, name: string, reply: RunReply, durationMs: number) => void
 }
 
 export interface HookServer {
@@ -165,6 +183,8 @@ export interface HookServer {
 
 interface Request {
   runId?: string
+  /** The name of a declared command to run (#1848), in place of a hook `payload`. */
+  run?: unknown
   payload?: {
     hook_event_name?: string
     tool_name?: string
@@ -179,7 +199,22 @@ interface Request {
 type Fork = (effect: Effect.Effect<void>) => Fiber.Fiber<void>
 type RunPromise = (effect: Effect.Effect<void>) => Promise<void>
 
-function createHookServer(options: HookServerOptions, runPromise: RunPromise) {
+/** Whether a line is a `run` request. The cheap test first: a hook line is the hot path and is never parsed twice. */
+function asksToRun(line: string): boolean {
+  if (!line.includes('"run"')) return false
+  try {
+    return (JSON.parse(line) as Request).run !== undefined
+  } catch {
+    return false
+  }
+}
+
+/** What the socket writes for one line. */
+export type Answer =
+  | { allow: boolean; reason?: string }
+  | { allow: true; ran: boolean; exitCode: number | null; timedOut: boolean; output: string }
+
+export function createHookServer(options: HookServerOptions, runPromise: RunPromise) {
   const store = options.store ?? eventStore
   const runs = new Map<string, RegisteredRun>()
 
@@ -207,7 +242,7 @@ function createHookServer(options: HookServerOptions, runPromise: RunPromise) {
       if (!run) {
         // Fail closed on an unknown run: the conductor renders the wiring, so this
         // means the wiring is wrong, not that this call is exempt.
-        return { allow: false, reason: `lingtai-hook: run ${request.runId ?? '(none)'} is not registered` }
+        return unknownRun(request)
       }
 
       const hook = (request.payload?.hook_event_name ?? 'PreToolUse') as HookName
@@ -289,6 +324,64 @@ function createHookServer(options: HookServerOptions, runPromise: RunPromise) {
       return { allow: true }
     })
 
+  const unknownRun = (request: Request) => ({
+    allow: false,
+    reason: `lingtai-hook: run ${request.runId ?? '(none)'} is not registered`,
+  })
+
+  /**
+   * A request to run a declared command (#1848). It sits on its own fiber like every line, so a verdict on the same
+   * socket is never queued behind it; a second one while it runs is refused, never queued.
+   */
+  const runDeclared = (request: Request) =>
+    Effect.gen(function* () {
+      const run = request.runId ? runs.get(request.runId) : undefined
+      if (!run) return unknownRun(request)
+      if (options.runDeclared === undefined) {
+        return { allow: false, reason: 'lingtai-hook: this run cannot ask for a command' }
+      }
+      if (typeof request.run !== 'string' || request.run === '') {
+        return { allow: false, reason: 'lingtai-hook: a run request carries the name of a declared command' }
+      }
+      const name = request.run
+      if (run.running !== null) {
+        return {
+          allow: false,
+          reason: `lingtai-hook: ${run.running} is already running; ask again when it has answered`,
+        }
+      }
+      run.running = name
+      const startedAt = Date.now()
+      const reply = yield* options.runDeclared(name).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            run.running = null
+          }),
+        ),
+      )
+      options.onRun?.(run.runId, name, reply, Date.now() - startedAt)
+      if (!reply.ran) return { allow: false, reason: reply.reason }
+      return {
+        allow: true as const,
+        ran: true,
+        exitCode: reply.exitCode,
+        timedOut: reply.timedOut,
+        output: reply.output,
+      }
+    })
+
+  /**
+   * One line in, one answer out, with no socket: parse, then `decide` or `runDeclared`. A defect is answered
+   * fail-closed; an interruption is not answered at all.
+   */
+  const answer = (line: string): Effect.Effect<Answer> =>
+    Effect.sync(() => JSON.parse(line) as Request).pipe(
+      Effect.flatMap((request): Effect.Effect<Answer> =>
+        request.run === undefined ? decide(request) : runDeclared(request),
+      ),
+      Effect.catchDefect((err) => Effect.succeed({ allow: false, reason: `lingtai-hook: ${redact(String(err))}` })),
+    )
+
   const flushEffect = (runId: string) =>
     Effect.gen(function* () {
       const run = runs.get(runId)
@@ -311,6 +404,7 @@ function createHookServer(options: HookServerOptions, runPromise: RunPromise) {
         allowed: 0,
         touched: [],
         version,
+        running: null,
       }
       runs.set(runId, run)
       return run
@@ -327,7 +421,7 @@ function createHookServer(options: HookServerOptions, runPromise: RunPromise) {
     // Run on the serve scope's fiber set, so the scope closing interrupts it.
     flush: (runId) => runPromise(flushEffect(runId)),
   }
-  return { hook, decide }
+  return { hook, decide, answer }
 }
 
 /**
@@ -354,7 +448,7 @@ export const serveHookServer = Effect.fn('agent.serve')(function* (options: Hook
   const set = yield* FiberSet.make<void, never>()
   const fork: Fork = yield* FiberSet.runtime(set)<never>()
   const runPromise: RunPromise = yield* FiberSet.runtimePromise(set)<never>()
-  const { hook, decide } = createHookServer(options, runPromise)
+  const { hook, answer } = createHookServer(options, runPromise)
   const sockets = new Set<Socket>()
 
   yield* Effect.acquireRelease(
@@ -366,7 +460,11 @@ export const serveHookServer = Effect.fn('agent.serve')(function* (options: Hook
 
       const server = createServer((socket) => {
         sockets.add(socket)
-        socket.on('close', () => sockets.delete(socket))
+        const asked = new Set<Fiber.Fiber<void>>()
+        socket.on('close', () => {
+          sockets.delete(socket)
+          for (const fiber of asked) fork(Fiber.interrupt(fiber))
+        })
         let buffer = ''
         socket.on('data', (chunk) => {
           buffer += chunk.toString('utf8')
@@ -375,12 +473,8 @@ export const serveHookServer = Effect.fn('agent.serve')(function* (options: Hook
             buffer = buffer.slice(nl + 1)
             // A defect is answered fail-closed; an interruption is not answered
             // at all, so a hook cut off by the scope sees no reply and exits 2.
-            fork(
-              Effect.sync(() => JSON.parse(line) as Request).pipe(
-                Effect.flatMap(decide),
-                Effect.catchDefect((err) =>
-                  Effect.succeed({ allow: false, reason: `lingtai-hook: ${redact(String(err))}` }),
-                ),
+            const fiber = fork(
+              answer(line).pipe(
                 Effect.flatMap((reply) =>
                   Effect.sync(() => {
                     socket.write(`${JSON.stringify(reply)}\n`)
@@ -388,6 +482,12 @@ export const serveHookServer = Effect.fn('agent.serve')(function* (options: Hook
                 ),
               ),
             )
+            // A client that hangs up stops the command it asked for, not leaves it running on the host (#1848).
+            // Only a `run` line: a hook line cut off mid-append would leave the stream's version out of step.
+            if (asksToRun(line)) {
+              asked.add(fiber)
+              fiber.addObserver(() => asked.delete(fiber))
+            }
           }
         })
         socket.on('error', () => {
