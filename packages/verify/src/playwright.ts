@@ -75,17 +75,43 @@ export function shownOf(f: ElementFacts): { text: string; state: boolean } {
 
 type Ref = { getByRef(ref: string): ReturnType<PwPage['locator']> }
 
-/** `load`, then until two snapshots agree, at most 10 s. Never `networkidle`: the board's SSE never idles. */
-const settle = (page: PwPage): Effect.Effect<void, PageError> =>
+/** What `settle` reads: the page's clock, its aria tree, and how many elements are `aria-busy="true"`. */
+export interface Settling {
+  waitForTimeout(ms: number): Promise<void>
+  ariaSnapshot(): Promise<string>
+  busy(): Promise<number>
+}
+
+/**
+ * Until two snapshots agree and no element is `aria-busy="true"`, at most 10 s (40 tries of 250 ms). Never `networkidle`:
+ * the board's SSE never idles. At the bound it fails: a page still busy or still changing has not settled.
+ */
+export const settle = (page: Settling): Effect.Effect<void, PageError> =>
   Effect.gen(function* () {
     let last = ''
+    let why = 'its content kept changing'
     for (let i = 0; i < 40; i++) {
       yield* pw(() => page.waitForTimeout(250))
       const now = yield* pw(() => page.ariaSnapshot()).pipe(Effect.orElseSucceed(() => ''))
-      if (now !== '' && now === last) return
+      if (now !== '' && now === last) {
+        // A count that fails is not "none busy".
+        const busy = yield* pw(() => page.busy()).pipe(Effect.orElseSucceed(() => -1))
+        if (busy === 0) return
+        why =
+          busy < 0
+            ? 'its busy elements could not be counted'
+            : `${busy} element${busy === 1 ? '' : 's'} still aria-busy`
+      } else why = 'its content kept changing'
       last = now
     }
+    return yield* Effect.fail(new PageError({ message: `the page never settled in 10 s: ${why}`, unsettled: true }))
   })
+
+const settlingOf = (page: PwPage): Settling => ({
+  waitForTimeout: (ms) => page.waitForTimeout(ms),
+  ariaSnapshot: () => page.ariaSnapshot(),
+  busy: () => page.locator('[aria-busy="true"]').count(),
+})
 
 /**
  * The tab a `tab` step moves to: the newest page still open, the case's first one not counted. `pages` lists open pages in
@@ -127,7 +153,7 @@ function adapt(first: PwPage): Page {
         page = first
       }).pipe(
         Effect.andThen(pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 }))),
-        Effect.andThen(settle(page)),
+        Effect.andThen(settle(settlingOf(page))),
       ),
     setViewport: (width, height) => pw(() => page.setViewportSize({ width, height })),
     snapshot: () => pw(() => page.ariaSnapshot({ mode: 'ai' } as never)),
@@ -147,14 +173,14 @@ function adapt(first: PwPage): Page {
           if (opened === null) return yield* Effect.fail(new PageError({ message: 'no tab was opened by the page' }))
           page = opened
           yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
-          return yield* settle(page)
+          return yield* settle(settlingOf(page))
         }
         if (action === 'scroll') {
           if (ref === null) {
             const dy = value === 'up' ? -1 : 1
             yield* pw(() => page.evaluate(`window.scrollBy(0, ${dy} * window.innerHeight)`))
           } else yield* pw(() => locate(ref).scrollIntoViewIfNeeded())
-          return yield* settle(page)
+          return yield* settle(settlingOf(page))
         }
         if (ref === null) return yield* Effect.fail(new PageError({ message: `${action} needs an element` }))
         if (action === 'fill') yield* pw(() => locate(ref).fill(value))
@@ -162,7 +188,7 @@ function adapt(first: PwPage): Page {
         else if (action === 'hover') yield* pw(() => locate(ref).hover())
         else yield* click(ref)
         yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
-        yield* settle(page)
+        yield* settle(settlingOf(page))
       }),
     screenshot: () => pw(() => page.screenshot()).pipe(Effect.map((b) => new Uint8Array(b))),
     // The case's own context: the next case's starts empty.

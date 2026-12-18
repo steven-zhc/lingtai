@@ -436,6 +436,7 @@ function runSteps(
                 return ok
               }),
               Effect.catch((e) => {
+                if (e.unsettled === true) return Effect.succeed(fail(e.message))
                 if (!state.reached && /net::ERR_/.test(e.message)) {
                   state.unreachable = true
                   return Effect.succeed(broken(`base not reachable: ${deps.base}`))

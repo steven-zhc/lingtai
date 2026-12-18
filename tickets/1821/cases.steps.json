@@ -88,5 +88,25 @@
     "hash": "4cb9b1054ff66950a44c92220615fa1e955001a2832bcae2d6badf352414d3e8",
     "sentence": "Check that the search field shows \"demo\".",
     "step": "check: the search field = \"demo\""
+  },
+  {
+    "hash": "8480d2a7231d40331607d7230cf3283b5b76d48df2a7da1da8b61f35e3030dc5",
+    "sentence": "Open /.",
+    "step": "do: open /"
+  },
+  {
+    "hash": "44de9c6d9d3eb1b7fd094fbc26876c8c1b14bc6217463713af076feb469d06ce",
+    "sentence": "do: Type \"report\" into the search field.",
+    "step": "do: type \"report\" into the search field"
+  },
+  {
+    "hash": "51c2567384f15ae8e39ae3e67547d11851ce5aa58abb7d724d089acbff60401d",
+    "sentence": "do: Press ControlOrMeta+Enter in the search field.",
+    "step": "do: press ControlOrMeta+Enter in the search field"
+  },
+  {
+    "hash": "c7518139c06d844b5a470a19f710259fd26b012fa731316629061e0868b56efd",
+    "sentence": "Check that the address of this tab contains \"/report\".",
+    "step": "check: the address of this tab contains \"/report\""
   }
 ]
