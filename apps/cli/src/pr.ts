@@ -501,6 +501,7 @@ export const prSubmitVerdict = (
 export const chooseProject = (
   given: string | undefined,
   registered: () => Effect.Effect<readonly string[], Error>,
+  command = 'pr',
 ): Effect.Effect<{ project: string } | { refused: Answered }, Error> =>
   Effect.gen(function* () {
     if (given !== undefined) return { project: given }
@@ -512,7 +513,7 @@ export const chooseProject = (
         'usage',
         projects.length === 0
           ? 'no project is registered — run lingtai add <owner>/<repo>'
-          : `name the project: lingtai pr <project> (${projects.join(', ')})`,
+          : `name the project: lingtai ${command} <project> (${projects.join(', ')})`,
       ),
     }
   })
