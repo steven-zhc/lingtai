@@ -36,7 +36,8 @@ export const ACT_SYSTEM = `You operate a web page for an acceptance test, one st
 You get one instruction and an accessibility snapshot of the page, where elements carry [ref=eN].
 Answer with the single element the instruction means and the action to perform on it.
 FIRST: if the instruction is to switch, go or move to a tab (or window, or popup) the page opened, answer action \`tab\` and ref null, and nothing else. This is the answer even though the snapshot shows no tab: it lists the current tab only and never a tab list, so its having none says nothing. The runner finds the tab itself and fails the step, saying so, when none opened. Never answer ref null with another action for such an instruction.
-For a click, fill, press or hover: if no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.
+For a press of a key or chord that names no element (a page-level shortcut such as \`ControlOrMeta+K\`), answer action \`press\`, ref null and the key as value: the key goes to the page. A press that names an element is answered with its ref.
+For a click, fill or hover, or a press on a named element: if no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.
 For a scroll, answer the element to bring into view, or ref null to scroll the page (value \`up\`, else down). A scroll that names no element scrolls the page, so name the element whenever the instruction does.`
 
 /** An instruction to move to a tab (or window, or popup) the page opened: a verb of moving, then the tab. */
@@ -494,7 +495,8 @@ function runSteps(
             act = { ...act, action: 'tab' }
           }
           const ref = act.action === 'tab' ? null : act.ref
-          if (ref === null && act.action !== 'tab' && act.action !== 'scroll') return fail(`no element: ${act.reason}`)
+          if (ref === null && act.action !== 'tab' && act.action !== 'scroll' && act.action !== 'press')
+            return fail(`no element: ${act.reason}`)
           if (ref !== null && !inSnapshot(snapshot.success, ref)) return fail(`ref ${ref} is not in the snapshot`)
           return yield* page.act(ref, act.action, act.value).pipe(
             Effect.map(() => ok),

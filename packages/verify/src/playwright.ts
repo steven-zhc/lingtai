@@ -182,6 +182,12 @@ function adapt(first: PwPage): Page {
           } else yield* pw(() => locate(ref).scrollIntoViewIfNeeded())
           return yield* settle(settlingOf(page))
         }
+        if (ref === null && action === 'press') {
+          // A page-level key press (a shortcut) names no element: the key goes to the page.
+          yield* pw(() => page.keyboard.press(value === '' ? 'Enter' : value))
+          yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
+          return yield* settle(settlingOf(page))
+        }
         if (ref === null) return yield* Effect.fail(new PageError({ message: `${action} needs an element` }))
         if (action === 'fill') yield* pw(() => locate(ref).fill(value))
         else if (action === 'press') yield* pw(() => locate(ref).press(value === '' ? 'Enter' : value))
