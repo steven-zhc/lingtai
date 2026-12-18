@@ -7,7 +7,7 @@
   {
     "hash": "bf50df54eef87fcb9208e6223581505d3dae9be0f26140f88063beeb36539f7f",
     "sentence": "Check that the page shows the ticket as waiting on a person.",
-    "step": "check: the status of ticket 1 on the task page contains \"waiting on a person\""
+    "step": "check: the ticket's wait status contains \"waiting on you\""
   },
   {
     "hash": "e506d9fb14b8f6ea7e29730c5639e132bc9915bc72f085666927d6ba619b481b",
@@ -52,8 +52,8 @@
     "hash": "16dc3e1015b6dc7a6b649f06e8d5878776eb7ec09913949413b9d80b3c103e4f",
     "sentence": "Check that ticket 1 is shown as waiting on a person and not as running.",
     "steps": [
-      "check: the status of ticket 1 on the board contains \"waiting on a person\"",
-      "check: the status of ticket 1 on the board does not contain \"running\""
+      "check: the waiting mark of ticket 1 on the board contains \"waiting on you\"",
+      "check: the waiting mark of ticket 1 on the board does not contain \"running\""
     ]
   },
   {
