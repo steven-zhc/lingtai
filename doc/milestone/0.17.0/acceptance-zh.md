@@ -324,6 +324,8 @@ pnpm lingtai now lingtai --issue 1740
 
 ## 第 1B 块：在 Studio 上拿 LocalLibrary 从头走一遍（第 1 块 + 第 1A 块）
 
+> **12-18 起**：本块里的本地项目 `locallibrary`（直接 clone 自 MDN 官方仓库）已经删掉，整个检出打包在 `/Volumes/Forge/lingtai-removed/locallibrary-20261218/`。它在 `lingtai-base` 上做好的种子、`write-seed` 技能和 cases 示例搬进了你的 fork `steven-zhc/express-locallibrary-tutorial` 的 `main`（`e2f44c4`），灵台里对应的项目是 `express-locallibrary-tutorial`，recipe 和原来的一致。再走这一块时用这个项目和 `/Volumes/Forge/workspace/express-locallibrary-tutorial`，下面写的 `locallibrary` 路径照此替换。
+
 第 1 块在 chapter-garden 上走，它没有数据，所以不写种子；第 1A 块在灵台自己身上走，被测的应用和测它的工具是同一个，读的人分不清。这一块换一个真的、小的应用，把两块连起来走一次：注册项目 → 起草环境 → 写种子 → 接上验收 → 开一张带用例的票 → 看它从 admit 走到落地，cases 里用种子造数据。
 
 应用是 MDN 的 [express-locallibrary-tutorial](https://github.com/mdn/express-locallibrary-tutorial)（CC0，Node 24 + Express 5 + Pug + MongoDB）：作者 → 书 → 馆藏副本（`BookInstance`），副本有状态 `Available` / `Maintenance` / `Loaned` / `Reserved` 和归还日期（`models/bookinstance.js`）。`npm run demo` 起一个内存里的 MongoDB，用 `populatedb.js` 填好示例数据（7 本书、11 个副本、5 个可借），不用装 MongoDB。
@@ -455,7 +457,7 @@ lt seed run "a copy of The Name of the Wind by Patrick Rothfuss on loan, due bac
 
 ### 1B.6 开一张票，看它走完（会花一张票的钱，试走时两次 attempt 一共约 $1）
 
-> **🟡 测了一半 · 12-17 · 6.1–6.3 通过，6.4 卡住（等 #1843），6.6–6.7 未测**
+> **✅ 已测 · 12-17/18 · 落地**（#1843 之后 build 在沙箱外跑，`npm test` 绿；4 次 attempt，约 $3.9 加 2 次没计价的运行；#1 落地到 `lingtai-base` 的 `284dbcd`）
 
 票的正文存成一个文件，比如 `/tmp/ticket.md`：
 
@@ -506,7 +508,7 @@ pnpm lingtai now locallibrary --issue 1
 
 ### 1B.7 手工跑那张票的 cases
 
-> **⬜ 未测**
+> **🟡 测了一半 · 12-18 · `--env` 跑了 `given:`（#1839 生效）；UC1 通过，UC2 红：种子的 `taken-if` 用 `curl` 查应用，被应用自带的限流挡回 HTTP 429**
 
 `lingtai-base` 不能检出在你的检出里（检出着的话灵台落地会停下），所以开一个分离的 worktree：
 
@@ -734,4 +736,13 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 12-17 1B.6 | 待讨论 | 关掉的 `fix(base)` 票（locallibrary #2）在 status 里还挂在“等你处理” |
 | Studio | 12-17 1B.6 | 已开票 | `lingtai now` 不带参数只报 `Missing required argument: project` → #1842 |
 | Studio | 12-17 1B.7 | 已开票 | 手工 `verify run` 不跑 `given:`，有种子的 cases 手工跑不了 → #1839；文档跟着改 → #1847 |
+| Studio | 12-17 1C.2.3 | 已关 | #1846（settle 等 `aria-busy`）也是改验证路径的票：所有红都被判成工具，`rerun-blocked` 不在可选项里，停下等人。测过后手工合进 studio（`0ff53323b`），关票 |
+| Studio | 12-18 1C.2.3 | 已开票 | #1846 落地后 settle 一直等不完看板里一个永远 `aria-busy` 的骨架，`/p/demo/pr` 和打开的标签页都失败 → #1856（到上限照常往下走，附一句说明） |
+| Studio | 12-18 1C.2.3 | 已定、已开票 | 根本原因：验收在 daemon 进程里用它启动时的 runner 跑，改 runner 的票被旧 runner 验。定的：**改验证路径的票不跑验收，靠单元测试**，落地后提示重启 → #1858；brief 票验收还红、只剩交给人时照样落地 → #1859。“runner 跟着 base 走”的方案起草了，放进 backlog |
+| Studio | 12-18 1C.2.3 | 已关 | #1821 第二次手工合进 studio（`0d7fa1c04`），按 #1858 的规矩不再跑验收，关票。重启后用新 runner 手工跑它的 cases：5 个过 4 个，UC4 红 |
+| Studio | 12-18 1C.2.3 | 已开票 | UC4 的根本原因在 runner：看板确实开了新标签页，但验收用的看板是 `next dev`，第一次访问 `/report` 要现场编译好几秒；Playwright 要等新标签页第一次导航完才把它列进 `pages()`，tab 步骤只看一眼就判 *no tab was opened* → #1860（等新标签页加载，有上限） |
+| Studio | 12-18 1B.7 | 待定 | 手工 `verify run` 时种子的 `taken-if` 用 `curl` 查应用，被应用自带的 `express-rate-limit` 挡回 429。示例仓库要在验收环境里关掉限流 |
+| Studio | 12-18 | 已开票 | #1852（任务页铺满窗口）的 cases agent 要“等人决定”和“已落地”的票，种子造不出来，停下问人。答：只用现有种子，这两种布局人对照图目测；种子另开 → #1861（`wait`）、#1862（`landing`） |
+| Studio | 12-18 | 已定 | 文档示例改成 MDN LocalLibrary 的两个版本：Express（第 1B 块）和 Django（新第 1 块），都是你名下的 fork；chapter-garden 不再用，原第 0 步和第 1 块删掉 |
+| Studio | 12-18 | 待查 | 重启后 `lingtai status` 一直说 *the daemon is draining*，其实 daemon 在正常领票；重启前发的 `now` 也没传到新 daemon，要重发 |
 | | | | |
