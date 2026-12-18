@@ -121,8 +121,12 @@ export const COMMANDS = [
     group: 'everyday',
     task: 'ask for one ticket ahead of the queue',
     effect: 'changes',
-    usage: ['lingtai now <project> --issue <n> [--json] [--no-color]'],
-    examples: ['lingtai now lingtai --issue <n>'],
+    usage: [
+      'lingtai now [<project>] --issue <n> [--json] [--no-color]',
+      'lingtai now <project> <n> [--json] [--no-color]',
+      '  <project> defaults to the only one registered.',
+    ],
+    examples: ['lingtai now lingtai --issue <n>', 'lingtai now --issue <n>'],
   }),
   define({
     name: 'pr',
