@@ -47,7 +47,7 @@
 
 ### 1.2 注册项目：灵台能不能认出这是一个 Python 项目
 
-> **🟡 测了一半 · 12-18** · GitHub 注册被挡：App 在 steven-zhc 上的安装缺 actions/checks/statuses 三项权限，要你在 GitHub 上接受（见记录）。改注册成**本地项目** `django-locallibrary`（同一个检出，票表）。**向导没认出 Python**：只有 `requirements.txt`、没有 uv/poetry 锁文件时按设计不提 install 和 build，`--defaults` 下连那句提示也不打印，项目以“无 install、无检查”注册。用 `--install`/`--build` 补上后试构建 15 秒通过
+> **🟡 通过，向导没认出 Python（→ #1876）· 12-18** · 机器改用 `github.auth: gh` 后，`lingtai add steven-zhc/django-locallibrary-tutorial --mode team` 注册成团队项目，个人分支 `steven-zhc/studio` 从 `main` 切出并推上去，标签 `feature`/`tech-debt`/`lingtai:hold`/`lingtai:pr-fix` 建好。**向导没认出 Python**：只有 `requirements.txt` 时不提 install 和 build（→ #1876），用 `--install`/`--build` 补上（venv + `pip install` + `collectstatic`，检查 `manage.py test`），试构建 16 秒通过。之前在本地项目 `django-locallibrary` 上做的 1.3–1.5 搬了过来，没重跑：种子、`write-seed` 技能、cases 示例快进推到 fork 的 `steven-zhc/studio`（`fc1e821`），recipe 的 `design`/`cases`/验收/`acceptance-red` 判官和 `verify:` 抄进新 recipe（备份 `recipe.yml.bak-20261218-after-add`）；本地项目挪到 `/Volumes/Forge/lingtai-removed/django-locallibrary-20261218/state`
 
 ```
 pnpm lingtai add
@@ -746,15 +746,15 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 12-18 | 已定 | 文档示例改成 MDN LocalLibrary 的两个版本：Express（第 1B 块）和 Django（新第 1 块），都是你名下的 fork；chapter-garden 不再用，原第 0 步和第 1 块删掉 |
 | Studio | 12-18 | 待查 | 重启后 `lingtai status` 一直说 *the daemon is draining*，其实 daemon 在正常领票；重启前发的 `now` 也没传到新 daemon，要重发 |
 | Studio | 12-18 1.1 | 已改文档 | Django 版的 `manage.py test` 要先 `collectstatic`（whitenoise 的 manifest 存储），不然 24 个 error；项目 README 写了，本文漏了 |
-| Studio | 12-18 1.2 | 待你处理 | `lingtai add steven-zhc/django-locallibrary-tutorial` 停下：App 在 steven-zhc 上的安装缺 `actions: write`、`checks: read`、`statuses: read`，要到 https://github.com/settings/installations/158078268 接受。doctor 按设计不查安装权限（`skip github: installation`），所以 3.1 说的“doctor 按名字指出来”现在由 `add` 来做。先注册成本地项目继续 |
-| Studio | 12-18 1.2 | 待定 | 向导没认出 Python 项目：只有 `requirements.txt`、没有 uv/poetry 锁文件时按设计不提 install/build（`packages/setup/src/detect-setup.ts:420-462`），只在提问旁边附一句提示；`--defaults` 下提示不打印，项目以“无 install、无检查”注册。要不要认 `requirements.txt` + `manage.py`，要你定 |
+| Studio | 12-18 1.2 | 已解决 | `lingtai add steven-zhc/django-locallibrary-tutorial` 停下：App 在 steven-zhc 上的安装缺 `actions: write`、`checks: read`、`statuses: read`，要到 https://github.com/settings/installations/158078268 接受。doctor 按设计不查安装权限（`skip github: installation`），所以 3.1 说的“doctor 按名字指出来”现在由 `add` 来做。先注册成本地项目继续。12-18 改用 `github.auth: gh`，不再需要 App，注册通过 |
+| Studio | 12-18 1.2 | 已开票 | 向导没认出 Python 项目：只有 `requirements.txt`、没有 uv/poetry 锁文件时按设计不提 install/build（`packages/setup/src/detect-setup.ts:420-462`），只在提问旁边附一句提示；`--defaults` 下提示不打印，项目以“无 install、无检查”注册。要不要认 `requirements.txt` + `manage.py`，要你定 → #1876 |
 | Studio | 12-18 1.3 | 已开票 | `verify init` 在仓库外的临时目录里试示例种子，提示也不许用相对种子目录的路径；真正跑种子是在 worktree 里种子自己的目录。Django 的种子只能走 `manage.py`，两次起草一次 took 一次没 took，落地的那个实际跑不了 → #1874 |
 | Studio | 12-18 1.3 | 已知 | `verify init` 的确认能用 `expect` 驱动，pty 要设宽度（`stty_init "columns 220"`），不然 clack 的提问一字一行，匹配不上 |
 | Studio | 12-18 1.4 | 已定（设计如此） | `seed run` 一句话要两本副本答 *no seed fits*：一条链里每个种子跑一次。要几本就写几条 `given:` |
 | Studio | 12-18 4.5 | 已开票 | Discussion 问 attempt 2，答成 attempt 1、说看不到 attempt 2：给它的日志只标运行 id，没说哪个运行是第几次 attempt（`apps/cli/src/discuss.ts:283-327`）→ #1873 |
 | Studio | 12-18 4.3 | 已改文档 | 讨论由哪个 agent 回答，那一行在 `/p/<project>/recipe` 的 *Discussions*；`/setup` 是 404 |
 | Studio | 12-18 8.1 | 待定 | 手工合并的提交主题不是 `Merge branch 'agent/N' into HEAD`，发版说明数不到 #1821、#1846、#1861。要么以后手工合并用这个主题（`git merge --no-ff -m "Merge branch 'agent/N' into HEAD"`），要么解析器也认 `into <个人分支>` |
-| Studio | 12-18 | 已知 | 删掉的 `locallibrary` 项目 doctor 还报三条 problem（*refused by the last turn*、recipe 不解析、环境读不了）；没有“移除项目”的命令 |
-| Studio | 12-18 1.6 | 已开票 | Django #1 第 0 轮 build（`manage.py test` + 验收）全绿；review 的 blocker 修完后，同样的用例两轮红在“2 of 3 copies”：`bookinstance` 的 `taken-if` 只问“有没有这样一本”，第二条要同样状态副本的 `given:` 被当成已有而跳过。判官判 cases，cases agent 提异议，停下等人（约 $3.3）。技能没讲“同一种数据会有好几个”→ #1875。项目这边用 `seed write` 给 `bookinstance` 加了 `imprint` 参数，`start-new-attempt` 重来 |
+| Studio | 12-18 | 已知 | 删掉的 `locallibrary` 项目 doctor 还报三条 problem（*refused by the last turn*、recipe 不解析、环境读不了）；没有“移除项目”的命令。`lingtai status` 也照样列出删掉的 `locallibrary` 和 `django-locallibrary`，后者写 *recipe INVALID — no recipe at …* |
+| Studio | 12-18 1.6 | 已开票 | Django #1 第 0 轮 build（`manage.py test` + 验收）全绿；review 的 blocker 修完后，同样的用例两轮红在“2 of 3 copies”：`bookinstance` 的 `taken-if` 只问“有没有这样一本”，第二条要同样状态副本的 `given:` 被当成已有而跳过。判官判 cases，cases agent 提异议，停下等人（约 $3.3）。技能没讲“同一种数据会有好几个”→ #1875。项目这边用 `seed write` 给 `bookinstance` 加了 `imprint` 参数，`start-new-attempt` 重来。本地项目上的第二次 attempt（`bookinstance` 加了 `imprint` 区分副本）实现、cases、`manage.py test` 都过，验收又红：库里有两本 *Dune*，检查落在另一本的页面上；cases agent 不认那一行，停在等人（约 $1.8，整条链约 $5 加没计价的 codex）。本地项目随后撤掉，没再回答 |
 | Studio | 12-18 1B | 待定 | daemon 重启后自己领了 Express 项目票表里的旧 #1，两次 attempt 都停在 implement：第一次 cases agent 报 *missing-seed*（Express 的 `bookinstance` 种子只造 Loaned 的副本），第二次 cases 有 runner 做不了的步骤；写代码的 agent 在沙箱里起不了内存 MongoDB（`listen EPERM`，#1848 未落地）。没再花钱 |
 | | | | |
