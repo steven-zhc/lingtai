@@ -91,9 +91,24 @@ describe('a build refusal the base shares', () => {
     })
     expect(result.steps.filter((s) => s.step === 'implement')).toHaveLength(1)
     expect(result.routes[0]!.why).toContain('base is red: `pnpm test`')
+    expect(result.routes[0]!.why).toContain('Lingtai opens a fix(base) ticket')
+    expect(result.routes[0]!.why).not.toContain('start-new-attempt')
     // The stored triple replays as the release the pass ended in, never as a wait.
     const route = result.routes[0]!
     expect(routeNext(route.offer, route.reply, route.decision, { runId: 'pass-1' })).toEqual(result.end)
+  })
+
+  it('names the fix ticket the log already has, and never sends a person to start-new-attempt (#1837)', async () => {
+    const fixed = { red: { ...red.red, fix: { externalRef: '212' } } }
+    const result = await run({ rounds: 2 }, { baseIsRed: async () => fixed })
+    const why = result.routes[0]!.why
+    expect(why).toContain('#212')
+    expect(why).toContain('main')
+    expect(why).toContain('build command')
+    expect(why).not.toContain('start-new-attempt')
+    // The stored cause is unchanged: it carries no fix.
+    expect(result.end).toMatchObject({ _tag: 'Requeued', cause: { _tag: 'BaseRed' } })
+    expect(JSON.stringify(result.end)).not.toContain('212')
   })
 
   it.each([

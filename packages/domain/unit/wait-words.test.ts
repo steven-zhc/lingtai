@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { SETUP_HOLD_TEXT, unavailableText, waitWords } from '../src/wait-words.ts'
+import { baseRedText, SETUP_HOLD_TEXT, unavailableText, waitWords } from '../src/wait-words.ts'
 import { recommendedResolution, type WaitReason } from '../src/wait.ts'
 
 describe('waitWords', () => {
@@ -295,6 +295,14 @@ describe('waitWords', () => {
       expect(cols.diagnosis?.raw).toBe('Found 58 errors in 6 files')
     })
 
+    it('says only the facts: no fix ticket, no way back, no command (#1837)', () => {
+      const why = waitWords(reason, { branch: 'agent/1', base: 'main', findings: [] }).line
+      expect(why).toContain('base is red: `uv run mypy .`')
+      expect(why).not.toContain('start-new-attempt')
+      expect(why).not.toContain('by itself')
+      expect(why).not.toContain('fix(base)')
+    })
+
     it('recommends a requeue, and leaves a BuildRed with any other because as it was', () => {
       expect(recommendedResolution(reason, { _tag: 'NotNeeded' })).toBe('StartNewAttempt')
       const other: WaitReason = { ...reason, because: { _tag: 'NotAsked' } } as WaitReason
@@ -369,5 +377,27 @@ describe('unavailableText (#1447)', () => {
       expect(w.line).not.toContain('refused')
       expect(w.diagnosis?.recommendation).toBeNull()
     })
+  })
+})
+
+describe('baseRedText (#1837)', () => {
+  const because = { command: 'pnpm test', base: 'main', baseSha: '672971d0000000000000000000000000000000aa' }
+
+  it('names the fix ticket, and both ways back, and sends a person nowhere', () => {
+    const text = baseRedText(because, { externalRef: '212' })
+    expect(text).toContain('base is red: `pnpm test`')
+    expect(text).toContain('#212')
+    expect(text).toContain('main moves')
+    expect(text).toContain('build command')
+    expect(text).not.toContain('start-new-attempt')
+    expect(text).not.toMatch(/make .* pass it/)
+  })
+
+  it('says a fix ticket is being opened when there is none yet', () => {
+    const text = baseRedText(because, null)
+    expect(text).toContain('Lingtai opens a fix(base) ticket')
+    expect(text).toContain('build command')
+    expect(text).not.toContain('#')
+    expect(text).not.toContain('start-new-attempt')
   })
 })

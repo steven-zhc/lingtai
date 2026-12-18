@@ -1,4 +1,4 @@
-import { localDay, lockSentence, type Lock } from '@lingtai/domain'
+import { baseFixText, baseRedWaysBack, localDay, lockSentence, type Lock } from '@lingtai/domain'
 import { Effect } from 'effect'
 
 import type { BaseRedLook } from './base-red.ts'
@@ -199,7 +199,7 @@ export function baseRoot(facts: WhyFacts, reaching: readonly number[] = []): Roo
     if (look !== null && 'held' in look)
       return only({
         root: 'base-red',
-        sentence: `${look.held.base} is red at ${look.held.baseSha.slice(0, 7)} (\`${look.held.command}\`); ${plural(n, 'ticket waits', 'tickets wait')} for it`,
+        sentence: `${look.held.base} is red at ${look.held.baseSha.slice(0, 7)} (\`${look.held.command}\`); ${plural(n, 'ticket waits', 'tickets wait')} for it; ${baseFixText(look.held.fix, look.held.base)}, and each is ${baseRedWaysBack(look.held.base)}`,
         tickets: baseRed,
       })
     if (look !== null && 'unreadable' in look)
