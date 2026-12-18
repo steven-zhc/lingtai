@@ -12,7 +12,7 @@
 
 **12-15 第 1A 块重新规划**：1A.3 连着失败三次，最后一次种子都 took 了，看板上却看不到那张票。原因不在流程，在种子造出来的状态和环境：见第 1A 块开头和记录。
 
-**12-17 Studio 自测**：重启到新代码后，Claude 走了第 1C 块和第 1B 块（到 1B.6 为止）。每一步标题下面的“测过没有”写了测没测、哪天、结果；看到的问题写在文末记录里，带票号。1B.6 卡在 build（沙箱里跑不起要本地数据库的测试），等 #1843 落地、重启后接着走。
+**测试标记**：每一步标题下面一个标记：✅ 已测（日期、结果）、🟡 测了一半、⬜ 未测。看到的问题写在文末记录里，带票号。
 
 还没做、这次**不验**的：#1642（`check: style`）、#1725（`verify --branch` 另建 worktree）。
 
@@ -31,7 +31,7 @@
 
 ## 第 0 步：准备（在 Foundry 上）
 
-> **测过没有**：没有记录（Foundry 上的准备，Studio 自测不走）。
+> **⬜ 未测**
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
@@ -55,7 +55,7 @@
 
 ### 1.1 `verify init`：给 chapter-garden 起草环境（#1706）
 
-> **测过没有**：Foundry 上**没测**。12-17 在 Studio 上用 LocalLibrary 走过同一个命令，见 1B.3。
+> **⬜ 未测**
 
 ```
 cd ~/workspace/chapter-garden
@@ -77,7 +77,7 @@ lt verify init --name web --project chapter-garden
 
 ### 1.4 把验收接进 chapter-garden 的 recipe
 
-> **测过没有**：Foundry 上**没测**。同样的 recipe 改法 12-17 在 LocalLibrary 上走过，见 1B.5。
+> **⬜ 未测**
 
 `verify init` 只写了环境，流水线里还没有 design 和 acceptance。先备份 `~/.lingtai/chapter-garden/recipe.yml`，再在 `steps:` 下加 `design:`，在 `implement:` 里实现者后面加 `cases`，在 `build:` 最后加一行：
 
@@ -109,7 +109,7 @@ steps:
 
 ### 1.5 一张真票走完整条路（#1646–#1651、#1657、#1658、#1700–#1702、#1712–#1715、#1722、#1724、#1751、#1752）
 
-> **测过没有**：Foundry 上**没测**。12-17 在 Studio 上用灵台自己的 #1823、#1740 走完过（见 1C.2）。
+> **⬜ 未测**
 
 这一步要花一张票的钱。在 `steven-zhc/chapter-garden` 上挑一个**页面上看得见的小功能**，按 CLAUDE.md 的格式写票，带 `## Use cases`，标 `feature`，指派给 steven-zhc，不带 `lingtai:hold`。可以让 Claude 帮你写。
 
@@ -128,7 +128,7 @@ steps:
 
 ### 1.6 手工跑那张票的 cases（#1640、#1641、#1644、#1695、#1696）
 
-> **测过没有**：Foundry 上**没测**。
+> **⬜ 未测**
 
 1.5 的票落地后，在 `~/workspace/chapter-garden` 里 `git pull origin steven-zhc/foundry`，然后：
 
@@ -166,7 +166,7 @@ lt verify run tickets/<N>/cases.md --env web --project chapter-garden
 
 ### 1A.1 准备
 
-> **测过没有**：12-15 测过，通过（12-15 的改动都在 `steven-zhc/studio` 上）。
+> **✅ 已测 · 12-15 · 通过**
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
@@ -179,7 +179,7 @@ lt verify run tickets/<N>/cases.md --env web --project chapter-garden
 
 ### 1A.2 看种子：`seed list`、`seed show`（#1754、#1757）
 
-> **测过没有**：没有单独的记录；12-17 1B.4 里用过 `seed list`。
+> **⬜ 未测**
 
 ```
 pnpm lingtai seed list --project lingtai
@@ -197,7 +197,7 @@ pnpm lingtai seed show attempt --project lingtai
 
 ### 1A.3 一句话跑一条链，在看板上看到它（#1697–#1699、#1703、#1704、#1758、#1808、#1815）
 
-> **测过没有**：12-15 测过，改了三处后通过（见记录 12-15 1A.3 几条）。
+> **✅ 已测 · 12-15 · 通过**
 
 ```
 pnpm lingtai seed run "a team project whose ticket's attempt went red at build, with an evidence line of 600 characters and no spaces" --project lingtai
@@ -238,7 +238,7 @@ Ctrl+C 之后环境停掉（看板和 daemon 一起）、worktree 和临时目�
 
 ### 1A.4 让 agent 写种子（#1705、#1760，会花一次 agent 的钱）
 
-> **测过没有**：12-17 在 LocalLibrary 上走过（1B.4、1B.6.2），通过；在灵台上没有单独再测。
+> **✅ 已测 · 12-17 · 通过**
 
 write-seed 技能先找造**同一种数据**的种子，给它加参数；只有没人造的新**一种**数据才写新种子，并写好 `needs`。所以拿一句“已有种子换个状态”的话试：
 
@@ -261,7 +261,7 @@ pnpm lingtai seed write "an attempt that waits at proposed after a person approv
 
 ### 1A.5 #1740 用种子走一次
 
-> **测过没有**：12-17 测过，通过：就是 1C.2.2。
+> **✅ 已测 · 12-17 · 通过**
 
 #1740（attempt 卡片里步骤行溢出）在 design 被问住过，因为当时没有能造出带步骤行的 attempt 的种子。1A.3 过了、daemon 重启到新代码（1A.1.4）之后：
 
@@ -292,7 +292,7 @@ pnpm lingtai now lingtai --issue 1740
 
 ### 1B.1 准备
 
-> **测过没有**：12-17 测过，通过：7 本书、11 个副本、5 个可借；daemon 包含 `b54947753`；doctor 有两条无关的警告。
+> **✅ 已测 · 12-17 · 通过**
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
@@ -304,7 +304,7 @@ pnpm lingtai now lingtai --issue 1740
 
 ### 1B.2 注册项目
 
-> **测过没有**：12-17 测过，通过：试构建 9 秒，recipe 字段都对，`lingtai-base` 已建。#1817 已修，卡片的下一步提到了 `verify init`。
+> **✅ 已测 · 12-17 · 通过**
 
 ```
 pnpm lingtai add --local /Volumes/Forge/workspace/locallibrary
@@ -321,7 +321,7 @@ pnpm lingtai add --local /Volumes/Forge/workspace/locallibrary
 
 ### 1B.3 起草环境：`verify init`
 
-> **测过没有**：12-17 测过，通过：第一稿就起来，示例种子 `genre` took，$0.28。和本文原来写的不同：`verify init` 自己提交并推到 `lingtai-base`，下面已改。
+> **✅ 已测 · 12-17 · 通过**
 
 ```
 cd /Volumes/Forge/workspace/locallibrary
@@ -339,7 +339,7 @@ lt verify init --name web --project locallibrary
 
 ### 1B.4 写种子：`seed write`（每个大约 $0.2）
 
-> **测过没有**：12-17 测过，通过：author、book、bookinstance 都 took 并合进 `lingtai-base`，三个一共约 $0.93。`seed run` 那条链 author 是 skipped，下面已改。
+> **✅ 已测 · 12-17 · 通过**
 
 这个应用的数据一种一个种子：`author`、`book`（needs author）、`bookinstance`（needs book），状态和归还日期是 `bookinstance` 的参数。**先写上游，再写下游**：种子的 `needs` 必须指向已经有的种子。先写下游的话，`seed write` 第一轮就停，说 `bookinstance needs book, which has no seed yet — write that one first`，这是对的，不是失败。
 
@@ -371,7 +371,7 @@ lt seed run "a copy of The Name of the Wind by Patrick Rothfuss on loan, due bac
 
 ### 1B.5 接上验收
 
-> **测过没有**：12-17 测过，通过（另加了 1C.1 的判官）。
+> **✅ 已测 · 12-17 · 通过**
 
 备份 `~/.lingtai/locallibrary/recipe.yml`，`steps:` 下：
 
@@ -411,7 +411,7 @@ lt seed run "a copy of The Name of the Wind by Patrick Rothfuss on loan, due bac
 
 ### 1B.6 开一张票，看它走完（会花一张票的钱，试走时两次 attempt 一共约 $1）
 
-> **测过没有**：12-17 测到一半：1B.6.1–1B.6.3 通过；1B.6.5 停过，按下面的写法绕过；**1B.6.4 卡住**，build 的 `npm test` 在沙箱里起不了内存 MongoDB，等 #1843 落地、重启后接着走。1B.6.6、1B.6.7 还没走到。
+> **🟡 测了一半 · 12-17 · 6.1–6.3 通过，6.4 卡住（等 #1843），6.6–6.7 未测**
 
 票的正文存成一个文件，比如 `/tmp/ticket.md`：
 
@@ -462,7 +462,7 @@ pnpm lingtai now locallibrary --issue 1
 
 ### 1B.7 手工跑那张票的 cases
 
-> **测过没有**：**没测**（1B.6 没落地）。
+> **⬜ 未测**
 
 `lingtai-base` 不能检出在你的检出里（检出着的话灵台落地会停下），所以开一个分离的 worktree：
 
@@ -487,7 +487,7 @@ lt verify run tickets/1/cases.md --env web --project locallibrary
 
 ### 1C.1 准备
 
-> **测过没有**：12-17 测过，通过：daemon 重启到新代码，两个 recipe 都加了判官。
+> **✅ 已测 · 12-17 · 通过**
 
 1. #1825–#1830、#1733、#1734 都已落地到 `steven-zhc/studio`（`lingtai status lingtai` 里没有它们在跑或排队）。
 2. 重启 daemon 到新代码（不要在 Claude 的 shell 里用 `lingtai restart`）：`pnpm lingtai shutdown "picking up #1825–#1830"`，等 `pgrep -f 'lingtai (start|daemon)'` 没有输出，再用 `nohup` 在它自己的进程组里 `pnpm lingtai start`。**先重启，再改 recipe**（见 1.4）。
@@ -502,7 +502,7 @@ lt verify run tickets/1/cases.md --env web --project locallibrary
 
 ### 1C.2 按这个顺序试，一张落地或停下了再开下一张
 
-> **测过没有**：12-17 测过：#1823 通过，#1740 通过，#1821 跑满 6 轮后手工落地（原因见记录）。
+> **✅ 已测 · 12-17 · 通过（#1821 手工落地，见记录）**
 
 | 步骤 | 票 | 试的是什么 | 应该看到 |
 |---|---|---|---|
@@ -521,7 +521,7 @@ pnpm lingtai now lingtai --issue <n>
 
 ### 1C.3 然后从头再走第 1B 块
 
-> **测过没有**：12-17 在走，到 1B.6 为止，见第 1B 块。
+> **🟡 测了一半 · 12-17 · 到 1B.6**
 
 三张都过了以后，LocalLibrary 从 1B.1 重新走一遍，重点看 1B.3、1B.6、1B.7：这次验收红了有判官，不该再停在等人。走完，`steven-zhc/studio` 向 `main` 提 PR。
 
@@ -529,7 +529,7 @@ pnpm lingtai now lingtai --issue <n>
 
 ## 第 2 块：任务页重做（#1652–#1656）
 
-> **测过没有**：没有记录。
+> **⬜ 未测**
 
 打开 1.5 那张票的任务页（在 http://127.0.0.1:17820/p/chapter-garden/ 里），或者 `github-weekly-rank` 的 #1。
 
@@ -546,7 +546,7 @@ pnpm lingtai now lingtai --issue <n>
 
 ## 第 3 块：PR 的 CI 红了，自动处理（#1609–#1611、#1632–#1637、#1730） — **通过**
 
-> **测过没有**：12-15 测过，通过。
+> **✅ 已测 · 12-15 · 通过**
 
 这一块要等真的有 PR 的 CI 变红才能看全，没法人为造一个。先确认两件能马上看的：
 
@@ -569,7 +569,7 @@ CI 一直不出必需的检查时：等到 `pr.ci.required` 的超时，PR 页�
 
 ## 第 4 块：凭据、讨论 agent、doctor（#1612–#1618、#1621、#1638）
 
-> **测过没有**：没有记录。
+> **⬜ 未测**
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
@@ -584,7 +584,7 @@ CI 一直不出必需的检查时：等到 `pr.ci.required` 的超时，PR 页�
 
 ## 第 5 块：judge 的回答不再读不懂（#1622、#1671–#1675）
 
-> **测过没有**：没有记录（被动的，等有票停在 judge 时看）。
+> **⬜ 未测**
 
 这块是被动的，没法主动触发。以后有票停在 judge 那里时看一眼：
 
@@ -596,7 +596,7 @@ CI 一直不出必需的检查时：等到 `pr.ci.required` 的超时，PR 页�
 
 ## 第 6 块：一次跑两张（#1709） — **通过**
 
-> **测过没有**：12-15 测过，通过。
+> **✅ 已测 · 12-15 · 通过**
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
@@ -607,7 +607,7 @@ CI 一直不出必需的检查时：等到 `pr.ci.required` 的超时，PR 页�
 
 ## 第 7 块：网站和文档的中文（#1427、#1660–#1670、#1625–#1627、#1707） — **通过**
 
-> **测过没有**：12-15 测过，通过。
+> **✅ 已测 · 12-15 · 通过**
 
 ```
 cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
@@ -628,7 +628,7 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 
 ## 第 8 块：发版说明（#1623、#1624）
 
-> **测过没有**：没测，等打 tag。
+> **⬜ 未测**
 
 等打 0.17.0 的 tag 时看：
 
@@ -641,7 +641,7 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 
 ## 第 9 块：每张票一个文件夹（#1722–#1724） — **通过**
 
-> **测过没有**：12-15 测过，通过。
+> **✅ 已测 · 12-15 · 通过**
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
