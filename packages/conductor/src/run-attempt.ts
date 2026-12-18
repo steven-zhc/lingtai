@@ -981,6 +981,8 @@ export interface AttemptOptions {
           readonly evidence: string
           /** The boundary the answer was recorded under (0108 §13). */
           readonly boundary: string
+          /** The fix(base) ticket already opened for this red, or none yet (#1837). Never stored on the cause. */
+          readonly fix?: { readonly externalRef: string } | null
         }
       }
     | { readonly notRed: string }
@@ -2086,7 +2088,11 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               ...offer,
               available: [...offer.available, { id: 'base-red', next: { _tag: 'Requeued' as const, cause } }],
             }
-            const reply: JudgeReply = { _tag: 'Selected', candidate: 'base-red', why: baseRedText(because) }
+            const reply: JudgeReply = {
+              _tag: 'Selected',
+              candidate: 'base-red',
+              why: baseRedText(because, asked.red.fix ?? null),
+            }
             const decision = decideRoute(routedOffer, reply)
             const routed = routedVisit(routedOffer, reply, decision)
             record({ step: 'proposed', ending: routed, results: [] })

@@ -205,6 +205,30 @@ describe('proposing the base-fix ticket', () => {
   })
 })
 
+describe('a red that already has its fix ticket (#1837)', () => {
+  it('names the open ticket in a note and opens nothing', async () => {
+    const store = createMemoryEventStore()
+    await check(store, A, false)
+    await propose(store, fakeTickets().tickets)
+    const { tickets, proposed } = fakeTickets()
+    const failing: TicketStore = { ...tickets, propose: () => Effect.die(new Error('must not open a ticket')) }
+    const notes: string[] = []
+    await propose(store, failing, notes)
+    expect(proposed).toEqual([])
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toContain('#212')
+    expect(notes[0]).toContain('main')
+  })
+
+  it('says nothing when the base is not red', async () => {
+    const store = createMemoryEventStore()
+    await check(store, A, true)
+    const notes: string[] = []
+    await propose(store, fakeTickets().tickets, notes)
+    expect(notes).toEqual([])
+  })
+})
+
 describe('the look with a base-fix ticket', () => {
   const offered = (...refs: number[]): Offered => ({
     runnable: refs.map((n) => ({ ref: String(n), title: `t${n}`, kind: 'bug', parent: null, subIssues: null })),
@@ -228,6 +252,7 @@ describe('the look with a base-fix ticket', () => {
       [9, 'base-red'],
     ])
     expect(line).toContain('offering #212 to fix it')
+    expect(line).toContain('build command')
   })
 
   it('skips everything, and names the ticket, when it is not in the queue', async () => {

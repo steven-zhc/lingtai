@@ -113,7 +113,13 @@ describe('whyNothingRuns', () => {
   it('names a red base and the tickets that wait for it', () => {
     const base = { held: { command: 'pnpm test', baseSha: 'a7148c1ffff', base: 'main', fix: null } }
     const r = says(facts({ base, skipped: [3, 4, 5].map((ref) => ({ ref, reason: 'base-red' })) }))
-    expect(r).toEqual(['main is red at a7148c1 (`pnpm test`); 3 tickets wait for it'])
+    expect(r).toHaveLength(1)
+    expect(r?.[0]).toContain('main is red at a7148c1 (`pnpm test`); 3 tickets wait for it')
+    expect(r?.[0]).toContain('Lingtai opens a fix(base) ticket')
+    expect(r?.[0]).toContain('build command')
+    const fixed = { held: { ...base.held, fix: { externalRef: '212', url: 'https://x/212' } } }
+    const named = says(facts({ base: fixed, skipped: [{ ref: 3, reason: 'base-red' }] }))
+    expect(named?.[0]).toContain('#212')
     expect(says(facts({ base: { unreadable: 'no mirror' }, skipped: [{ ref: 3, reason: 'base-red' }] }))).toEqual([
       'the base could not be read — no mirror; 1 ticket waits for it',
     ])
@@ -234,7 +240,7 @@ describe('whyNothingRuns', () => {
     expect(r?.roots).toHaveLength(1)
     expect(r?.roots[0]).toMatchObject({
       root: 'base-red',
-      sentence: 'main is red at a7148c1 (`pnpm test`); 3 tickets wait for it',
+      sentence: expect.stringContaining('main is red at a7148c1 (`pnpm test`); 3 tickets wait for it'),
     })
     expect(r?.roots[0]?.tickets.sort()).toEqual([2, 3, 9])
   })
