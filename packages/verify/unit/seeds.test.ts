@@ -332,3 +332,36 @@ describe('params in a seed (environment variables, LocalLibrary 2026-12-15)', ()
     expect(seedWith("taken-if: grep -qF '${project}' page.html\n")).toHaveProperty('reason')
   })
 })
+
+describe('repeats (#1875)', () => {
+  const file = (frontmatter: string, last = 'taken-if: node taken.ts --title "$title" --imprint "$imprint"') =>
+    parseSeedMd(
+      's/copy',
+      `---\nname: copy\ndescription: d\nparams:\n  title: t\n  imprint: i\n  note?: n\n${frontmatter}---\nmake it\n\n${last}\n`,
+    )
+  const why = (r: unknown) => (r as { reason?: string }).reason ?? ''
+
+  it('reads the param that tells one row from another', () => {
+    expect((file('repeats: imprint\n') as { repeats: string | null }).repeats).toBe('imprint')
+  })
+
+  it('is null when a seed does not say it', () => {
+    expect((file('') as { repeats: string | null }).repeats).toBeNull()
+  })
+
+  it('refuses a param that is not declared', () => {
+    expect(why(file('repeats: label\n'))).toContain('not a declared param')
+  })
+
+  it('refuses an optional param, since an empty value tells nothing apart', () => {
+    expect(why(file('repeats: note\n'))).toContain('optional')
+  })
+
+  it('refuses a seed that does not end in taken-if:, since the second line would never be skipped', () => {
+    expect(why(file('repeats: imprint\n', 'taken-when: the page shows the copy'))).toContain('taken-if:')
+  })
+
+  it('refuses a taken-if: that does not name the param, and says what to write', () => {
+    expect(why(file('repeats: imprint\n', 'taken-if: node taken.ts --title "$title"'))).toContain('filter on $imprint')
+  })
+})

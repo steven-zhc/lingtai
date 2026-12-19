@@ -1052,3 +1052,61 @@ describe('a chain through the port', () => {
     expect(h.sent).toEqual([])
   })
 })
+
+describe('a kind that repeats, asked for twice in one environment (#1875)', () => {
+  const copies: SeedEntry = {
+    ...seed,
+    name: 'copy',
+    params: { title: 'the book', imprint: 'which copy' },
+    repeats: 'imprint',
+    taken: { kind: 'if', command: 'copy-there "$title" "$imprint"' },
+  }
+
+  // One environment's rows: `blind` is a check that asks only whether a copy of the title is there.
+  const twoLines = async (blind: boolean) => {
+    const rows = new Set<string>()
+    const events: { kind: string; seed: string }[] = []
+    const h = harness(
+      [{ command: 'make-copy' }, { done: true }, { command: 'make-copy' }, { done: true }],
+      [],
+      { report: (e) => void events.push(e as { kind: string; seed: string }) },
+      Effect.succeed({ seeds: [copies], refused: [] }),
+      { copy: { title: 'Foundation', imprint: 'one' } },
+    )
+    h.deps.shell = (command, o) =>
+      Effect.sync(() => {
+        const p = o.params ?? {}
+        if (command === 'make-copy') {
+          rows.add(`${p['title']}/${p['imprint']}`)
+          return { exitCode: 0, timedOut: false }
+        }
+        const there = blind
+          ? [...rows].some((r) => r.startsWith(`${p['title']}/`))
+          : rows.has(`${p['title']}/${p['imprint']}`)
+        return { exitCode: there ? 0 : 1, timedOut: false }
+      })
+    const port = makeSeedPort(h.deps)
+    expect((await Effect.runPromise(port('copy', 's').pipe(Effect.result)))._tag).toBe('Success')
+    h.paramsRef.value = { copy: { title: 'Foundation', imprint: 'two' } }
+    expect((await Effect.runPromise(port('copy', 's').pipe(Effect.result)))._tag).toBe('Success')
+    return { events, rows }
+  }
+
+  it('a check that ignores the param skips the second line, and the port says so', async () => {
+    const { events, rows } = await twoLines(true)
+    expect(events.filter((e) => e.kind === 'took' || e.kind === 'skipped')).toEqual([
+      { kind: 'took', seed: 'copy' },
+      { kind: 'skipped', seed: 'copy' },
+    ])
+    expect([...rows]).toEqual(['Foundation/one'])
+  })
+
+  it('a check that names the param takes the second line as a second row', async () => {
+    const { events, rows } = await twoLines(false)
+    expect(events.filter((e) => e.kind === 'took' || e.kind === 'skipped')).toEqual([
+      { kind: 'took', seed: 'copy' },
+      { kind: 'took', seed: 'copy' },
+    ])
+    expect([...rows].sort()).toEqual(['Foundation/one', 'Foundation/two'])
+  })
+})

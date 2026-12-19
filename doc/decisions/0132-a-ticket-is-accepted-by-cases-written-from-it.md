@@ -307,7 +307,7 @@ supplies it as **seeds** (§12).
     data.** Each directory under `verify.seeds` holds a `SEED.md` and the files
     it uses (a command, SQL, a directory to copy). `SEED.md` opens with
     frontmatter — `name`, `description` (what it makes and when to use it),
-    `needs` and `params` — and its body tells the model that runs it how to make
+    `needs`, `params` and, for a kind that repeats, `repeats` — and its body tells the model that runs it how to make
     the state and, last, what the state looks like once it has taken. Lingtai
     knows no kind of data: SQL, a copied directory, the application's own API or
     CLI are all commands the body names.
@@ -372,6 +372,19 @@ supplies it as **seeds** (§12).
       its `taken-if:` is checked before it runs like any other. A second `given: attempt
       …` in one case therefore does not make the same project again, and does
       make a different one.
+    - **A kind that repeats names the param that tells one row from another.**
+      Two rows with the same visible attributes are normal for some kinds (a
+      book's copies), and a `taken-if:` that asks only "is there one like this"
+      skips the second `given:` that asks for another. Such a seed declares a
+      required param that tells the rows apart, its `taken-if:` names it, and
+      the frontmatter says `repeats: <param>` — read from the key, never from
+      a description's wording. The reader refuses `repeats:` that names no param,
+      an optional one, a seed not ending in `taken-if:`, or a `taken-if:` that
+      does not name it. `seed write` then tries such a seed as one use case with
+      two `given:` steps in one environment, the second asked for the first's
+      params except that one, and the second must take: a skip sends the agent
+      back, and a second line that did not vary the param proves nothing and
+      is not held against the seed. `seed run` and `verify init` run one line.
     - **A missing parent is said, never made.** A seed's own command that finds
       its parent's data absent exits 2 and names the seed to run first; a seed
       never makes its parent's data. When no seed makes a kind of data a chain
