@@ -148,6 +148,11 @@ export interface Page {
    */
   shown(ref: string): Effect.Effect<{ text: string; href: string; state: boolean }, PageError>
   /**
+   * The page's whole visible text: `document.body.innerText`. Unlike `shown` this is `innerText` on purpose: it leaves
+   * out hidden nodes, so `contains` means visible, and it applies `text-transform`, the page's own words as shown (0132 §2).
+   */
+  text(): Effect.Effect<string, PageError>
+  /**
    * `ref` is null only for `tab` (never names an element) and for a page `scroll`; the runner fails the other actions
    * before the call. `scroll` with a ref scrolls it into view; `tab` moves to the newest tab the page opened.
    */

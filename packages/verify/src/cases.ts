@@ -71,6 +71,22 @@ function expectedValue(raw: string): { value: string } | { reason: string } {
   return { value: v }
 }
 
+/**
+ * What a check reads (0132 §2). Quoted text is a label on the page and never the subject ("the line of "URL"" reads a
+ * line). The address is tested before the page and is the head noun: "the address", "the URL", "the address of the page
+ * now open"; the page is the whole description ("the page", "this page").
+ */
+export function subjectOf(description: string): 'page' | 'address' | 'thing' {
+  const bare = description.replace(/"[^"]*"|\u201c[^\u201d]*\u201d|`[^`]*`/g, ' ').trim()
+  const owner = String.raw`(?:(?:the|this)\s+)?(?:(?:current|open)\s+)?(?:(?:page|tab|browser)'?s?\s+)?`
+  const place = String.raw`(?:current\s+)?(?:page|tab|browser|window|(?:browser'?s?\s+)?(?:address|location|url)\s+bar)(?:\s+(?:now\s+open|open|shown))?`
+  const where = String.raw`(?:\s+(?:of|for|in|on|at|from)\s+(?:the|this)\s+${place})?`
+  // The whole description is the address (an element such as "the URL field" is a thing, however it is worded).
+  if (new RegExp(`^${owner}(?:address|url)(?:\\s+bar)?${where}\\s*[.:;,!]*$`, 'i').test(bare)) return 'address'
+  if (/^(?:the|this)\s+(?:whole\s+)?page(?:\s+(?:now\s+open|shown))?\s*[.:;,!]*$/i.test(bare)) return 'page'
+  return 'thing'
+}
+
 const OPERATORS_SENTENCE = 'check needs one of =, !=, contains, does not contain, matches, count ='
 
 function parseCheck(line: number, rest: string): Parsed {
@@ -111,6 +127,11 @@ function parseCheck(line: number, rest: string): Parsed {
   }
   if (found.op === 'count =' && !/^\d+$/.test(exp.value)) {
     return { reason: 'count = needs a non-negative integer' }
+  }
+  if (subjectOf(before) === 'page' && found.op !== 'contains' && found.op !== 'does not contain') {
+    return {
+      reason: `a check on the page takes "contains" or "does not contain" only: name a thing on the page to use ${found.op}`,
+    }
   }
   return {
     step: { kind: 'check', line, description: before, op: found.op, expected: exp.value },
