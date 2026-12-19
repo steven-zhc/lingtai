@@ -16,8 +16,8 @@
  * It is not a pass: it takes no conductor lock, appends no event, and prints what it spent as `verify run` does.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir, userInfo } from 'node:os'
+import { mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { userInfo } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 
 import { createRuntime } from '@lingtai/agent'
@@ -218,7 +218,7 @@ export const seedPrompt = (name: string, skill: string, draft: VerifyEnvironment
     `The environment, as drafted:\n${stringify({ [name]: draft })}`,
     [
       `You cannot write files: answer with the seed's files as text — a name and each file's path inside the seed directory (it will be created at ${seedsDir}/<name>/), SEED.md among them.`,
-      'The seed is tried from a directory outside the repository, so it must reach the application through its environment, {port:<name>} and the application’s own API, never through a path relative to its own directory.',
+      `The seed runs with its own directory, ${seedsDir}/<name>/, as the working directory, in a checkout of the project: the application's root is the checkout's root, so a relative path (a cd to the root, say) is fine. Reach the running application through its environment, {port:<name>}, or its own commands.`,
     ].join('\n'),
   ].join('\n\n')
 
@@ -860,6 +860,44 @@ const stageOf = (dir: string, name: string, files: readonly SeedFile[]): Effect.
     ),
   ).pipe(Effect.asVoid)
 
+/** Where the try puts the seed, seen from a test: whether the directory is there, putting it, taking it away. */
+export interface Staging {
+  readonly exists: (dir: string) => Effect.Effect<boolean, unknown>
+  readonly stage: (dir: string, name: string, files: readonly SeedFile[]) => Effect.Effect<void, unknown>
+  readonly unstage: (dir: string) => Effect.Effect<void, unknown>
+}
+
+const diskStaging: Staging = {
+  exists: (dir) =>
+    io(() => stat(dir)).pipe(
+      Effect.as(true),
+      Effect.catch((e) => (isCode(e, 'ENOENT') ? Effect.succeed(false) : Effect.fail(e))),
+    ),
+  stage: stageOf,
+  unstage: (dir) => io(() => rm(dir, { recursive: true, force: true })),
+}
+
+/**
+ * Runs `run` with the seed staged at `<seedsAt>/<name>/` and takes it away afterwards, whatever the try did: what lands
+ * is the write phase's own exclusive create, never this copy. A directory of that name already there is the branch's
+ * own: it is not staged over and not removed, and the seed could not be tried (2).
+ */
+export const tryStaged = (
+  staging: Staging,
+  seedsAt: string,
+  seed: { name: string; files: readonly SeedFile[] },
+  run: () => Effect.Effect<number, unknown>,
+): Effect.Effect<number, unknown> =>
+  Effect.gen(function* () {
+    const at = join(seedsAt, seed.name)
+    if (yield* staging.exists(at)) return 2
+    return yield* Effect.scoped(
+      Effect.acquireRelease(staging.stage(seedsAt, seed.name, seed.files), () =>
+        staging.unstage(at).pipe(Effect.ignore),
+      ).pipe(Effect.andThen(Effect.suspend(run))),
+    )
+  })
+
 export const realInitParts: InitParts = {
   refusal: () => {
     const how = interactivity(false)
@@ -896,45 +934,44 @@ export const realInitParts: InitParts = {
   }),
   agent: readerTurn,
   startEnvironment,
-  trySeed: (seed, draft, facts, envName, tally, abort) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        // Outside the repository, removed with the scope: the seed is tried before anything is written there.
-        const dir = yield* Effect.acquireRelease(
-          io(() => mkdtemp(join(tmpdir(), 'lingtai-init-seed-'))),
-          (d) => io(() => rm(d, { recursive: true, force: true })).pipe(Effect.ignore),
-        )
-        yield* stageOf(dir, seed.name, seed.files)
-        // A controller of the seed try's own: `verifySeed` aborts its controller on its own failures (model gone,
-        // environment dead), and that is not a person's Ctrl+C. Init's abort reaches it; its abort never reaches init's.
-        const own = new AbortController()
-        const forward = (): void => own.abort()
-        if (abort.signal.aborted) own.abort()
-        else abort.signal.addEventListener('abort', forward, { once: true })
-        yield* Effect.addFinalizer(() => Effect.sync(() => abort.signal.removeEventListener('abort', forward)))
-        const recipe: SeedParts['recipe'] = () =>
-          Effect.succeed({
-            project: facts.project,
-            root: facts.root,
-            environments: { [envName]: draft } as never,
-            seeds: dir,
-            seedModel: facts.seedModel,
-          })
-        return yield* verifySeed(
-          {
-            sentence: 'the example seed',
-            name: seed.name,
-            env: envName,
-            project: facts.project,
-            keep: false,
-            hold: false,
-            root: facts.root,
-          },
-          seedLiveWorld,
-          { ...realSeedParts, recipe, tally, abort: own },
-        )
-      }),
-    ),
+  trySeed: (seed, draft, facts, envName, tally, abort) => {
+    // The seed is tried where `seed run` runs it: `<worktree>/<seeds>/<name>`, in Lingtai's own init worktree.
+    const seedsAt = join(facts.root, facts.seeds)
+    return tryStaged(diskStaging, seedsAt, seed, () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          // A controller of the seed try's own: `verifySeed` aborts its controller on its own failures (model gone,
+          // environment dead), and that is not a person's Ctrl+C. Init's abort reaches it; its abort never reaches init's.
+          const own = new AbortController()
+          const forward = (): void => own.abort()
+          if (abort.signal.aborted) own.abort()
+          else abort.signal.addEventListener('abort', forward, { once: true })
+          yield* Effect.addFinalizer(() => Effect.sync(() => abort.signal.removeEventListener('abort', forward)))
+          const recipe: SeedParts['recipe'] = () =>
+            Effect.succeed({
+              project: facts.project,
+              root: facts.root,
+              environments: { [envName]: draft } as never,
+              seeds: facts.seeds,
+              seedModel: facts.seedModel,
+            })
+          return yield* verifySeed(
+            {
+              sentence: 'the example seed',
+              name: seed.name,
+              env: envName,
+              project: facts.project,
+              keep: false,
+              hold: false,
+              root: facts.root,
+            },
+            seedLiveWorld,
+            { ...realSeedParts, recipe, tally, abort: own },
+          )
+        }),
+      ),
+    )
+  },
   readRecipe: readIfThere,
   confirm: (message, signal) =>
     io(() => askConfirm(printOf(liveWorld).out.signal(message), 'a person', interactivity(false), false, signal)).pipe(

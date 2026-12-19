@@ -20,6 +20,8 @@ import {
   draftPrompt,
   parseDraft,
   parseSeed,
+  seedPrompt,
+  tryStaged,
   verifyInit,
   withNote,
 } from '../src/verify-init.ts'
@@ -393,6 +395,55 @@ describe('a draft that starts', () => {
     await run()
     expect(w.out.join('\n')).toContain('✗ seed empty did not take')
     expect(w.files.get(seedPath)).toContain('> Note: `lingtai verify init` tried this seed and it did not take')
+    // Written by the write phase, so it is among the paths added: a seed that did not take still lands.
+    expect(adds(w)[0]!.args).toContain('e2e/seeds/empty/SEED.md')
+    expect(w.out.join('\n')).not.toContain('left alone')
+  })
+})
+
+describe('the example seed is tried where seeds run (#1874)', () => {
+  const root = '/wt'
+  const at = '/wt/e2e/seeds/empty'
+  const staging = (present: boolean) => {
+    const calls: string[] = []
+    return {
+      calls,
+      staging: {
+        exists: (dir: string) => Effect.sync(() => (calls.push(`exists ${dir}`), present)),
+        stage: (dir: string, name: string) => Effect.sync(() => void calls.push(`stage ${dir} ${name}`)),
+        unstage: (dir: string) => Effect.sync(() => void calls.push(`unstage ${dir}`)),
+      },
+    }
+  }
+
+  it('stages at <worktree>/<seeds>/<name>, runs, and takes it away', async () => {
+    const { calls, staging: st } = staging(false)
+    const code = await Effect.runPromise(
+      tryStaged(st, `${root}/e2e/seeds`, SEED, () => Effect.sync(() => (calls.push('run'), 0))),
+    )
+    expect(code).toBe(0)
+    expect(calls).toEqual([`exists ${at}`, `stage ${root}/e2e/seeds empty`, 'run', `unstage ${at}`])
+  })
+
+  it('takes it away when the try fails', async () => {
+    const { calls, staging: st } = staging(false)
+    await expect(
+      Effect.runPromise(tryStaged(st, `${root}/e2e/seeds`, SEED, () => Effect.fail(new Error('boom')))),
+    ).rejects.toThrow()
+    expect(calls.at(-1)).toBe(`unstage ${at}`)
+  })
+
+  it('a seed of that name already on the branch is not staged over, not removed, and could not be tried', async () => {
+    const { calls, staging: st } = staging(true)
+    const code = await Effect.runPromise(tryStaged(st, `${root}/e2e/seeds`, SEED, () => Effect.succeed(0)))
+    expect(code).toBe(2)
+    expect(calls).toEqual([`exists ${at}`])
+  })
+
+  it('the prompt no longer says the seed runs outside the repository', () => {
+    const prompt = seedPrompt('web', 'SKILL', DRAFT as never, 'e2e/seeds')
+    expect(prompt).not.toContain('outside the repository')
+    expect(prompt).toContain('e2e/seeds/<name>/')
   })
 })
 
