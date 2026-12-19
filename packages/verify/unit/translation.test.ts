@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { STEP_TABLE } from '../src/cases.ts'
+import type { Step, UseCase } from '../src/cases.ts'
 import {
   type Browser,
   type Model,
@@ -31,6 +32,7 @@ import {
 } from '../src/index.ts'
 import { ACTION_WORDS, PAGE_ACTIONS, UPLOAD_REFUSAL } from '../src/ports.ts'
 import { ACT_SCHEMA, stepName } from '../src/run.ts'
+import { CASE_WRITING_RULES, RULES as FORM_RULES, unanchoredNegatives } from '../src/translation.ts'
 import { RULES } from '../src/translation.ts'
 
 const sentences = (text: string) => {
@@ -609,4 +611,70 @@ describe('tickets/1821 UC4 entries', () => {
       expect(entryStep({ hash: sentenceHash(sentence), sentence, step }, 1)).toHaveProperty('steps')
     })
   }
+})
+
+describe('the writing rules (#1880)', () => {
+  it('the form check names the three refusals, each with what to write, and allows count = 0', () => {
+    expect(FORM_RULES).toMatch(/names nothing a reader could point at/)
+    expect(FORM_RULES).toMatch(/name the element by its label or heading, quoted/)
+    expect(FORM_RULES).toMatch(/two subjects or two expected values/)
+    expect(FORM_RULES).toMatch(/write each as its own\s+sentence, with its own quoted value/)
+    expect(FORM_RULES).toMatch(/negative[^]*positive sentence/)
+    expect(FORM_RULES).toMatch(/count = 0`, which is allowed/)
+  })
+
+  it('the case writing rules say the expected value is copied from the ticket', () => {
+    expect(CASE_WRITING_RULES).toMatch(/word for word/)
+    expect(CASE_WRITING_RULES).toMatch(/waiting on you/)
+  })
+})
+
+describe('unanchoredNegatives (#1880)', () => {
+  const open = (line: number): Step => ({ kind: 'open', line, path: '/p' })
+  const check = (
+    line: number,
+    op: 'contains' | 'does not contain' | '=' | '!=' | 'count =',
+    expected: string,
+  ): Step => ({
+    kind: 'check',
+    line,
+    description: 'the page',
+    op,
+    expected,
+  })
+  const kase = (...steps: Step[]): UseCase => ({ name: 'UC', line: 1, steps })
+
+  it('refuses a negative first in a case', () => {
+    expect(unanchoredNegatives([kase(check(2, 'does not contain', 'x'))]).map((r) => r.line)).toEqual([2])
+  })
+  it('passes a negative after a positive check', () => {
+    expect(unanchoredNegatives([kase(open(2), check(3, 'contains', 'x'), check(4, 'does not contain', 'y'))])).toEqual(
+      [],
+    )
+  })
+  it('refuses a negative after a positive check and a later open, naming the open', () => {
+    const r = unanchoredNegatives([kase(open(2), check(3, 'contains', 'x'), open(4), check(5, '!=', 'y'))])
+    expect(r.map((x) => x.line)).toEqual([5])
+    expect(r[0]!.why).toMatch(/line 4/)
+  })
+  it('does not take an anchor from the previous case', () => {
+    const r = unanchoredNegatives([
+      kase(open(2), check(3, 'contains', 'x')),
+      kase(open(5), check(6, 'does not contain', 'y')),
+    ])
+    expect(r.map((x) => x.line)).toEqual([6])
+  })
+  it('passes count = 0 alone, which neither anchors nor needs one', () => {
+    expect(unanchoredNegatives([kase(open(2), check(3, 'count =', '0'))])).toEqual([])
+    expect(
+      unanchoredNegatives([kase(open(2), check(3, 'count =', '0'), check(4, 'does not contain', 'y'))]).length,
+    ).toBe(1)
+  })
+  it('counts an untranslated line before a negative as an anchor', () => {
+    expect(
+      unanchoredNegatives([
+        kase(open(2), { kind: 'untranslated', line: 3, sentence: 's' }, check(4, 'does not contain', 'y')),
+      ]),
+    ).toEqual([])
+  })
 })

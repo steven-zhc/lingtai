@@ -472,6 +472,21 @@ function badTranslation(line: number, text: string, sentence: string | undefined
   return null
 }
 
+/**
+ * How a person or the cases agent writes a check as a sentence (ADR 0132 §2): the cases prompt and the two prompts that
+ * rewrite lines carry it, so a sentence is written to be read by code before the form check sees it.
+ */
+export const CASE_WRITING_RULES = `Write each check as a sentence, by these rules:
+- Name the thing being read: an element by its label or heading, quoted ("the heading of the board", never "the screen" or "it").
+- A group of things is counted: say how many rows, cards or lines there are.
+- "The page" only ever contains or does not contain a quoted text.
+- Prefer a positive sentence. Say that there are none as a count of 0 ("the list has 0 rows").
+- A negative ("the page does not say ...") comes after a positive sentence about the same page, after the case's last open.
+- One thing per sentence: one subject and one expected value, so two things are two sentences.
+- An expected value is copied word for word from the ticket's own quoted text or use-case wording, with its case and
+  punctuation. You never see the page, so never paraphrase ("waiting on a person" for "waiting on you"). Where the ticket gives
+  no exact words, check a fragment it does quote, a count, or ask a question about how it looks.`
+
 export const RULES = `A step is one of these forms:
 - \`do: open /path\` or \`do: open /path at <W>×<H>\`: navigate to a path on the application.
 - \`do: <instruction>\`: ONE action on ONE element of the page (${actionList()}, choosing an option). ${UPLOAD_REFUSAL}
@@ -494,6 +509,15 @@ Rules:
   \`check: the line of "X" does not contain "Overdue"\`. Give each as its own item of \`steps\` with the same \`line\`, in the
   order the sentence says them. A \`look:\` question is asked so that YES means the sentence holds: keep the negation in it. Never split a \`look:\` question: a yes/no question with "and" in it stays one \`look:\`.
 - Write a negation as \`does not contain\` or \`!=\`, never as a yes/no.
+- Refuse a description that names nothing a reader could point at (the screen, it, the result, the text, the section, with no
+  label). Say in \`why\`: name the element by its label or heading, quoted. \`the page\` with \`contains\` or \`does not contain\`
+  is not vague.
+- Refuse a sentence that carries two subjects or two expected values that cannot be split into steps each with its own
+  subject and value ("the title and date are right" gives no value for either). Say in \`why\`: write each as its own
+  sentence, with its own quoted value. A sentence that can be split is split, never refused for its "and".
+- A negative (\`does not contain\`, \`!=\`) is only meaningful after a positive sentence about the same page, after the
+  case's last open: say what the page shows first, then what it does not. "There are none" is \`count = 0\`, which is allowed
+  and needs no sentence before it. Code refuses an unanchored negative, so do not refuse it yourself.
 - A sentence about something off the page (an email, a command line, a file) cannot be a step: refuse its line, and say why.
 - Translate nothing but the lines you are asked for. Do not rewrite a sentence. One sentence may give several \`steps\`
   items with the same \`line\`; every other line is in exactly one of \`refused\` and \`steps\`.`
@@ -580,4 +604,36 @@ export function translateMissing(
       costUsd: got.costUsd,
     }
   })
+}
+
+/**
+ * Negative checks with no positive check before them on the same page (0132 §2). A page starts at the case's start and
+ * after every `open`; `=`, `contains`, `matches` and a `count =` other than 0 anchor it, and `count = 0`, `look`, `do`,
+ * `style` and `given` neither anchor nor need one. A line the form check refused (`untranslated`) counts as an anchor, so
+ * a negative is not blamed for an anchor that is being rewritten. Run over the resolved cases the check is about to commit.
+ */
+export function unanchoredNegatives(useCases: readonly UseCase[]): { line: number; why: string }[] {
+  const out: { line: number; why: string }[] = []
+  for (const uc of useCases) {
+    let anchored = false
+    let since = `the start of the case "${uc.name}" (line ${uc.line})`
+    for (const st of uc.steps) {
+      if (st.kind === 'open') {
+        anchored = false
+        since = `the open of ${st.path} (line ${st.line})`
+      } else if (st.kind === 'untranslated') anchored = true
+      else if (st.kind === 'check') {
+        if (st.op === '=' || st.op === 'contains' || st.op === 'matches') anchored = true
+        else if (st.op === 'count =') {
+          if (st.expected.trim() !== '0') anchored = true
+        } else if (!anchored) {
+          out.push({
+            line: st.line,
+            why: `a negative with nothing positive before it on this page, since ${since}: add a sentence before it that quotes what the page shows (its heading, say), or say it as a count of 0`,
+          })
+        }
+      }
+    }
+  }
+  return out
 }

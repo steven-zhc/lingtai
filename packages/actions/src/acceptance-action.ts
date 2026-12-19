@@ -27,7 +27,10 @@ import { ANSWER_SCHEMAS, composePrompt, type CaseEdit, type PromptPart, type Tra
  */
 import { thePathForThisTicket } from '@lingtai/recipe'
 import {
+  CASE_WRITING_RULES,
   currentEntries,
+  resolve,
+  unanchoredNegatives,
   mergeEntries,
   parseSentences,
   readSeeds,
@@ -289,6 +292,9 @@ Write every step as one plain sentence in a \`- \` list item (only \`given:\` ke
 way a person would say it, naming what the page shows or does not show. You do not choose how a step is run: Lingtai
 translates each sentence into a runnable step, an action, a value compared by code or a question about the screen.
 Take the routes for the pages you open from the ticket and the design note, and invent none they do not name.
+
+${CASE_WRITING_RULES}
+
 **Derive each expected value from the ticket**, never from an implementation: you have none to read, and a value
 copied from the code the author is writing would only prove the code agrees with itself.
 
@@ -483,6 +489,8 @@ body, copied word for word, which is why the line changes**. An edit whose quota
 refused, and one refused edit refuses them all. Never change a line to describe what was built: the ticket is the only
 reason a case changes.
 
+${CASE_WRITING_RULES}
+
 Answer \`{"answer": "retranslate", "why": "...", "edits": [], "mistranslated": [...]}\` when a sentence is right and **the step
 it was translated to is wrong** (below: the runner runs those steps, not the sentences). Each is \`{"line": N, "why": "...",
 "quote": "..."}\`: the line, what is wrong with its step, and \`quote\`, the sentence of the ticket body, copied word for
@@ -526,6 +534,8 @@ of the cases as numbered below, what it is now (empty removes it; several lines 
 sentence of the person's answer below, copied word for word, which is why the line changes**. An edit whose quotation is
 not in the answer is refused, even if it is in the ticket, and one refused edit refuses them all. \`stand\` is not an
 answer here: the cases change to what was answered.
+
+${CASE_WRITING_RULES}
 
 ## The person's answer
 
@@ -795,6 +805,8 @@ export function makeAcceptanceAction(
           useCases: readonly SentenceUseCase[],
           requested: readonly number[],
           notes: ReadonlyMap<number, string> = new Map(),
+          // What the caller merges the answer into: the anchor rule runs over the whole merged file, not the asked lines.
+          existing: readonly StepEntry[] = [],
         ) =>
           Effect.gen(function* () {
             const sentenceAt = new Map(
@@ -803,8 +815,22 @@ export function makeAcceptanceAction(
               ),
             )
             const stepLines = new Set(sentenceAt.keys())
-            const none = { ok: true as const, refused: null, added: [] as StepEntry[], spent: null }
-            if (requested.length === 0) return none
+            if (requested.length === 0) {
+              // Nothing to translate, but an edit that removed an anchor still leaves a negative with none.
+              const bare = unanchoredNegatives(resolve(useCases, mergeEntries(useCases, existing, [], true))).map(
+                (u): Refusal => ({
+                  line: u.line,
+                  text: (text.split(/\r?\n/)[u.line - 1] ?? '').trim(),
+                  reason: u.why,
+                }),
+              )
+              return {
+                ok: true as const,
+                refused: bare.length === 0 ? null : bare,
+                added: [] as StepEntry[],
+                spent: null,
+              }
+            }
             const numbered = text
               .split(/\r?\n/)
               .map((l, i) => `${i + 1}: ${l}`)
@@ -856,16 +882,22 @@ export function makeAcceptanceAction(
               }
             }
             const added = entriesOf(read, sentenceAt)
+            const modelRefused = read.refused.map((r): Refusal => ({
+              line: r.line,
+              text: (lines[r.line - 1] ?? '').trim(),
+              reason: r.why,
+            }))
+            // A negative with nothing positive before it is code's to refuse (0132 §2): the model only sees asked lines.
+            const anchorRefused = unanchoredNegatives(
+              resolve(useCases, mergeEntries(useCases, existing, added, true)),
+            ).map((u): Refusal => ({ line: u.line, text: (lines[u.line - 1] ?? '').trim(), reason: u.why }))
+            const refused = [
+              ...modelRefused,
+              ...anchorRefused.filter((a) => !modelRefused.some((m) => m.line === a.line)),
+            ]
             return {
               ok: true as const,
-              refused:
-                read.refused.length === 0
-                  ? null
-                  : read.refused.map((r): Refusal => ({
-                      line: r.line,
-                      text: (lines[r.line - 1] ?? '').trim(),
-                      reason: r.why,
-                    })),
+              refused: refused.length === 0 ? null : refused,
               added,
               spent: spentHere as ActionSpent | null,
             }
@@ -1078,6 +1110,7 @@ export function makeAcceptanceAction(
                 now.useCases,
                 requested,
                 new Map(lines.map((m) => [m.line, m.why])),
+                before.filter((e) => !hashes.has(e.hash)),
               )
               spentHere = addSpent(spentHere, c.spent)
               if (!c.ok) return notFinished(c.why, spentHere)
@@ -1182,6 +1215,8 @@ export function makeAcceptanceAction(
               applied.text,
               parsedNow.useCases,
               untranslatedOf(parsedNow.useCases, existing).map((u) => u.line),
+              undefined,
+              existing,
             )
             spentHere = addSpent(spentHere, c.spent)
             if (!c.ok) return notFinished(c.why, spentHere)
@@ -1258,6 +1293,8 @@ export function makeAcceptanceAction(
               appliedAgain.text,
               parsedAgain.useCases,
               untranslatedOf(parsedAgain.useCases, existingAgain).map((u) => u.line),
+              undefined,
+              existingAgain,
             )
             spentHere = addSpent(spentHere, checkedAgain.spent)
             if (!checkedAgain.ok) return notFinished(checkedAgain.why, spentHere)
@@ -1343,6 +1380,8 @@ export function makeAcceptanceAction(
             cases,
             parsed.useCases,
             allSentenceLines(parsed.useCases),
+            undefined,
+            existingFirst,
           )
           spent = addSpent(spent, c.spent)
           if (!c.ok) return notFinished(c.why, spent)
@@ -1397,6 +1436,8 @@ export function makeAcceptanceAction(
             cases,
             parsed.useCases,
             allSentenceLines(parsed.useCases),
+            undefined,
+            existingFirst,
           )
           spent = addSpent(spent, c.spent)
           if (!c.ok) return notFinished(c.why, spent)
