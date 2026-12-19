@@ -78,11 +78,10 @@ function expectedValue(raw: string): { value: string } | { reason: string } {
  */
 export function subjectOf(description: string): 'page' | 'address' | 'thing' {
   const bare = description.replace(/"[^"]*"|\u201c[^\u201d]*\u201d|`[^`]*`/g, ' ').trim()
-  if (
-    /^(?:the\s+|this\s+|current\s+)?(?:(?:page|tab)'?s?\s+)?(?:address|url)\b/i.test(bare) ||
-    /\b(?:address|url)\s+of\s+(?:the|this)\s+(?:page|tab)\b/i.test(bare)
-  )
-    return 'address'
+  const owner = String.raw`(?:(?:the|this)\s+)?(?:(?:current|open)\s+)?(?:(?:page|tab|browser)'?s?\s+)?`
+  const where = String.raw`(?:\s+(?:of|for)\s+(?:the|this)\s+(?:current\s+)?(?:page|tab)(?:\s+(?:now\s+open|open|shown))?)?`
+  // The whole description is the address (an element such as "the URL field" is a thing, however it is worded).
+  if (new RegExp(`^${owner}(?:address|url)${where}\\s*[.:;,!]*$`, 'i').test(bare)) return 'address'
   if (/^(?:the|this)\s+(?:whole\s+)?page(?:\s+(?:now\s+open|shown))?\s*[.:;,!]*$/i.test(bare)) return 'page'
   return 'thing'
 }

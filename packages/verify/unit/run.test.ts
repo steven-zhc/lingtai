@@ -443,6 +443,29 @@ describe('check:', () => {
     expect(r.prompts[0]).not.toContain('Page address:')
   })
 
+  it.each(['the URL field', 'the label showing the URL of the page'])(
+    'a url answer for "%s" is a misread',
+    async (d) => {
+      const u = answer({ found: true, value: 'http://x/profile', ref: 'url', reason: '' })
+      const r = await run(`## a\n- check: ${d} does not contain "Overdue"`, {
+        answers: [u, u],
+        page: { url: 'http://x/profile' },
+      })
+      const step = r.summary.results[0]!.steps[0]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('misread')
+    },
+  )
+
+  it('a url answer for "the current URL" is the address', async () => {
+    const u = answer({ found: true, value: 'http://x/profile', ref: 'url', reason: '' })
+    const r = await run('## a\n- check: the current URL contains "profile"', {
+      answers: [u],
+      page: { url: 'http://x/profile' },
+    })
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+
   it('the prompt carries the page address only when the description names it', async () => {
     const u = answer({ found: true, value: 'http://x/p/demo/pr', ref: 'url', reason: '' })
     const thing = await run('## a\n- check: the line of "X" contains "demo"', { answers: [u, u] })
