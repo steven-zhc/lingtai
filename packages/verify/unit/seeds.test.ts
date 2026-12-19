@@ -10,6 +10,8 @@ description: a signed-in user, for any case that needs one
 params:
   balance: a number, default 0
   count: 3
+run: make-account --balance "$balance"
+taken-if: check-account --balance "$balance"
 ---
 Create the user, then sign in.
 
@@ -28,35 +30,75 @@ describe('parseSeedMd', () => {
       repeats: null,
       body: "Create the user, then sign in.\n\nLast: the page shows the user's name.\n",
       dir: 'e2e/seeds/account',
-      taken: null,
+      run: 'make-account --balance "$balance"',
+      takenIf: 'check-account --balance "$balance"',
+      takenWhen: null,
     })
   })
 
-  const withBody = (body: string) => parseSeedMd('s/a', `---\nname: a\ndescription: d\n---\n${body}`)
+  const CMDS = 'run: make {run:dir}\ntaken-if: check "$x"  \n'
+  const withBody = (body: string, extra = '') =>
+    parseSeedMd('s/a', `---\nname: a\ndescription: d\n${CMDS}${extra}---\n${body}`)
 
-  it('the last non-blank line taken-if: is a command, taken-when: a description', () => {
-    expect(withBody('Do it.\ntaken-if: curl -f {run:dir}/x  \n\n')).toMatchObject({
-      taken: { kind: 'if', command: 'curl -f {run:dir}/x' },
+  it('run: and taken-if: are commands of the frontmatter, taken-when: is an optional sentence', () => {
+    expect(withBody('Do it.\n')).toMatchObject({ run: 'make {run:dir}', takenIf: 'check "$x"', takenWhen: null })
+    expect(withBody('Do it.\n', 'taken-when: the page shows "Ann"\n')).toMatchObject({
+      takenWhen: 'the page shows "Ann"',
     })
-    expect(withBody('Do it.\ntaken-when: the page shows "Ann"\n')).toMatchObject({
-      taken: { kind: 'when', description: 'the page shows "Ann"' },
-    })
-    expect(withBody('Do it.\ntaken-if: x\n')).toMatchObject({ body: 'Do it.\ntaken-if: x\n' })
   })
 
-  it('a taken- line that is neither form, or has nothing after the colon, refuses the seed', () => {
-    for (const line of ['taken-if:', 'taken-when:   ', 'taken-unless: x', 'taken-if x', 'taken-']) {
-      const r = withBody(`Do it.\n${line}\n`)
-      expect(r, line).toMatchObject({ dir: 's/a', reason: expect.stringContaining(line.trim()) })
+  it('a seed without run: is refused by name, saying what to write', () => {
+    const r = parseSeedMd('s/a', '---\nname: a\ndescription: d\ntaken-if: check\n---\nDo it.\n')
+    expect(r).toEqual({
+      dir: 's/a',
+      reason:
+        'the frontmatter has no run: — write run: <the command that makes the data>, answering {"made": true, "message": …} on its last stdout line',
+    })
+  })
+
+  it('a seed without taken-if: is refused by name, saying what to write', () => {
+    const r = parseSeedMd('s/a', '---\nname: a\ndescription: d\nrun: make\n---\nDo it.\n')
+    expect(r).toEqual({
+      dir: 's/a',
+      reason:
+        'the frontmatter has no taken-if: — write taken-if: <the command that says whether it is there>, answering {"taken": true|false, "message": …} on its last stdout line',
+    })
+  })
+
+  it('an empty or non-text run:, taken-if: or taken-when: is refused', () => {
+    for (const bad of ['run:\n', 'taken-if: ""\n']) {
+      const r = parseSeedMd('s/a', `---\nname: a\ndescription: d\nrun: make\ntaken-if: check\n${bad}---\nx\n`)
+      expect(r, bad).toHaveProperty('reason')
+    }
+    expect(withBody('x\n', 'taken-when: ""\n')).toHaveProperty('reason', expect.stringContaining('taken-when'))
+  })
+
+  it('a bare YAML word is not a command: taken-if: true is refused, saying to quote it', () => {
+    const r = parseSeedMd('s/a', '---\nname: a\ndescription: d\nrun: make\ntaken-if: true\n---\nx\n')
+    expect(r).toEqual({
+      dir: 's/a',
+      reason: expect.stringContaining('taken-if: is not a command: YAML read true as boolean'),
+    })
+    expect(parseSeedMd('s/a', '---\nname: a\ndescription: d\nrun: [a]\ntaken-if: check\n---\nx\n')).toHaveProperty(
+      'reason',
+      expect.stringContaining('as a list'),
+    )
+  })
+
+  it('an old-format seed whose body ends in taken-if: or taken-when: is refused, saying to move it into the frontmatter', () => {
+    for (const line of ['taken-if: curl -f {run:dir}/x', 'taken-when: the page shows "Ann"']) {
+      const r = withBody(`Do it.\n${line}\n\n`)
+      expect(r, line).toMatchObject({ dir: 's/a', reason: expect.stringContaining('move it there') })
+      expect((r as { reason: string }).reason).toContain(line)
     }
   })
 
   it('a taken- line that is not the last line is prose', () => {
-    expect(withBody('taken-if: x\nand then more\n')).toMatchObject({ taken: null })
+    expect(withBody('taken-if: x\nand then more\n')).toMatchObject({ name: 'a' })
   })
 
   it('params absent is {}', () => {
-    const r = parseSeedMd('s/a', '---\nname: a\ndescription: d\n---\nbody')
+    const r = parseSeedMd('s/a', '---\nname: a\ndescription: d\nrun: make\ntaken-if: check\n---\nbody')
     expect(r).toMatchObject({ params: {}, body: 'body' })
   })
 
@@ -100,7 +142,10 @@ const run = (files: Files, root = 'e2e/seeds') =>
 
 describe('optional params and one-of', () => {
   const front = (params: string, extra = '') =>
-    parseSeedMd('s/a', `---\nname: a\ndescription: d\nparams:\n${params}\n${extra}---\nmake it\n`)
+    parseSeedMd(
+      's/a',
+      `---\nname: a\ndescription: d\nrun: make\ntaken-if: check\nparams:\n${params}\n${extra}---\nmake it\n`,
+    )
   const why = (r: unknown) => (r as { reason?: string }).reason ?? ''
 
   it('strips ? and records the param as optional, never storing the ?', () => {
@@ -179,8 +224,8 @@ describe('readSeeds', () => {
 })
 
 describe('needs', () => {
-  const md = (name: string, needs: string, last = 'taken-if: true') =>
-    `---\nname: ${name}\ndescription: d\n${needs}---\nDo it.\n${last}\n`
+  const md = (name: string, needs: string) =>
+    `---\nname: ${name}\ndescription: d\nrun: make\ntaken-if: check\n${needs}---\nDo it.\n`
   const parse = (needs: string) => parseSeedMd('s/a', md('a', needs))
 
   it('is read as a list, once each in the order written; absent and [] are no needs', () => {
@@ -216,7 +261,7 @@ describe('needs', () => {
     }
   }
 
-  it('a seed that needs a seed ending in taken-if: is listed', async () => {
+  it('a seed that needs a seed is listed', async () => {
     const r = await read({ project: md('project', ''), ticket: md('ticket', 'needs: [project]\n') })
     expect(r).toEqual({ seeds: ['project', 'ticket'], refused: {} })
   })
@@ -226,21 +271,18 @@ describe('needs', () => {
     expect(r.refused).toEqual({ ticket: 'needs names "project", which is no seed under verify.seeds' })
   })
 
+  it('a seed whose needed seed carries taken-when: is refused, since only the lowest seed’s is checked', async () => {
+    const r = await read({
+      project: md('project', 'taken-when: the dashboard lists the project\n'),
+      ticket: md('ticket', 'needs: [project]\n'),
+    })
+    expect(r.seeds).toEqual(['project'])
+    expect(r.refused['ticket']).toContain('needs "project", which carries taken-when:')
+  })
+
   it('a folder with no SEED.md is no seed', async () => {
     const r = await read({ ticket: md('ticket', 'needs: [helpers]\n') }, ['helpers', 'ticket'])
     expect(r.refused.ticket).toContain('which is no seed')
-  })
-
-  it('a needed seed ending in taken-when: or nothing refuses the seed', async () => {
-    const r = await read({
-      a: md('a', 'needs: [w, n]\n'),
-      b: md('b', 'needs: [n]\n'),
-      w: md('w', '', 'taken-when: x'),
-      n: md('n', '', 'Done.'),
-    })
-    expect(r.seeds).toEqual(['n', 'w'])
-    expect(r.refused.a).toBe('needs "w", which ends in taken-when: — a needed seed must end in taken-if:')
-    expect(r.refused.b).toBe('needs "n", which ends in nothing — a needed seed must end in taken-if:')
   })
 
   it('a refused seed refuses the seed that needs it, through a chain, whichever is read first', async () => {
@@ -279,10 +321,10 @@ describe('needs', () => {
     expect(r.refused.d).toBe(`needs "a", which is refused: ${r.refused.a}`)
   })
 
-  it('a seed needing a seed that is refused for its own needs says so, though it also lacks taken-if:', async () => {
+  it('a seed needing a seed that is refused for its own needs says so', async () => {
     const r = await read({
       attempt: md('attempt', 'needs: [ticket]\n'),
-      ticket: md('ticket', 'needs: [gone]\n', 'Done.'),
+      ticket: md('ticket', 'needs: [gone]\n'),
     })
     expect(r.refused.ticket).toBe('needs names "gone", which is no seed under verify.seeds')
     expect(r.refused.attempt).toBe(`needs "ticket", which is refused: ${r.refused.ticket}`)
@@ -295,49 +337,41 @@ describe('needs', () => {
 })
 
 describe('params in a seed (environment variables, LocalLibrary 2026-12-15)', () => {
-  const seedWith = (body: string, params = '  project: the project\n') =>
-    parseSeedMd('s/a', `---\nname: a\ndescription: d\nparams:\n${params}---\n${body}`)
-  it('accepts "$name" in a fenced command and in taken-if', () => {
-    expect(seedWith('```sh\nmake "$project"\n```\ntaken-if: node taken.ts --project "$project"\n')).toMatchObject({
-      name: 'a',
-    })
+  const seedWith = (run: string, params = '  project: the project\n', body = 'Makes it.\n') =>
+    parseSeedMd(
+      's/a',
+      `---\nname: a\ndescription: d\nparams:\n${params}run: ${JSON.stringify(run)}\ntaken-if: check\n---\n${body}`,
+    )
+  it('accepts a command that reads its param from the environment, however it is written', () => {
+    for (const run of [
+      'node make.ts --project "$project"',
+      `python3 -c "import os; os.environ['project']"`,
+      "grep -qF '>$project</a>' page.html",
+    ]) {
+      expect(seedWith(run), run).toMatchObject({ name: 'a', run })
+    }
   })
   it('refuses a param name that cannot be an environment variable, saying what it may be', () => {
-    expect(seedWith('make\n', '  due-back: the date\n')).toEqual({
+    expect(seedWith('make', '  due-back: the date\n')).toEqual({
       dir: 's/a',
       reason: expect.stringMatching(/^params\.due-back is not a param name: lower-case letters, digits and "_"/),
     })
-    expect(seedWith('make\n', '  Book: the title\n')).toHaveProperty('reason')
+    expect(seedWith('make', '  Book: the title\n')).toHaveProperty('reason')
   })
-  it('refuses {param:x} in a command or in taken-if, and says to write "$x"', () => {
-    expect(seedWith('```sh\nmake {param:project}\n```\n')).toEqual({
-      dir: 's/a',
-      reason:
-        '{param:project} is in a command: params are not written into the text, they are set as environment variables — write "$project"',
-    })
-    expect(seedWith('make\ntaken-if: node taken.ts {param:project}\n')).toHaveProperty('reason')
-  })
-  it('reads only what runs: prose may mention {param:…} and quote $project as it likes', () => {
+  it('reads no text of the body: prose may mention {param:…} and quote $project as it likes', () => {
     expect(
-      seedWith(
-        'Each `{param:…}` used to be replaced; now write \'$project\' in double quotes.\n\ntaken-if: test -n "$project"\n',
-      ),
-    ).toMatchObject({ name: 'a' })
-  })
-  it('refuses $name inside single quotes in a command, where the shell would not expand it', () => {
-    expect(seedWith("```sh\ngrep -qF '>$project</a>' page.html\n```\n")).toEqual({
-      dir: 's/a',
-      reason: '$project is inside single quotes, where the shell does not expand it: write "$project"',
+      seedWith('make', '  project: p\n', "Each `{param:…}` used to be replaced; now write '$project'.\n"),
+    ).toMatchObject({
+      name: 'a',
     })
-    expect(seedWith("taken-if: grep -qF '${project}' page.html\n")).toHaveProperty('reason')
   })
 })
 
 describe('repeats (#1875)', () => {
-  const file = (frontmatter: string, last = 'taken-if: node taken.ts --title "$title" --imprint "$imprint"') =>
+  const file = (frontmatter: string) =>
     parseSeedMd(
       's/copy',
-      `---\nname: copy\ndescription: d\nparams:\n  title: t\n  imprint: i\n  note?: n\n${frontmatter}---\nmake it\n\n${last}\n`,
+      `---\nname: copy\ndescription: d\nparams:\n  title: t\n  imprint: i\n  note?: n\nrun: make\ntaken-if: check\n${frontmatter}---\nmake it\n`,
     )
   const why = (r: unknown) => (r as { reason?: string }).reason ?? ''
 
@@ -355,13 +389,5 @@ describe('repeats (#1875)', () => {
 
   it('refuses an optional param, since an empty value tells nothing apart', () => {
     expect(why(file('repeats: note\n'))).toContain('optional')
-  })
-
-  it('refuses a seed that does not end in taken-if:, since the second line would never be skipped', () => {
-    expect(why(file('repeats: imprint\n', 'taken-when: the page shows the copy'))).toContain('taken-if:')
-  })
-
-  it('refuses a taken-if: that does not name the param, and says what to write', () => {
-    expect(why(file('repeats: imprint\n', 'taken-if: node taken.ts --title "$title"'))).toContain('filter on $imprint')
   })
 })

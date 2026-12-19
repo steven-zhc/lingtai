@@ -529,25 +529,25 @@ lingtai seed list [--project <p>] [--here] [--json] [--no-color]
   line per param — with a blank line between seeds; a directory that was
   refused follows as a thing of its own, marked ✗, with the reason as its
   fact. With --json, one `seed list` document: `seeds` (name, description,
-  dir, needs, params, taken) and `refused` (dir, reason); the recipe or the
-  seeds unreadable is an `error` document and exit 2. Starts no environment,
-  calls no model, takes no lock and appends no event. Exits 0 when the seeds
-  were read (none prints `no seeds`), 2 when the recipe or the seeds could not
-  be read.
+  dir, needs, params, run, takenIf, takenWhen) and `refused` (dir, reason);
+  the recipe or the seeds unreadable is an `error` document and exit 2. Starts
+  no environment, calls no model, takes no lock and appends no event. Exits 0
+  when the seeds were read (none prints `no seeds`), 2 when the recipe or the
+  seeds could not be read.
 
 lingtai seed show <name> [--project <p>] [--here] [--json] [--no-color]
   Prints one seed, read as `seed list` reads it: its name as the heading, its
   description under it, then as facts its dir (relative to the checkout),
   needs (`none` when it has none), each param under its own name (`params
-  none` when it has none) and how Lingtai checks that it took (`taken-if`,
-  `taken-when` or `taken` for the last command's exit), then the body of its
-  SEED.md as written under a `SEED.md` heading. An unknown name, or one whose
-  directory was refused, is answered as `seed run --name` answers it, with the
-  list after it, and exits 2. With --json, one `seed show` document with the
-  seed and its `body`; an unknown or refused name, or an unreadable recipe or
-  seeds, is an `error` document (codes `unknown-seed`, `refused-seed`,
-  `recipe`, `seeds-unreadable`) on stdout and exit 2, with nothing on stderr.
-  Starts no environment, calls no model, takes no lock and appends no event.
+  none` when it has none) and the commands Lingtai calls (`run`, `taken-if`,
+  and `taken-when` when it has one), then the body of its SEED.md as written
+  under a `SEED.md` heading. An unknown name, or one whose directory was
+  refused, is answered as `seed run --name` answers it, with the list after
+  it, and exits 2. With --json, one `seed show` document with the seed and its
+  `body`; an unknown or refused name, or an unreadable recipe or seeds, is an
+  `error` document (codes `unknown-seed`, `refused-seed`, `recipe`,
+  `seeds-unreadable`) on stdout and exit 2, with nothing on stderr. Starts no
+  environment, calls no model, takes no lock and appends no event.
 
 Optional params and alternatives: a param is required unless its name ends in
 `?` in the SEED.md (`closed?:`), and `one-of: [a, b]` makes the members

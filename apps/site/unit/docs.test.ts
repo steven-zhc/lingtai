@@ -255,7 +255,7 @@ describe('seeds is chapter 10, how a given: line gets its data', () => {
     ).toEqual([
       'One kind of data, one seed',
       'Seeds linked together are the data model',
-      'Why the check names its params',
+      'Why a check answers for its params',
       'Write one, try one',
       'When a seed does not take',
       'Next',
@@ -265,19 +265,20 @@ describe('seeds is chapter 10, how a given: line gets its data', () => {
     }
   })
 
-  it('says a needed seed must end in taken-if:, in both languages', async () => {
+  it('says a seed is run: and taken-if: answering one JSON line, in both languages', async () => {
     for (const file of ['seeds.md', 'zh/seeds.md']) {
       const body = await readFile(path.join(docRoot, file), 'utf8')
-      expect(body).toMatch(/needs.*taken-if:/)
+      expect(body).toMatch(/run:[\s\S]*taken-if:/)
+      for (const answer of ['"taken"', '"made"', '"is_error"']) expect(body).toContain(answer)
     }
   })
 
-  it("shows an app's own seed, not Lingtai's, whose check names its param", async () => {
+  it("shows an app's own seed, not Lingtai's, whose commands are in the frontmatter and read its param", async () => {
     // The example is a bookstore on purpose: Lingtai's own project/ticket/attempt
     // read as the tool, not as the application under test.
     for (const file of ['seeds.md', 'zh/seeds.md']) {
       const body = await readFile(path.join(docRoot, file), 'utf8')
-      expect(body).toMatch(/```markdown\n---\nname: store\n[\s\S]*?taken-if: .*"\$store"\n```/)
+      expect(body).toMatch(/```markdown\n---\nname: store\n[\s\S]*?run: .*"\$store"\ntaken-if: .*"\$store"\n---\n/)
       expect(body).toContain('chain: store → book → order')
     }
   })

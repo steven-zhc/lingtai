@@ -11,6 +11,7 @@ import type { JudgeReply, Proposal } from '@lingtai/domain'
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
+import { NotThere } from '../lib/answer.ts'
 import { NeedsFirst, readClaim, toError, type SeedEnv } from '../lib/seeds.ts'
 import type { TakenEnv } from '../lib/taken.ts'
 
@@ -150,7 +151,7 @@ type Row = { type: string; data: any }
 /** The ticket's attempt is routed to a person on its `pass-` stream and the ticket's own stream holds the `WaitStarted` for it. */
 export const waitTaken = (a: WaitArgs, env: TakenEnv) =>
   Effect.gen(function* () {
-    const fail = (message: string) => Effect.fail(new Error(message))
+    const fail = (message: string) => Effect.fail(new NotThere(message))
     if ((yield* readProjectEffect(a.project, env.store)) === null) {
       return yield* fail(`project ${a.project} is not registered`)
     }

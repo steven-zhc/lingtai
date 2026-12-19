@@ -59,7 +59,9 @@ const FACTS: Omit<InitFacts, 'root'> = {
 const DRAFT = { start: 'node serve.js', ports: { web: 'free' }, ready: 'http://127.0.0.1:{port:web}/' }
 const SEED = {
   name: 'empty',
-  files: [{ path: 'SEED.md', text: '---\nname: empty\ndescription: nothing\n---\nrun it\n' }],
+  files: [
+    { path: 'SEED.md', text: '---\nname: empty\ndescription: nothing\nrun: make\ntaken-if: check\n---\nrun it\n' },
+  ],
 }
 const ISO = '2026-12-07T10:00:00.000Z'
 const BACKUP = `${RECIPE_PATH_AT}.${ISO}.bak`
@@ -632,16 +634,12 @@ describe('what the agent answered', () => {
     expect(withNote(SEED.files, 'it did not take')[0]!.text).toMatch(/> Note: .* did not take/)
   })
 
-  it('a note keeps the seed’s own taken-if the last line, so the check still holds', () => {
-    const text = '---\nname: empty\ndescription: nothing\n---\nrun it\n\ntaken-if: curl -f http://x/\n'
+  it('a note is appended to the body, and the seed’s commands in the frontmatter still hold', () => {
+    const text = '---\nname: empty\ndescription: nothing\nrun: make\ntaken-if: curl -f http://x/\n---\nrun it\n'
     const noted = withNote([{ path: 'SEED.md', text }], 'it did not take')[0]!.text
     expect(noted).toContain('> Note:')
-    expect(parseSeedMd('/s/empty', noted)).toMatchObject({ taken: { kind: 'if', command: 'curl -f http://x/' } })
-    const when = withNote(
-      [{ path: 'SEED.md', text: text.replace('taken-if: curl -f http://x/', 'taken-when: a page') }],
-      'x',
-    )
-    expect(parseSeedMd('/s/empty', when[0]!.text)).toMatchObject({ taken: { kind: 'when' } })
+    expect(noted.trimEnd().split('\n').at(-1)).toMatch(/^> Note:/)
+    expect(parseSeedMd('/s/empty', noted)).toMatchObject({ run: 'make', takenIf: 'curl -f http://x/' })
   })
 
   it('two entries for one file are refused, aliases and case included', () => {

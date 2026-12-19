@@ -1,16 +1,18 @@
 /**
- * How a `given:` line is run (ADR 0132 §12, #1698): a model that has no tools reads the seed's `SEED.md` body and the
- * line's sentence, and proposes one shell command at a time; the host runs each one and gives the result back, until
- * the model says it is done or a bound is hit. This is the `Seed` port, and it knows nothing of Lingtai or of the
- * sandbox: the model, the shell, the seeds, the bill and the log are all handed in.
+ * How a `given:` line is run (ADR 0132 §12, #1878): Lingtai calls each seed's two commands and reads what they answer.
+ * For each seed of the chain, parents first, it calls `taken-if:` (taken: skip the seed), then `run:`, then `taken-if:`
+ * again (anything but taken is a seed that did not take). Each command answers one JSON line on the last line of its
+ * stdout, read by `readAnswer`; no model runs a seed. The one model call of a line is the params call, which chooses
+ * every seed's params from the sentence. This is the `Seed` port, and it knows nothing of Lingtai or of the sandbox:
+ * the model, the shell, the seeds, the bill and the log are all handed in.
  *
  * **Every `ask` is followed by exactly one `spent`**, as the runner does (`run.ts`): the host's bill is one receipt per
  * `unmade` answer, and an `ask` without its `spent` makes a later real receipt be dropped.
  *
- * Three bounds per line, each named when it ends the line: 20 turns (a `done` answer is one), the environment's
- * `timeout` (checked before every model call and again after it, since a call is not aborted at the deadline: an aborted
- * call is read as an unavailable model and stops the whole run), and $0.50 (checked after every call, a `done` included).
- * An answer that arrives past a bound is not acted on, whatever it says.
+ * The environment's `timeout` bounds the whole line, the params call included: it is checked before every call and
+ * again after the params call, since a model call is not aborted at the deadline (an aborted call is read as an
+ * unavailable model and stops the whole run). An `is_error` answer is red, with the command's own message: it is never
+ * read as "not there".
  */
 import { randomUUID } from 'node:crypto'
 
@@ -28,41 +30,20 @@ import {
   SeedFailed,
   SeedNotTaken,
 } from './ports.ts'
-import { namesAParam } from './seed-lint.ts'
+import { readAnswer } from './seed-answer.ts'
 import type { RefusedSeed, Seed as SeedEntry } from './seeds.ts'
 
-export const SEED_MAX_TURNS = 20
 export const SEED_MAX_USD = 0.5
-/** What of an earlier command's output the next prompt carries; the log has all of it. */
+/** What of a command's stdout is kept for reading its answer; the log has all of it, both streams. */
 export const SEED_OUTPUT_TAIL = 16_000
 
 /** Said in `seeds.log` and in the case's result when any port is `/tcp`: the shell's network is then not the declared ports. */
 export const TCP_SENTENCE = 'every port on this machine was reachable: the environment declares a /tcp port'
 
-export const SEED_SYSTEM = `You make the state an acceptance test needs, by running shell commands one at a time.
-You are given a seed (instructions for making one kind of state) and a sentence saying what state this test needs.
-Each turn, answer with the next single shell command to run, and done false; or, when the state exists, done true and a one-line note.
-The command runs with sh in the seed's directory, which you may read and cannot write. You may write only under the run directory.
-The network reaches only the ports named below, over HTTP through a proxy. Your earlier commands, their exit codes and their output are given.
-The params are already chosen: use them, and do not choose others from the sentence.
-Every param is an environment variable of its own name in each command: write "$name", in double quotes, never inside single quotes and never retyping its value.
-A command that exits non-zero is not the end: read its output and try again. Never print or invent credentials.
-When this seed's own instructions cannot be carried out with these params (something they rest on does not exist, say), answer done false, an empty command, and a note saying why: that ends the line, and the note is what the seed's author reads. Never stop because the seed does not make the whole state of the sentence: when it is one link of a chain, the seeds after it make the rest.`
-
-export const SEED_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    done: { type: 'boolean', description: 'true when the state exists and nothing more needs running' },
-    command: {
-      type: 'string',
-      description: 'the next shell command; empty when done, or when the state cannot be made',
-    },
-    note: { type: 'string', description: 'one line: what this command does, or, when done, what state now exists' },
-  },
-  required: ['done', 'command', 'note'],
-}
-
-/** What the host's shell says about one command. A shell that could not be run at all fails with why. */
+/**
+ * What the host's shell says about one command. A shell that could not be run at all fails with why. `onOutput` is
+ * handed both streams, for the log; `stdout` is the tail of stdout alone, which is where an answer is read from.
+ */
 export type SeedShell = (
   command: string,
   options: {
@@ -72,13 +53,13 @@ export type SeedShell = (
     /** The seed's params, each set as an environment variable of its own name before `command` runs. */
     params?: Readonly<Record<string, string>>
   },
-) => Effect.Effect<{ exitCode: number | null; timedOut: boolean }, SeedFailed>
+) => Effect.Effect<{ exitCode: number | null; timedOut: boolean; stdout: string }, SeedFailed>
 
 export interface SeedLoopDeps {
   model: Model
   spent: Spent
   seedModel: string
-  /** Names this run's calls: `verify:${runStamp}:seed:${n}:params` and `…:seed:${n}:${seed}:${turn}`. */
+  /** Names this run's calls: `verify:${runStamp}:seed:${n}:params`. */
   runStamp: string
   signal: AbortSignal
   /** Read once, when the first `given:` runs; a failure is every line's. */
@@ -101,66 +82,9 @@ export interface SeedLoopDeps {
   now?: () => number
 }
 
-interface Turn {
-  command: string
-  exitCode: number | null
-  timedOut: boolean
-  output: string
-  cut: boolean
-}
-
 const baseName = (dir: string): string => dir.replace(/\/+$/, '').split('/').pop() ?? ''
 
 const money = (usd: number): string => `$${usd.toFixed(2)}`
-
-/** The prompt of one turn: a fresh run has no memory, so every earlier turn is in it. */
-export const seedPrompt = (
-  seed: SeedEntry,
-  sentence: string,
-  vars: SeedLoopDeps['vars'] & { params?: Readonly<Record<string, string>> },
-  turns: readonly Turn[],
-  /** The seeds this one is made for, when it is a parent in a chain: it makes its own part and nothing more. */
-  dependents: readonly string[] = [],
-): string => {
-  const params = Object.entries(vars.params ?? {}).map(([name, value]) => `- ${name}: ${value}`)
-  const ports = Object.entries(vars.ports).map(([name, port]) => `- ${name}: ${port}`)
-  const parts = [
-    SEED_SYSTEM,
-    `Seed: ${seed.name} — ${seed.description}`,
-    ...(params.length === 0
-      ? []
-      : [`Params chosen, each the environment variable of its name in every command:\n${params.join('\n')}`]),
-    `Run directory (the only place you may write): ${vars.dir}`,
-    `Ports (HTTP, through the proxy):\n${ports.length === 0 ? '(none)' : ports.join('\n')}`,
-    `The seed's instructions:\n${expand(seed.body, vars).trim()}`,
-    `The state this test needs (for context; the params above are already chosen from it): ${expand(sentence, vars)}`,
-    ...(dependents.length === 0
-      ? []
-      : [
-          `This seed is one link of a chain: make only what its own instructions make, with the params above, and say done. ${dependents.join(', ')} ${dependents.length === 1 ? 'runs' : 'run'} after it and ${dependents.length === 1 ? 'makes' : 'make'} the rest of the state.`,
-        ]),
-  ]
-  turns.forEach((t, i) => {
-    const exit = t.timedOut
-      ? 'killed at the timeout'
-      : `exit code ${t.exitCode === null ? 'none (a signal)' : t.exitCode}`
-    const shown = t.output.length > SEED_OUTPUT_TAIL
-    const body = shown ? t.output.slice(-SEED_OUTPUT_TAIL) : t.output
-    parts.push(
-      `Turn ${i + 1}\n$ ${t.command}\n${exit}\noutput${
-        shown || t.cut ? ` (truncated: the last ${SEED_OUTPUT_TAIL} characters)` : ''
-      }:\n${body}`,
-    )
-  })
-  return parts.join('\n\n')
-}
-
-const asAnswer = (raw: unknown): { done: boolean; command: string; note: string } | null => {
-  if (typeof raw !== 'object' || raw === null) return null
-  const o = raw as Record<string, unknown>
-  if (typeof o['done'] !== 'boolean' || typeof o['command'] !== 'string' || typeof o['note'] !== 'string') return null
-  return { done: o['done'], command: o['command'], note: o['note'] }
-}
 
 /** A seed and everything it needs, parents first: depth-first in the order `needs` is written, each seed once. */
 export const chainOf = (name: string, seeds: readonly SeedEntry[]): SeedEntry[] => {
@@ -184,6 +108,14 @@ export type SeedEvent =
   | { kind: 'chain'; names: string[] }
   | { kind: 'params'; seed: string; params: Record<string, string> }
   | { kind: 'skipped' | 'took'; seed: string }
+
+/** An answer as the command wrote it, for the log. */
+const answerJson = (a: ReturnType<typeof readAnswer>): Record<string, unknown> =>
+  a.kind === 'taken'
+    ? { taken: a.taken, message: a.message }
+    : a.kind === 'made'
+      ? { made: true, message: a.message }
+      : { is_error: true, message: a.message }
 
 /** A `taken-when:` is prose a model reads, so its params are said beside it rather than written into it. */
 const withParams = (description: string, params: Readonly<Record<string, string>>): string =>
@@ -389,22 +321,21 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
         deps.report?.({ kind: 'params', seed: seed.name, params: paramsOf(seed) })
       }
 
-      // `taken-if:` as written, with the seed's params in its environment. The result is the shell's, and what it
-      // means is the caller's.
-      const takenIf = (seed: SeedEntry, label: string) =>
+      // One command of a seed, called as written with the seed's params in its environment, and its answer read. A
+      // shell that cannot run it, a stop and the deadline are the line's; what the command answered is the seed's.
+      const call = (seed: SeedEntry, which: 'taken-if' | 'run') =>
         Effect.gen(function* () {
-          const command = expand(seed.taken?.kind === 'if' ? seed.taken.command : '', deps.vars)
+          if (deps.signal.aborted) return yield* refuse('interrupted', seed)
+          if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
+          const label = `${seed.name} ${which}`
+          const command = expand(which === 'run' ? seed.run : seed.takenIf, deps.vars)
           deps.log(`[${label}] $ ${command}\n`)
-          let output = ''
           const ran = yield* deps
             .shell(command, {
               cwd: seed.dir,
               timeoutMs: Math.max(1, deadline - now()),
               params: paramsOf(seed),
-              onOutput: (chunk) => {
-                deps.log(chunk)
-                output = (output + chunk).slice(-4 * SEED_OUTPUT_TAIL)
-              },
+              onOutput: (chunk) => deps.log(chunk),
             })
             .pipe(Effect.catch((e) => Effect.fail(refuse(e.message, seed))))
           if (deps.signal.aborted) return yield* refuse('interrupted', seed)
@@ -413,156 +344,45 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
               ? `\n[${label}] killed at the timeout\n`
               : `\n[${label}] exit code ${ran.exitCode === null ? 'none (a signal)' : ran.exitCode}\n`,
           )
-          return { command, output, ok: !ran.timedOut && ran.exitCode === 0, ran }
+          const answer = readAnswer(which, ran)
+          deps.log(`[${label}] answer: ${JSON.stringify(answerJson(answer))}\n`)
+          return answer
         })
 
-      // A chain of one keeps the log as it was; a longer one names the seed on each turn.
-      const tag = (seed: SeedEntry): string => (chain.length === 1 ? 'turn ' : `${seed.name} turn `)
+      const errored = (which: string, message: string): string =>
+        `${which} answered is_error${message === '' ? '' : `: ${message}`}`
 
-      // One seed's turn loop, then its own post-check. Its bounds are its own: 20 turns and $0.50.
-      const runOne = (seed: SeedEntry) =>
+      // One seed: skipped when `taken-if:` says it is there, otherwise `run:` and then `taken-if:` again.
+      const makeOne = (seed: SeedEntry) =>
         Effect.gen(function* () {
-          const params = paramsOf(seed)
-          for (const [key, value] of Object.entries(params)) {
+          for (const [key, value] of Object.entries(paramsOf(seed))) {
             if (value === '') deps.log(`params ${seed.name}: ${key} is empty\n`)
           }
-          const vars = { ...deps.vars, params }
-          const turns: Turn[] = []
-          let usd = 0
-          for (let turn = 1; turn <= SEED_MAX_TURNS; turn++) {
-            if (deps.signal.aborted) return yield* refuse('interrupted', seed)
-            if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
-
-            const t1 = now()
-            const answered = yield* deps.model.ask({
-              prompt: seedPrompt(
-                seed,
-                sentence,
-                vars,
-                turns,
-                seed === lowest ? [] : chain.slice(chain.indexOf(seed) + 1).map((s) => s.name),
-              ),
-              schema: SEED_SCHEMA,
-              model: deps.seedModel,
-              signal: deps.signal,
-              callId: `verify:${deps.runStamp}:seed:${n}:${seed.name}:${turn}`,
-            })
-            yield* deps.spent({
-              costUsd: answered.costUsd,
-              ...(answered.usage === undefined ? {} : { usage: answered.usage }),
-              ms: now() - t1,
-              model: deps.seedModel,
-            })
-            if (answered.costUsd === null) deps.log(`[${tag(seed)}${turn}] model call: unpriced\n`)
-            else {
-              usd += answered.costUsd
-              deps.log(`[${tag(seed)}${turn}] model call: ${money(answered.costUsd)}, ${money(usd)} so far\n`)
-            }
-            if (deps.signal.aborted) return yield* refuse('interrupted', seed)
-
-            if (answered.answer === null) {
-              return yield* didNotTake(
-                `the model did not answer${answered.failure === null ? '' : `: ${answered.failure}`}`,
-                seed,
-              )
-            }
-            const answer = asAnswer(answered.answer)
-            if (answer === null) {
-              return yield* didNotTake(
-                `the model's answer was outside the schema: ${JSON.stringify(answered.answer).slice(0, 200)}`,
-                seed,
-              )
-            }
-
-            // The bounds bind a `done` as they bind a command: a line that overran its time or its money did not take.
-            if (usd >= SEED_MAX_USD) return yield* didNotTake(money(SEED_MAX_USD), seed)
-            if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
-
-            if (answer.done) {
-              const last = turns[turns.length - 1]
-              if (seed.taken?.kind === 'if') {
-                const checkedAfter = yield* takenIf(seed, 'taken-if')
-                if (!checkedAfter.ok) {
-                  const tail = checkedAfter.output.slice(-SEED_OUTPUT_TAIL).trim()
-                  return yield* didNotTake(
-                    `taken-if: ${checkedAfter.command} ${checkedAfter.ran.timedOut ? 'was killed at the timeout' : `exited ${checkedAfter.ran.exitCode === null ? 'on a signal' : checkedAfter.ran.exitCode}`}${tail === '' ? '' : `\n${tail}`}`,
-                    seed,
-                  )
-                }
-              } else if (seed.taken === null && last !== undefined && (last.timedOut || last.exitCode !== 0)) {
-                return yield* didNotTake(
-                  `the model said done, but the last command ${last.timedOut ? 'was killed at the timeout' : `exited ${last.exitCode === null ? 'on a signal' : last.exitCode}`}`,
-                  seed,
-                )
-              }
-              deps.log(`done: ${answer.note}\n`)
-              return { usd }
-            }
-            if (answer.command.trim() === '') {
-              const why = answer.note.trim()
-              return yield* didNotTake(
-                why === ''
-                  ? 'the model proposed an empty command and did not say done'
-                  : `the model could not make the state: ${why}`,
-                seed,
-              )
-            }
-            if (deps.signal.aborted) return yield* refuse('interrupted', seed)
-
-            // The command as the model wrote it: its params are in its environment, so a model never retypes a long
-            // value (1A.3: a 770-character evidence went in as 920, and the check then read a different one).
-            const command = answer.command
-            deps.log(`[${tag(seed)}${turn}] $ ${command}\n`)
-            let output = ''
-            let cut = false
-            const ran = yield* deps
-              .shell(command, {
-                cwd: seed.dir,
-                timeoutMs: Math.max(1, deadline - now()),
-                params: paramsOf(seed),
-                onOutput: (chunk) => {
-                  deps.log(chunk)
-                  output += chunk
-                  if (output.length > 4 * SEED_OUTPUT_TAIL) {
-                    output = output.slice(-4 * SEED_OUTPUT_TAIL)
-                    cut = true
-                  }
-                },
-              })
-              .pipe(Effect.catch((e) => Effect.fail(refuse(e.message, seed))))
-            deps.log(
-              ran.timedOut
-                ? `\n[${tag(seed)}${turn}] killed at the timeout\n`
-                : `\n[${tag(seed)}${turn}] exit code ${ran.exitCode === null ? 'none (a signal)' : ran.exitCode}\n`,
-            )
-            turns.push({ command, exitCode: ran.exitCode, timedOut: ran.timedOut, output, cut })
-          }
-          return yield* didNotTake(`${SEED_MAX_TURNS} turns`, seed)
-        })
-
-      let lowestUsd = 0
-      let lowestSkipped = false
-      for (const seed of chain) {
-        if (deps.signal.aborted) return yield* refuse('interrupted', seed)
-        // A seed with no params has one possible state, so its check is a pre-check. A seed that declares params needs
-        // a check that names one: otherwise it would answer for whatever an earlier line made, so its seed runs.
-        if (
-          seed.taken?.kind === 'if' &&
-          (Object.keys(seed.params).length === 0 || namesAParam(seed.taken.command, Object.keys(seed.params)))
-        ) {
-          // Already made with these params? Then it is skipped: a seed is not idempotent, and running it again would fail.
-          if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
-          const pre = yield* takenIf(seed, 'taken-if')
-          if (pre.ok) {
+          const before = yield* call(seed, 'taken-if')
+          if (before.kind !== 'taken') return yield* didNotTake(errored('taken-if', before.message), seed)
+          if (before.taken) {
             deps.log(`${seed.name}: skipped (taken)\n`)
             deps.report?.({ kind: 'skipped', seed: seed.name })
-            if (seed === lowest) lowestSkipped = true
-            continue
+            return { skipped: true }
           }
-        }
-        const ran = yield* runOne(seed)
-        if (seed === lowest) lowestUsd = ran.usd
-        else {
+          const made = yield* call(seed, 'run')
+          if (made.kind !== 'made') return yield* didNotTake(errored('run', made.message), seed)
+          const after = yield* call(seed, 'taken-if')
+          if (after.kind !== 'taken') return yield* didNotTake(errored('taken-if', after.message), seed)
+          if (!after.taken) {
+            return yield* didNotTake(
+              `run made the data, but taken-if: says it is not there — made: ${made.message}; taken-if: ${after.message}`,
+              seed,
+            )
+          }
+          return { skipped: false }
+        })
+
+      let lowestSkipped = false
+      for (const seed of chain) {
+        const done = yield* makeOne(seed)
+        if (seed === lowest) lowestSkipped = done.skipped
+        else if (!done.skipped) {
           deps.log(`${seed.name}: took\n`)
           deps.report?.({ kind: 'took', seed: seed.name })
         }
@@ -584,7 +404,7 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
       // A `taken-when:` is checked by the runner after this returns, so the lowest seed is not said to have taken yet.
       if (lowestSkipped) {
         // already said: skipped (taken)
-      } else if (lowest.taken?.kind === 'when') {
+      } else if (lowest.takenWhen !== null) {
         deps.log(`${lowest.name}: ran; its taken-when is checked next\n`)
       } else {
         deps.log(`${lowest.name}: took\n`)
@@ -594,11 +414,11 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
         note: deps.tcp ? TCP_SENTENCE : null,
         cookies,
         takenWhen:
-          lowest.taken?.kind === 'when'
+          lowest.takenWhen !== null
             ? {
-                description: withParams(expand(lowest.taken.description, deps.vars), paramsOf(lowest)),
+                description: withParams(expand(lowest.takenWhen, deps.vars), paramsOf(lowest)),
                 deadline,
-                usd: lowestUsd,
+                usd: 0,
                 maxUsd: SEED_MAX_USD,
                 timeoutLabel: deps.timeout.label,
                 now,

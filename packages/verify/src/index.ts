@@ -34,16 +34,10 @@ export { runCases, exitCodeOf, compare, stepName, ACT_SCHEMA, EXTRACT_SCHEMA, JU
 export type { RunDeps, RunEnd, RunSummary } from './run.ts'
 export { toAllure, prepareResultsDir, fsResultWriter, fsStash } from './allure.ts'
 export { SEED_NAME, SeedFiles, SeedFilesError, parseSeedMd, readSeeds } from './seeds.ts'
-export { PARAM_NAME, paramExports, seedLint } from './seed-lint.ts'
+export { PARAM_NAME, paramExports } from './seed-lint.ts'
+export { readAnswer, lastLine } from './seed-answer.ts'
+export type { SeedAnswer, SeedRan } from './seed-answer.ts'
 export type { RefusedSeed, Seed as SeedEntry } from './seeds.ts'
 export { parseCookies } from './cookies.ts'
-export {
-  makeSeedPort,
-  seedPrompt,
-  SEED_MAX_TURNS,
-  SEED_MAX_USD,
-  SEED_OUTPUT_TAIL,
-  SEED_SCHEMA,
-  TCP_SENTENCE,
-} from './seed-loop.ts'
+export { makeSeedPort, SEED_MAX_USD, SEED_OUTPUT_TAIL, TCP_SENTENCE } from './seed-loop.ts'
 export type { SeedEvent, SeedLoopDeps, SeedShell } from './seed-loop.ts'

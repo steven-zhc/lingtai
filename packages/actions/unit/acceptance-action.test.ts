@@ -102,7 +102,7 @@ const seedsOf = (files: Record<string, string>): SeedFilesPort => ({
   read: (file) => Effect.succeed(files[file.split('/')[2]!] ?? null),
 })
 const SEED_ONE =
-  '---\nname: one-project\ndescription: a project with one ticket\nparams:\n  tickets: how many\n---\nbody text\n'
+  '---\nname: one-project\ndescription: a project with one ticket\nparams:\n  tickets: how many\nrun: make\ntaken-if: check\n---\nbody text\n'
 
 /** `who` is what the history says on each ask, the last one repeating: before the agent runs, then after. */
 function build(

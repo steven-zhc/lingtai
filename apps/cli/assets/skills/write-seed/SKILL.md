@@ -5,9 +5,10 @@ description: Write a seed — the instructions that bring an application to one 
 
 # Writing a seed
 
-A seed is a directory `<seeds>/<name>/` holding one file, `SEED.md`. A model reads it and runs its commands against a
-fresh environment; acceptance then looks at the application in the state it made. Write the seed, then try it until it
-takes. The seed is the whole of your change.
+A seed is a directory `<seeds>/<name>/` holding one file, `SEED.md`, and the scripts it calls. Lingtai calls the seed's
+two commands, `run:` and `taken-if:`, against a fresh environment and reads what each prints; no model runs a seed.
+Acceptance then looks at the application in the state it made. Write the seed, then try it until it takes. The seed is
+the whole of your change.
 
 ## 1. `SEED.md`
 
@@ -24,15 +25,17 @@ scenario (`two-orders-one-refunded`); a scenario is a state of one kind, and a s
     saying "left out, …" does not make a param optional. For alternatives write `one-of: [until, red]` beside `params`
     (a list of lists for several groups): each member is optional and at most one is set; the seed's command refuses
     the case where it needs one and none is set.
+  - `run`: the command that makes the data (section 3). Required.
+  - `taken-if`: the command that says whether the data is there (section 8). Required.
+  - `taken-when`: optional, and only on the seed nothing else needs: what a page shows once the data exists, for a model
+    to look at where no command can say it (`taken-when: the cart page lists two orders`).
   - `needs`: the seeds whose data this one rests on, a list of seed names: `needs: [user]`. Write `needs: []` when it
     rests on nothing.
   - `repeats`: the param that tells one row from another, only for a kind that may exist several times with the same
     visible attributes (section 8): `repeats: imprint`. Leave it out for a kind that is unique by nature.
-- A body, written for the model that runs it: what to do, in order, with the commands in fenced code blocks.
-- The **last line** says when it took, in one of two forms:
-  - `taken-if: <command>` — preferred. A command whose exit 0 means the state exists (a request that must answer 200,
-    a query that must find a row).
-  - `taken-when: <what a page shows>` — only where no command can say it. A model opens the page and looks.
+- A body, written for the person who reads the seed: what it makes and why. Lingtai never reads it. **The body does not
+  end in a `taken-if:` or `taken-when:` line**: a check belongs in the frontmatter, and an old-format seed is refused
+  saying so. A bare word YAML reads as something else (`taken-if: true`) is refused too: quote it.
 
 ## 2. Where the state comes from, in this order
 
@@ -46,22 +49,36 @@ Take the first that works:
 
 A later way is for when an earlier one cannot make the state. Say in the body why the earlier ones were not enough.
 
-## 3. Params are environment variables
+## 3. The two commands, and what they answer
 
 Lingtai sets every param as an environment variable of its own name before each command runs, and never rewrites a
-command. So write a param the way any shell script reads a variable: **`"$book"`, in double quotes.**
+command. So a command reads a param the way any program reads a variable: **`"$book"` in a shell, in double quotes**,
+`os.environ["book"]` in Python, `process.env.book` in Node. A script the seed calls needs no flags.
 
-```sh
-curl -fsS "http://127.0.0.1:{port:web}/catalog/books" | grep -F ">$title</a>"
-node taken.ts --order "$order"
+```yaml
+run: node make.ts --title "$title"
+taken-if: node taken.ts --title "$title"
 ```
 
-- Never inside single quotes: `grep -F '$title'` looks for the six characters `$title`. The reader refuses it.
-- Never `{param:title}`: it is not a placeholder, and the reader refuses it in a command.
-- Never retype a value: the variable already holds it, whatever quotes or spaces it has.
-- A script the seed runs reads the same variables (`process.env.order`, `os.environ["order"]`), so it needs no flags.
+Each command prints **one JSON object as the last line of its stdout**, and Lingtai reads only that line. Print
+nothing after it, and flush it before the process exits.
 
-The reader checks only what runs — each fenced code block and the `taken-if:` line. The prose around them is free.
+| command    | answers                               | meaning                                      |
+| ---------- | ------------------------------------- | -------------------------------------------- |
+| `taken-if` | `{"taken": true, "message": "…"}`     | the data is there                            |
+| `taken-if` | `{"taken": false, "message": "…"}`    | the data is not there                        |
+| `run`      | `{"made": true, "message": "…"}`      | the data was made                            |
+| either     | `{"is_error": true, "message": "…"}`  | the command could not do what it was asked   |
+
+- `message` is optional and is what the person reading `seeds.log` sees.
+- The **exit code says nothing about the data**: a valid last line is read whatever the exit code was.
+- **`is_error` is not `taken: false`.** A check that could not look (the app answered 429, the database was down, a
+  file could not be read) answers `is_error`, never `taken: false`: answering *no* when you do not know makes the data a
+  second time. `taken: false` means *I looked and it is not there*. `is_error` stops the line with your message.
+- A last line that is not one JSON object, or has the wrong key for its command (`made: false`, `taken` from `run:`),
+  is read as `is_error`, quoting the line. So is a command killed at the timeout or by a signal.
+- Never inside single quotes: `grep -F '$title'` looks for the six characters `$title`. Never `{param:title}`: it is
+  not a placeholder. Never retype a value: the variable already holds it, whatever quotes or spaces it has.
 
 ## 4. What a seed may reach
 
@@ -72,9 +89,10 @@ The reader checks only what runs — each fenced code block and the `taken-if:` 
 
 ## 5. Try it, through Lingtai
 
-Try the seed with `lingtai seed run --name <name> "<sentence>"`, where the sentence says the state wanted. It runs
-the seed in a fresh sandboxed environment, the way acceptance runs it, says whether it **took** or **did not take**, and
-writes `seeds.log` — read it. Repeat until it takes.
+Try the seed with `lingtai seed run --name <name> "<sentence>"`, where the sentence says the state wanted. It calls
+`taken-if:`, `run:` and `taken-if:` in a fresh sandboxed environment, the way acceptance does, says whether it **took**
+or **did not take**, and writes `seeds.log` — read it: each call's output, exit code and the answer read from it
+(`[<seed> taken-if] answer: {"taken":false,…}`). Repeat until it takes.
 
 **Never run the seed's commands in your own shell.** Your shell is not the sandbox they will run in; a seed that works
 there and fails under `seed run` fails in every acceptance run.
@@ -101,28 +119,27 @@ nothing else; the reader refuses anything more (`needs is not a list of seed nam
 - **Never rest on data that happens to be there** — sample data a start script loads, a row another test left. A copy of
   a book needs the book: declare `needs: [book]`, and the `book` seed's pre-check finds the sample book or makes it. A
   seed that assumes the row is there fails the first time a param names one that is not.
-- When the parent's data is absent, the seed's command exits 2 and names the parent. Exit 2 is a convention for the
-  person reading `seeds.log`: any non-zero exit already fails the seed.
+- When the parent's data is absent, `run:` answers `{"is_error": true, "message": "…"}` and the message names the
+  parent: `project demo is not registered; run the project seed first`.
 - **If the parent seed does not exist yet, still declare it** (`needs: [book]`) and write only this seed. Lingtai then
   stops and tells the person to write the parent first. Never write the parent here, and never leave `needs` empty to
   get past it.
 
 ## 8. The pre-check
 
-`taken-if:` runs **before** the seed as well as after it. Lingtai runs it first only when the seed has no params, or when
-the check names one as `"$name"`; a seed with params whose check names none would answer for whatever an earlier line
-made, so its seed runs. So when a seed has params, its check names the data they name:
+`taken-if:` is called **before** `run:` as well as after it, for every seed. When it answers `taken: true` the seed is
+skipped: a seed is not idempotent, and running it again would fail. So a seed with params has a check that asks about
+the data they name, in whatever language:
 
-```
+```yaml
 taken-if: node taken.ts --order "$order"
 ```
 
-- Exit 0 means the data is there, and the seed is skipped: a seed is not idempotent, and running it again would fail.
-  Any non-zero exit means the seed runs.
-- So the check answers *not taken* cleanly — a non-zero exit — when nothing exists. It runs first, on a fresh
-  environment: it must not assume anything the seed itself makes.
-- A seed that another seed `needs` **must end in `taken-if:`**. A `taken-when:` there is refused (*a needed seed must
-  end in taken-if:*).
+- It answers `taken: false` cleanly when nothing exists. It runs first, on a fresh environment: it must not assume
+  anything the seed itself makes, and it must not answer for whatever an earlier line made. A check that ignores the
+  params would call a second state taken because of the first.
+- After `run:` it must answer `taken: true`, or the seed did not take.
+- Every seed has one, including a seed another seed `needs`.
 
 **A kind that repeats.** A check that asks only "is there one like this" skips the second `given:` that asks for
 another: a use case that needs three copies of a book gets one. When two rows with the same visible attributes are
@@ -130,13 +147,13 @@ normal (copies of a book, orders of the same item, a user's several sessions), t
 from another** — an imprint, a label, a number — and `taken-if:` names it, so each value is one row. Write
 `repeats: <param>` in the frontmatter:
 
-```
+```yaml
 repeats: imprint
 taken-if: node taken.ts --title "$title" --imprint "$imprint"
 ```
 
 `seed write` then tries the seed twice in one environment, with that param changed, and the second must take rather
-than skip. The param is required (never `?` or in a `one-of`), and the seed must end in `taken-if:` that names it.
+than skip. The param is required (never `?` or in a `one-of`), and `taken-if:` must read it.
 Only for a kind where two alike are normal: an author or a genre is unique by nature, so it grows no such param and
 carries no `repeats:`.
 

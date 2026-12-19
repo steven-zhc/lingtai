@@ -1,6 +1,7 @@
-// The independent read `taken-if:` prints into seeds.log. It runs before the seed too (the pre-check), when nothing of
-// this seed has run, so each check reads the data its flags name and answers *not taken* (a failure of one line) where
-// that data is absent. It never asks whether a command finished: the log is the only witness.
+// The independent read `taken-if:` answers with. It runs before the seed too (the pre-check), when nothing of this seed
+// has run, so each check reads the data its flags name and answers `taken: false` (a `NotThere`) where that data is
+// absent; a read that cannot be made at all is `is_error`. It never asks whether a command finished: the log is the
+// only witness.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -11,6 +12,7 @@ import { Effect } from 'effect'
 
 import type { AttemptArgs } from './args.ts'
 import { LANDING_BASE, MERGE_COMMIT, expectedSteps, type Shape } from './attempt.ts'
+import { NotThere } from './answer.ts'
 import { main, usage } from './main.ts'
 import { readClaim, toError } from './seeds.ts'
 
@@ -20,7 +22,8 @@ export interface TakenEnv {
   readonly hasRecipe: (project: string) => boolean
 }
 
-const fail = (message: string) => Effect.fail(new Error(message))
+/** The data is not there (or is not what was asked for): `taken: false`. Any other failure is `is_error`. */
+const fail = (message: string) => Effect.fail(new NotThere(message))
 
 const registered = (project: string, env: TakenEnv) =>
   Effect.gen(function* () {
@@ -151,16 +154,18 @@ export const prHistoryTaken = (a: { project: string; merged: number[]; closed: n
     return [...lines, `  draft: ${draft.map((t) => `#${t.ticket}`).join(', ') || '(empty)'}`]
   })
 
-/** The entry a seed's `taken.ts` calls: its flags are parsed first (a refusal is exit 2), then its check runs. */
+/** The entry a seed's `taken.ts` calls: its flags are parsed first (a refusal is `is_error`), then its check runs and answers. */
 export async function takenBy<A>(
   parsed: A | { refused: string },
   line: string,
   check: (a: A, env: TakenEnv) => Effect.Effect<string[], Error>,
 ): Promise<never> {
-  if (typeof parsed === 'object' && parsed !== null && 'refused' in parsed) usage(String(parsed.refused), line)
-  return main((home, store) =>
-    check(parsed as A, { store, hasRecipe: (p) => existsSync(join(home, p, 'recipe.yml')) }).pipe(
-      Effect.map((lines) => void lines.forEach((l) => console.log(l))),
-    ),
+  if (typeof parsed === 'object' && parsed !== null && 'refused' in parsed) {
+    return usage(String(parsed.refused), line, 'taken-if')
+  }
+  return main(
+    (home, store) => check(parsed as A, { store, hasRecipe: (p) => existsSync(join(home, p, 'recipe.yml')) }),
+    undefined,
+    'taken-if',
   )
 }

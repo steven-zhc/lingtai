@@ -1,6 +1,6 @@
 ---
 source: doc/seeds.md
-blob: 722332676f8356bcebd2b650c2c9e2fbf7a89758
+blob: 56193cc15426044d60abafe28d16dc18747e6f58
 ---
 
 # 种子
@@ -15,7 +15,7 @@ Lingtai 用自然语言描述数据。
 
 ## 一种数据,一个种子
 
-种子是一个带 `SEED.md` 的文件夹,说清三件事:它造哪一种数据,怎么造,怎么确认造成了。
+种子是一个带 `SEED.md` 的文件夹,说清它造哪一种数据,以及两条命令:怎么造,怎么确认造成了。
 
 ```markdown
 ---
@@ -24,22 +24,18 @@ description: A bookstore with its name and no books yet.
 needs: []
 params:
   store: the store's name, for example corner
+run: node make.ts --store "$store"
+taken-if: node taken.ts --store "$store"
 ---
 
-Run this from this directory, once, with the store's name:
-
-    node make.ts --store corner
-
-It creates the store through the app's admin API. A refusal exits 2 with a usage line; read it
-and run again with the flag it names. Seeds are not idempotent: a store that already exists is not made twice.
-
-taken-if: node taken.ts --store "$store"
+Creates the store through the app's admin API. Seeds are not idempotent: a store that already exists is not made twice, which is what `taken-if:` is for.
 ```
 
 - `description` 是一句话说明。Lingtai 用它从所有种子里挑出合适的那个。
 - `params` 写会变化的东西,每个配一句说明。**新的状态是一个新参数,不是一个新种子**:造书店的种子接收书店名,而不是每家书店各写一个种子。
-- 正文是给模型看的做法。模型在沙箱里的 shell 中照着一条条执行。正文里写什么命令都行,所以项目已有的 factory、脚本或 API 可以直接拿来用:种子把它们组织起来,不替换它们。
-- 最后一行 `taken-if:` 是一条命令,退出码为 0 就说明数据已经在了。
+- 每个参数都是同名的环境变量,命令像任何程序一样读它:shell 里写 `"$store"`,Python 里写 `os.environ['store']`。Lingtai 从不改写命令。
+- `run:` 造数据,`taken-if:` 说数据在不在。两者可以是任何命令,所以项目已有的 factory、脚本或 API 直接拿来用。正文是写给读的人看的。
+- 每条命令最后在 stdout 上打印一行 JSON,Lingtai 读的就是这一行:`{"taken": true, "message": …}` 或 `false`,`{"made": true, "message": …}`,命令没法完成时是 `{"is_error": true, "message": …}`。退出码不说明数据的任何事。没有模型来运行种子。
 
 ## 种子连起来,就是数据模型
 
@@ -59,15 +55,17 @@ Lingtai 找到最底层的种子 `order`,顺着 `needs` 往上走到最顶层,�
 chain: store → book → order
 ```
 
-然后从上往下,每个种子各跑自己的检查:数据已经在了就跳过,没有就造。一个种子从不替它的上一层造数据。比如 `book` 发现书店还不存在,就以 2 退出并点出 `store`,书店从不在这里顺手建起来。
+然后从上往下,在沙箱 shell 里:Lingtai 调用 `taken-if:`。数据已经在了就跳过;没有,就调用 `run:`,再调用一次 `taken-if:`,这次必须说在了。一个种子从不替它的上一层造数据。比如 `book` 发现书店还不存在,`run:` 就回答 `is_error` 并点出 `store`,书店从不在这里顺手建起来。
 
-## 为什么检查要写出参数
+## 为什么检查要为参数作答
 
 **种子不是幂等的。** 对 `corner` 把 `make.ts` 跑两遍会失败,所以 Lingtai 在造之前先问一句"已经有了吗",造之后再问一句"现在有了吗"。
 
-检查必须问的是这一个状态。设想先造书店 `corner`,再造书店 `harbor`。如果检查只问"有没有任何书店",轮到 `harbor` 时它会因为 `corner` 回答"有了",于是 `harbor` 就被跳过了。所以 `taken-if:` 要写出它的参数,像上面的 `"$store"`。带参数的种子,如果检查一个参数都没写,就总是运行,只在运行之后检查。
+检查必须问的是这一个状态。设想先造书店 `corner`,再造书店 `harbor`。如果检查只问"有没有任何书店",轮到 `harbor` 时它会因为 `corner` 回答"有了",于是 `harbor` 就被跳过了。所以 `taken-if:` 要读它的参数,像上面的 `"$store"`。
 
-被别的种子在 `needs:` 里依赖的种子,必须用 `taken-if:` 结尾,因为它的状态得不靠模型就能检查。不被依赖的种子也可以用 `taken-when:`,写页面上该看到什么,由模型看页面回答是或否。
+检查没法去看时,比如应用回了 429、数据库挂了,要回答 `is_error`,绝不能回答 `taken: false`。不知道不等于没有,回答"没有"会把数据造第二遍。`is_error` 会带着它的消息终止这一行。
+
+链最底层的种子可以在 frontmatter 里加 `taken-when:`:页面上该看到什么,由模型看页面回答是或否。
 
 ## 写一个,试一个
 
