@@ -615,6 +615,7 @@ export function verifySeed(
               catch: (e) => e,
             }).pipe(Effect.ignore),
           )
+          let ready = false
           // Owned the moment it exists, so an interruption while the start waits for readiness still stops it.
           let live: Scope.Closeable | null = null
           yield* Effect.addFinalizer(() => (live === null ? Effect.void : Scope.close(live, Exit.void)))
@@ -633,7 +634,10 @@ export function verifySeed(
               },
               onExit: (failure) => {
                 died = failure
-                abort.abort()
+                // A proof is five shell calls and no model, and a step the environment's end interrupts may already have
+                // streamed its answer: it is let finish (the deadline bounds it) so that a wrong step is not discarded as a
+                // seed that was never tried. Before the environment is ready the start itself is what must stop.
+                if (options.prove !== true || !ready) abort.abort()
               },
             })
             .pipe(Effect.provideService(Scope.Scope, scope))
@@ -656,6 +660,7 @@ export function verifySeed(
             return f.interrupted ? 130 : 2
           }
           const environment: RunningEnvironment = opened.success
+          ready = true
 
           const model = yield* parts.model(results)
           // The seed's turns and the page look are asked through here: the first call that gets no answer from the
@@ -808,21 +813,27 @@ export function verifySeed(
             world.err(summary.message)
             return 2
           }
-          // A seeds.log that could not be written leaves the record incomplete, not the answer: a step the proof saw
-          // answered wrong is still said, or the wrong step is lost with the log and nothing goes back to the agent.
+          // A seeds.log that could not be written, or an environment that ended mid-proof, leaves the run broken, not the
+          // answer: a step the proof saw answered wrong is still said, or it is lost with them and nothing goes back to
+          // the agent.
           const answered = summary.results[0]
+          const lostLog = logLost as string | null
+          const gone = died as EnvironmentFailed | null
           if (
             options.prove === true &&
-            (logLost as string | null) !== null &&
-            died === null &&
+            (lostLog !== null || gone !== null) &&
             sandboxDown === null &&
             unavailable === null &&
             summary.end !== 'interrupted' &&
             answered?.status === 'failed'
           ) {
-            world.err(
-              `seeds.log could not be written, so the record of the seed is incomplete: ${logLost as unknown as string}`,
-            )
+            const pe = printOf(world).err
+            if (gone !== null) {
+              world.err(`${pe.fail('environment failure')}: ${gone.step} — ${gone.message}`)
+              if (gone.tail !== '') world.err(pe.gutter(gone.tail))
+            }
+            if (lostLog !== null)
+              world.err(`seeds.log could not be written, so the record of the seed is incomplete: ${lostLog}`)
             world.log(`${printOf(world).out.fail('did not take')}: ${answered.message ?? 'no reason given'}`)
             return 1
           }

@@ -349,6 +349,52 @@ describe('what happens after the seed', () => {
     expect(t.seen.err.join('\n')).toContain('seeds.log could not be written')
   })
 
+  it('a proof whose environment ends after step 4 streamed taken: true still says the step, and exits 1', async () => {
+    const withParams = {
+      list: () => Effect.succeed(['/repo/seeds/empty-cart']),
+      read: () =>
+        Effect.succeed(
+          '---\nname: empty-cart\ndescription: a cart\nparams:\n  count: 3\nrun: make\ntaken-if: check\n---\nrun it\n',
+        ),
+    } as unknown as NonNullable<SeedParts['seedFiles']>
+    const t = setup({ 'empty-cart': {} }, { seedFiles: withParams })
+    let onExit: ((f: never) => void) | undefined
+    const inner = t.parts.startEnvironment
+    t.parts = {
+      ...t.parts,
+      startEnvironment: ((spec: never, o: { onExit: typeof onExit }) => {
+        onExit = o.onExit
+        return (inner as unknown as (s: unknown, o: unknown) => Effect.Effect<never, never, never>)(spec, o)
+      }) as unknown as SeedParts['startEnvironment'],
+      seedShell: (() => {
+        let made = false
+        let calls = 0
+        // A seed that ignores its params: whatever step 4 changes, it answers taken once it ran.
+        return Effect.succeed((c: string, o?: { onOutput?: (chunk: string) => void }) =>
+          Effect.sync(() => {
+            calls += 1
+            const stdout =
+              c === 'make'
+                ? '{"made":true,"message":"made"}\n'
+                : `${JSON.stringify({ taken: made, message: 'checked' })}\n`
+            if (c === 'make') made = true
+            o?.onOutput?.(stdout)
+            // The environment ends after step 4 has streamed its answer and before its shell returns.
+            if (calls === 4)
+              onExit?.({ step: 'start', message: 'exited with 1', tail: 'boom', interrupted: false } as never)
+            return { exitCode: 0, timedOut: false, stdout }
+          }),
+        )
+      }) as unknown as NonNullable<SeedParts['seedShell']>,
+    }
+    const code = await Effect.runPromise(
+      verifySeed(options({ name: 'empty-cart', prove: true, hold: false }), t.world, t.parts),
+    )
+    expect(code).toBe(1)
+    expect(t.seen.out.join('\n')).toContain('did not take: step 4 — taken-if with params no line has made')
+    expect(t.seen.err.join('\n')).toContain('environment failure: start — exited with 1')
+  })
+
   it('a seed that was not tried (broken) stops and exits 2 without holding', async () => {
     const t = setup({ fits: true, name: 'empty-cart', reason: 'r' }, {}, () =>
       Effect.succeed(summary('broken', 'the seed shell could not be started')),
