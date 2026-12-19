@@ -57,16 +57,43 @@ supplies it as **seeds** (§12).
 
    | Step | Who | Red when |
    |---|---|---|
-   | `given: <seed> —— <sentence>` | a model with one tool, a shell in that seed's directory (§12), told the seed's `SEED.md` body and the sentence | the seed does not take (§12) |
+   | `given: <seed> —— <sentence>` | one model call chooses the chain's params from the sentence; then code calls each seed's `taken-if:` and `run:` and reads their answers (§12), no model | the seed does not take, or answers `is_error` (§12) |
    | `do: open /path` | code: navigation, no model | the page does not load |
    | `do: open /path at <W>×<H>` | code: sets the window to W×H, then navigates, no model; `at <W>` alone keeps the height at 720 | the page does not load |
    | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot and one action — a click, a fill, a key, a hover, a scroll, or a switch to a tab the page opened; Playwright acts | no element matches |
-   | `check: <description> <op> <expected>`, from a sentence about a value on the page (`the line of "Upcoming Copy" does not say Overdue`) | the model returns a value and the element it read it from, given the description only; code checks the value is in what that element shows, whitespace aside (or is the page's address): a text field's or text area's value, the text of a select's chosen option, `checked` or `not checked` for a checkbox or radio button, and any other element's `textContent`, then compares with `=`, `!=`, `contains`, `does not contain`, `matches` or `count =` (`CheckOp`, `packages/verify/src/cases.ts:10`) (#1834). `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
+   | `check: <description> <op> <expected>`, from a sentence about a value on the page (`the line of "Upcoming Copy" does not say Overdue`) | the model returns a value and the element it read it from, given the description only; code checks the value is in what that element shows, whitespace aside (or is the page's address, only when the description names the address): a text field's or text area's value, the text of a select's chosen option, `checked` or `not checked` for a checkbox or radio button, and any other element's `textContent`, then compares with `=`, `!=`, `contains`, `does not contain`, `matches` or `count =` (`CheckOp`, `packages/verify/src/cases.ts:10`) (#1834). `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
    | `check: style <property> of <description> = <value>` (a style check takes `=` or `!=` only, `cases.ts:83`) (#1834) | the model returns the element; code reads `getComputedStyle`, resolving `var(--x)` on the same page. `overflow … = none` compares the element's box with its container's | the comparison fails |
    | `look: <question>`, from a sentence only a screenshot can answer (how the page looks) | the model answers YES, NO or INVALID with a reason, from a screenshot | never, until §9 says otherwise |
 
    A case may have several `given:` lines; they run in order, before its first
    `do:`.
+
+   **What a `check:` reads is decided by its subject.** The model only finds an
+   element; the page as a whole, and the absence of something, are not things
+   to find, so code answers them.
+   - *A named thing on the page* (`the book's availability line says "2 of 3
+     copies available"`): the model returns that element, code reads its text
+     and compares.
+   - *A group of things* (`the copies list has 3 rows`): the model returns the
+     group, code counts it, `count = N`.
+   - *The page* takes `contains` or `does not contain` only, and code reads
+     the page's whole visible text; no model is asked. The address is read only
+     when the description names it (*the address*, *the URL*); a model answer
+     that is the address, for any other description, is a misread and the step
+     fails on it.
+   - **Prefer a positive sentence.** A sentence that can be said positively is
+     (`the availability line says "2 of 3 copies available"` rather than *there
+     is no "Next one back"*); a thing that is absent is `count = 0`.
+   - **A negative check has an anchor.** A negative is written only on the whole
+     page, `the page does not contain "X"`, and a positive check on the same
+     page comes before it, proving it is that page. Without one, a wrong page or
+     a misread passes it: a green that asserted nothing, worse than a red.
+   - **The expected value is the page's own words**, quoted, case and
+     punctuation as shown; never a word the page does not write.
+   - **One check, one thing**: no *and*; two things are two checks.
+
+   These rules are in the cases agent's prompt and `verify.example`, and the
+   cases check (§7) refuses a sentence that breaks them, saying how to write it.
 
    Every case starts in a 1280×720 window. A size set on an `open` holds until
    the next `open` or the end of the case; an `open` without one keeps the size
@@ -307,10 +334,12 @@ supplies it as **seeds** (§12).
     data.** Each directory under `verify.seeds` holds a `SEED.md` and the files
     it uses (a command, SQL, a directory to copy). `SEED.md` opens with
     frontmatter — `name`, `description` (what it makes and when to use it),
-    `needs`, `params` and, for a kind that repeats, `repeats` — and its body tells the model that runs it how to make
-    the state and, last, what the state looks like once it has taken. Lingtai
-    knows no kind of data: SQL, a copied directory, the application's own API or
-    CLI are all commands the body names.
+    `needs`, `params`, for a kind that repeats `repeats`, and the two commands
+    `run:` and `taken-if:` — and its body says, for people and for the agent that
+    writes seeds, how the state is made and why. Lingtai knows no kind of data and
+    no language: SQL, a copied directory, the application's own API or CLI, Python
+    or Node are all what the two commands do inside. Lingtai only knows how to
+    call them and how they answer (*The contract*, below).
     - **One kind of data, its state in params.** A seed makes one kind of the
       application's data — a project, a ticket, an attempt — never a scenario.
       What state that data is in is a param, not part of the name:
@@ -354,65 +383,67 @@ supplies it as **seeds** (§12).
       model is given every seed's `params` in that chain and the sentence, and
       answers each seed's params (`project: {project: demo}`, `ticket:
       {project: demo, number: 201}`); the chain and its params are printed. Then
-      from the top: each seed's `taken-if` runs with its params — taken, the seed
-      is skipped; not, it runs, and its model is given those params rather than
-      reading them from the sentence again. Each param is an environment variable
-      of its own name in every command the seed runs, and Lingtai never
-      rewrites a command: `taken-if:` and the body read it as `"$name"`
-      (`taken-if: node taken.ts --project "$project"`), so a check answers for
-      that data and not for the last command run. A param name is lower-case
-      letters, digits and `_`. The fenced code blocks and the `taken-if:` line
-      — what runs, never the prose — are refused when they write
-      `{param:name}` or put `$name` inside single quotes, each with what to
-      write instead; `seed write` gives that refusal to its agent as the next
-      round's note. A seed that declares
-      params and whose `taken-if:` names none of them cannot say which data it
-      checked, so it is never skipped on it: it runs, and its `taken-if:`
-      checks only after. A seed that declares no params makes one thing, and
-      its `taken-if:` is checked before it runs like any other. A second `given: attempt
-      …` in one case therefore does not make the same project again, and does
-      make a different one.
+      from the top, each seed is called as *The contract* says, with its params.
+      A second `given: attempt …` in one case therefore does not make the same
+      attempt again, and does make a different one. A param name is lower-case
+      letters, digits and `_`.
     - **A kind that repeats names the param that tells one row from another.**
       Two rows with the same visible attributes are normal for some kinds (a
       book's copies), and a `taken-if:` that asks only "is there one like this"
       skips the second `given:` that asks for another. Such a seed declares a
-      required param that tells the rows apart, its `taken-if:` names it, and
+      required param that tells the rows apart, its `taken-if:` answers for it, and
       the frontmatter says `repeats: <param>` — read from the key, never from
-      a description's wording. The reader refuses `repeats:` that names no param,
-      an optional one, a seed not ending in `taken-if:`, or a `taken-if:` that
-      does not name it. `seed write` then tries such a seed as one use case with
-      two `given:` steps in one environment, the second asked for the first's
-      params except that one, and the second must take: a skip sends the agent
-      back, and a second line that did not vary the param proves nothing and
-      is not held against the seed. `seed run` and `verify init` run one line.
-    - **A missing parent is said, never made.** A seed's own command that finds
-      its parent's data absent exits 2 and names the seed to run first; a seed
-      never makes its parent's data. When no seed makes a kind of data a chain
+      a description's wording. The reader refuses `repeats:` that names no param
+      or an optional one. Whether `taken-if:` tells the rows apart is proved by
+      behaviour when the seed is written (*Proving a seed*), never by reading it.
+    - **A missing parent is said, never made.** A seed's `run:` that finds its
+      parent's data absent answers `is_error`, its message naming the seed to
+      run first; a seed never makes its parent's data. When no seed makes a kind of data a chain
       needs, `seed run` and `verify:` stop and name the missing kind, and a
       person adds it with `seed write`.
-    - **Running one.** For each seed of a `given:` line's chain, the build model (`verify.seedModel`,
-      Haiku by default) is given the seed's body and the line's sentence,
-      placeholders expanded, and proposes shell commands one at a time; it has no
-      tools of its own. Lingtai runs each command in a shell whose working
-      directory is the seed's, feeds the output back, and stops at done, 20 turns,
-      the environment's `timeout` or $0.50. The shell is Lingtai's process, not
-      the model's, so it holds no credential. It runs in the sandbox (0127):
+    - **The contract.** A seed is two commands, called; Lingtai never reads
+      what is inside them.
+      - *Calling.* `run:` makes the data and `taken-if:` says whether the data
+        for these params is there. Each runs in the seed's own directory, with
+        each param an environment variable of its own name, its value as given;
+        an optional param not given is `""`. Several params are several
+        variables, so nothing is joined or split.
+      - *Answering.* The last line a command prints is one JSON object:
+        `taken-if:` answers `{"taken": true, "message": "…"}` or
+        `{"taken": false, "message": "…"}`; `run:` answers
+        `{"made": true, "message": "…"}`; either answers
+        `{"is_error": true, "message": "…"}` when it could not do its work. A
+        last line that is not such an object is `is_error`. The exit code says
+        nothing about the data; a command killed at the timeout or on a signal
+        is `is_error`.
+      - *Using it.* From the top of the chain, each seed's `taken-if:` is
+        called first: `taken: true` skips it; `taken: false` calls `run:`, then
+        `taken-if:` again, which must answer `taken: true` or the line did not
+        take; `is_error` from either stops the line with its message, and is
+        never read as *not there*. Every `taken-if:` is a pre-check.
+      - *Where it runs.* Both commands run in the sandbox (0127), which is Lingtai's process and holds no credential:
       it may write only `{run:dir}`, the seed directory is read-only, it sees the
       environment's `env` and nothing of the conductor's, and it reaches no host
       but this machine. HTTP reaches only the ports this run declared, through the
       sandbox's proxy, with `no_proxy` cleared so a client does not go round it.
       A `/tcp` port cannot be opened alone, since a database client does not use
-      the proxy: when the environment declares one, the shell may reach every port
+      the proxy: when the environment declares one, the commands may reach every port
       on this machine, and `seeds.log` and the report say so. Every command, its exit code and its whole output
       go to `seeds.log`.
+    - **Proving a seed.** `seed write` and `verify init` land a seed only after,
+      in one environment: `taken-if:` answers `false`; `run:` answers
+      `made: true`; `taken-if:` answers `true`; `taken-if:` with params no line
+      has made answers `false`; and for a seed with `repeats:`, `run:` with that
+      param changed makes a second row, which `taken-if:` then answers `true`
+      for. A step that answers otherwise goes back to the agent with that answer.
+      This is what proves a check answers for its params, in any language.
     - **Signing in.** A seed that signs in writes its cookies to
       `{run:dir}/cookies.txt` in curl's `-c` format, and Lingtai loads them into
       the browser before the case's first `do:`.
-    - **Taking.** The state is checked as the body's last line says:
-      `taken-if: <command>`, run in the seed's shell, exit 0 is taken; or
+    - **Taking.** A seed has a `taken-if:`. The lowest seed of a chain may add
       `taken-when: <what a page shows>`, which Lingtai checks in the browser once
-      the cookies are loaded, the model answering YES or NO. With neither, the
-      seed is taken when the model says done and its last command exited 0. A seed that does not take is red
+      the cookies are loaded, the model answering YES or NO, after `taken-if:`
+      has answered. A seed that does not take is red
       and buys a fix round, not an environment failure: the seed was tried on the
       branch it came from, and on this branch only the code has changed.
 
@@ -439,7 +470,7 @@ supplies it as **seeds** (§12).
       that state.
     - `lingtai seed write "<sentence>"` runs an agent with the `write-seed`
       skill on a new branch `seed/<name>` in a worktree of its own: it writes the
-      seed, tries it with `seed run` until it takes, commits, and prints the
+      seed, proves it (§12, *Proving a seed*) until every step answers as it should, commits, and prints the
       diff. The agent first looks for the seed that makes that kind of data and
       adds a param to it; it writes a new seed, with its `needs`, only for a
       kind of data no seed makes. `lingtai seed merge <name>` merges that branch
@@ -461,8 +492,8 @@ supplies it as **seeds** (§12).
   implementer and so adding no wall time, one small model run to check the
   cases, the cases agent again in every fix round after a red `verify:`, and at
   `build` about $0.02 and 30–60 s, plus one
-  small model call per `given:` line for its chain's params and one small model
-  run per seed of the chain not already taken, plus the application's start: about 60 s for
+  small model call per `given:` line for its chain's params (making the data
+  calls no model), plus the application's start: about 60 s for
   the board in a fresh worktree, and that again between cases when an
   environment has no `reset`.
 - A recipe that declares no `acceptance:` and no `verify:` behaves as before.
