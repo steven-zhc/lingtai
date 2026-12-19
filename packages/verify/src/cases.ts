@@ -72,13 +72,18 @@ function expectedValue(raw: string): { value: string } | { reason: string } {
 }
 
 /**
- * What a check reads (0132 §2). The address is tested first and as a word anywhere, because the address form in use
- * says "page" too ("the address of the page now open"); the page is the whole description ("the page", "this page").
+ * What a check reads (0132 §2). Quoted text is a label on the page and never the subject ("the line of "URL"" reads a
+ * line). The address is tested before the page and is the head noun: "the address", "the URL", "the address of the page
+ * now open"; the page is the whole description ("the page", "this page").
  */
 export function subjectOf(description: string): 'page' | 'address' | 'thing' {
-  if (/\b(address|url)\b/i.test(description)) return 'address'
-  if (/^(?:the|this)\s+(?:whole\s+)?page(?:\s+(?:now\s+open|shown))?\s*[.:;,!]*$/i.test(description.trim()))
-    return 'page'
+  const bare = description.replace(/"[^"]*"|\u201c[^\u201d]*\u201d|`[^`]*`/g, ' ').trim()
+  if (
+    /^(?:the\s+|this\s+|current\s+)?(?:(?:page|tab)'?s?\s+)?(?:address|url)\b/i.test(bare) ||
+    /\b(?:address|url)\s+of\s+(?:the|this)\s+(?:page|tab)\b/i.test(bare)
+  )
+    return 'address'
+  if (/^(?:the|this)\s+(?:whole\s+)?page(?:\s+(?:now\s+open|shown))?\s*[.:;,!]*$/i.test(bare)) return 'page'
   return 'thing'
 }
 

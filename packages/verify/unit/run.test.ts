@@ -431,6 +431,18 @@ describe('check:', () => {
     expect(r.prompts.length).toBe(2)
   })
 
+  it('a url answer for a line labelled "URL" is a misread, not the address', async () => {
+    const u = answer({ found: true, value: 'http://x/profile', ref: 'url', reason: '' })
+    const r = await run('## a\n- check: the line of "URL" does not contain "Overdue"', {
+      answers: [u, u],
+      page: { url: 'http://x/profile' },
+    })
+    const step = r.summary.results[0]!.steps[0]!
+    expect(step.status).toBe('failed')
+    expect(step.message).toContain('misread')
+    expect(r.prompts[0]).not.toContain('Page address:')
+  })
+
   it('the prompt carries the page address only when the description names it', async () => {
     const u = answer({ found: true, value: 'http://x/p/demo/pr', ref: 'url', reason: '' })
     const thing = await run('## a\n- check: the line of "X" contains "demo"', { answers: [u, u] })
