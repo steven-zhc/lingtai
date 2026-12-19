@@ -466,6 +466,16 @@ describe('check:', () => {
     expect(r.summary.results[0]!.status).toBe('passed')
   })
 
+  it.each(['the URL in the address bar', 'the URL of the browser'])(
+    'a url answer for "%s" is the address',
+    async (d) => {
+      const u = answer({ found: true, value: 'http://x/profile', ref: 'url', reason: '' })
+      const r = await run(`## a\n- check: ${d} contains "profile"`, { answers: [u], page: { url: 'http://x/profile' } })
+      expect(r.summary.results[0]!.status).toBe('passed')
+      expect(r.prompts[0]).toContain('Page address:')
+    },
+  )
+
   it('the prompt carries the page address only when the description names it', async () => {
     const u = answer({ found: true, value: 'http://x/p/demo/pr', ref: 'url', reason: '' })
     const thing = await run('## a\n- check: the line of "X" contains "demo"', { answers: [u, u] })
