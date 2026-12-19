@@ -350,6 +350,32 @@ describe('seed write', () => {
       expect(r.err.join('\n')).toContain('changed status as well as imprint')
     })
 
+    it('a second line that changed a parent seed param proves nothing either', async () => {
+      const first: SeedEvent[] = [
+        { kind: 'chain', names: ['login', 'admins'] },
+        { kind: 'params', seed: 'login', params: { user: 'Alice' } },
+        { kind: 'params', seed: 'admins', params: { title: 'Foundation', imprint: 'one' } },
+        { kind: 'took', seed: 'admins' },
+      ]
+      const r = rig({
+        git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
+        verify: () => ({
+          ...tried([]),
+          events: [
+            ...first,
+            { kind: 'chain', names: ['login', 'admins'] },
+            { kind: 'params', seed: 'login', params: { user: 'Bob' } },
+            { kind: 'params', seed: 'admins', params: { title: 'Foundation', imprint: 'two' } },
+            { kind: 'took', seed: 'admins' },
+          ],
+        }),
+      })
+      const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
+      expect(code).toBe(2)
+      expect(r.agents).toHaveLength(1)
+      expect(r.err.join('\n')).toContain('login.user')
+    })
+
     it('a seed that does not repeat is judged by its code alone, whatever the events say', async () => {
       const r = rig({
         git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),

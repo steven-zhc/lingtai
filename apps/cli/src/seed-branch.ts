@@ -126,6 +126,18 @@ export const secondLineOf = (events: readonly SeedEvent[], seed: string, param: 
   const moved = Object.keys({ ...first, ...second }).filter(
     (k) => k !== param && (first[k] ?? '') !== (second[k] ?? ''),
   )
+  // A parent's params count too: a changed login makes a different session, which has no row to find.
+  const everySeed = (line: readonly SeedEvent[] | undefined): Map<string, Record<string, string>> =>
+    new Map((line ?? []).flatMap((e) => (e.kind === 'params' && e.seed !== seed ? [[e.seed, e.params] as const] : [])))
+  const firstParents = everySeed(lines[0])
+  const secondParents = everySeed(lines[1])
+  for (const name of new Set([...firstParents.keys(), ...secondParents.keys()])) {
+    const a = firstParents.get(name) ?? {}
+    const b = secondParents.get(name) ?? {}
+    for (const k of Object.keys({ ...a, ...b })) {
+      if ((a[k] ?? '') !== (b[k] ?? '')) moved.push(`${name}.${k}`)
+    }
+  }
   if (moved.length > 0) {
     return {
       kind: 'unproven',
