@@ -60,9 +60,7 @@ The check must ask about this one state. Make store `corner`, then store `harbor
 
 A check that could not look, because the app answered 429 or the database was down, answers `is_error`, never `taken: false`. Not knowing is not absence: answering *no* would make the data twice. `is_error` stops the line with its message.
 
-The lowest seed may add `taken-when:`: what the page should show, which a model checks. A seed another seed `needs:` may not carry one: it is refused, since only the lowest seed's is ever checked.
-
-A command that is ended by a signal, or killed at its timeout, is `is_error` whatever it printed first.
+The lowest seed may add `taken-when:`: what the page should show, which a model checks. A needed seed may not carry one.
 
 ## Write one, try one
 
