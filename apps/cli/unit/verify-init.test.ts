@@ -481,15 +481,20 @@ describe('the example seed is tried where seeds run (#1874)', () => {
 
   it('realInitParts.trySeed hands verifySeed the worktree and the seeds path the staged directory sits under', async () => {
     const { calls, staging: st } = staging()
-    const seen: { root: string; seeds: string; dir: string; staged: string[] }[] = []
-    const verify = ((_what: { name: string }, _world: unknown, parts: { recipe: () => Effect.Effect<any> }) =>
+    const seen: { root: string | undefined; seeds: string; dir: string; staged: string[] }[] = []
+    const verify = ((
+      what: { name: string; root?: string },
+      _world: unknown,
+      parts: { recipe: () => Effect.Effect<any> },
+    ) =>
       Effect.gen(function* () {
         const r = yield* parts.recipe()
-        // What `readSeeds(resolve(root, seeds))` makes of `seed.dir`: the directory `seed run` runs the seed in.
+        // What verifySeed does: `root = options.root ?? facts.root`, then `readSeeds(resolve(root, facts.seeds))`,
+        // whose seed.dir is the directory `seed run` runs the seed in. The options' root is the one that counts.
         seen.push({
-          root: r.root,
+          root: what.root,
           seeds: r.seeds,
-          dir: resolve(r.root, r.seeds, _what.name),
+          dir: resolve(what.root ?? r.root, r.seeds, what.name),
           staged: calls.filter((c) => c.startsWith('stage')),
         })
         return 0
