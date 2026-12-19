@@ -16,7 +16,6 @@
  */
 import { posix } from 'node:path'
 
-import type { SeedEvent } from '@lingtai/verify'
 import type { EnvironmentFailed } from '@lingtai/verify/environment'
 import { Effect, Scope } from 'effect'
 
@@ -83,7 +82,7 @@ export interface TryRequest {
 }
 
 export interface TryResult {
-  /** `verifySeed`'s own code: 0 took, 1 did not take, 2 could not be tried, 130 interrupted. */
+  /** `verifySeed`'s own code: 0 proven, 1 a wrong step, 2 could not be tried, 130 interrupted. */
   code: number
   /** What it printed, in order. */
   lines: string[]
@@ -91,63 +90,6 @@ export interface TryResult {
   seedsLog: string | null
   /** Set when the try was stopped because the bound it was given ran out, not because of Ctrl+C. */
   exhausted?: 'time' | 'budget'
-  /** The param the seed `repeats` on, when it was asked for twice in one environment (#1875); null or absent when it ran once. */
-  repeats?: string | null
-  /** What the port reported, in order across both lines: the second line is what follows the second `chain`. */
-  events?: readonly SeedEvent[]
-}
-
-/**
- * What became of the lowest seed on the second line of a try that asked for two (#1875). A skipped `given:` passes, so
- * only the events can say it: `took` is a second row, `skipped` is a check that could not tell it from the first, and
- * `unproven` is a second line that did not vary the param (the params call's fault, not the seed's).
- */
-export type SecondLine = { kind: 'took' } | { kind: 'skipped' } | { kind: 'unproven'; why: string }
-
-export const secondLineOf = (events: readonly SeedEvent[], seed: string, param: string): SecondLine => {
-  const lines: SeedEvent[][] = []
-  for (const event of events) {
-    if (event.kind === 'chain') lines.push([])
-    lines[lines.length - 1]?.push(event)
-  }
-  const paramsIn = (line: readonly SeedEvent[] | undefined): Record<string, string> | null => {
-    const found = line?.find((e) => e.kind === 'params' && e.seed === seed)
-    return found?.kind === 'params' ? found.params : null
-  }
-  const first = paramsIn(lines[0])
-  const second = paramsIn(lines[1])
-  if (first === null || second === null) return { kind: 'unproven', why: 'the second line did not run' }
-  if ((first[param] ?? '') === (second[param] ?? '')) {
-    return {
-      kind: 'unproven',
-      why: `the second line chose the same ${param} as the first (${JSON.stringify(first[param] ?? '')}), so it proves nothing about telling two apart`,
-    }
-  }
-  const moved = Object.keys({ ...first, ...second }).filter(
-    (k) => k !== param && (first[k] ?? '') !== (second[k] ?? ''),
-  )
-  // A parent's params count too: a changed login makes a different session, which has no row to find.
-  const everySeed = (line: readonly SeedEvent[] | undefined): Map<string, Record<string, string>> =>
-    new Map((line ?? []).flatMap((e) => (e.kind === 'params' && e.seed !== seed ? [[e.seed, e.params] as const] : [])))
-  const firstParents = everySeed(lines[0])
-  const secondParents = everySeed(lines[1])
-  for (const name of new Set([...firstParents.keys(), ...secondParents.keys()])) {
-    const a = firstParents.get(name) ?? {}
-    const b = secondParents.get(name) ?? {}
-    for (const k of Object.keys({ ...a, ...b })) {
-      if ((a[k] ?? '') !== (b[k] ?? '')) moved.push(`${name}.${k}`)
-    }
-  }
-  if (moved.length > 0) {
-    return {
-      kind: 'unproven',
-      why: `the second line changed ${moved.join(', ')} as well as ${param}, so a check that skipped or took it would not be answering for ${param}`,
-    }
-  }
-  const ended = lines[1]!.find((e) => (e.kind === 'took' || e.kind === 'skipped') && e.seed === seed)
-  if (ended?.kind === 'skipped') return { kind: 'skipped' }
-  if (ended?.kind === 'took') return { kind: 'took' }
-  return { kind: 'unproven', why: `${seed} neither took nor was skipped on the second line` }
 }
 
 /** Everything a command reaches for outside itself, once the project is known. */
@@ -779,25 +721,6 @@ export function seedNew(
             return 130
           }
           if (tried.success.code === 0) {
-            // A seed that `repeats` was tried twice in one environment, and a skipped `given:` still passes (#1875).
-            const param = tried.success.repeats ?? null
-            if (param !== null) {
-              const second = secondLineOf(tried.success.events ?? [], name, param)
-              if (second.kind === 'unproven') {
-                world.err(`the seed could not be tried twice — it is not known whether it takes: ${second.why}`)
-                return 2
-              }
-              if (second.kind === 'skipped') {
-                notes.push(
-                  `the seed took once, and a second ${name} with ${param} changed was skipped as already there, so its taken-if: cannot tell two apart — make taken-if: filter on $${param}, so that two rows with the same other attributes are two`,
-                )
-                const log =
-                  lastLog === null ? null : yield* session.readText(lastLog).pipe(Effect.orElseSucceed(() => null))
-                if (log !== null) notes.push(`the end of seeds.log:\n${tailLines(log, 40).join('\n')}`)
-                if (outcome.failure !== null) return 1
-                continue
-              }
-            }
             took = true
             return 0
           }
@@ -851,12 +774,12 @@ export function seedNew(
       const po = printOf(world).out
       for (const line of diff.stdout.replace(/\n+$/, '').split('\n')) world.log(po.gutter(line))
       if (fin.took) {
-        world.log(`${po.pass('took')} — ${branchOf(seedName)} is pushed`)
+        world.log(`${po.pass('proven')} — ${branchOf(seedName)} is pushed`)
         world.log(`lingtai seed merge ${seedName}   lands it on ${facts.target}`)
         world.log(`lingtai seed drop ${seedName}    removes the branch and the worktree`)
         return spent(0)
       }
-      world.log(`${po.fail('not taken')}: ${ending}`)
+      world.log(`${po.fail('not proven')}: ${ending}`)
       if (fin.lastLog !== null) world.log(`seeds.log: ${fin.lastLog}`)
       world.log(`lingtai seed merge ${seedName}   lands it as it stands`)
       world.log(`lingtai seed drop ${seedName}    removes the branch and the worktree`)

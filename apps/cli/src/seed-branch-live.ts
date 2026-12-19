@@ -29,7 +29,7 @@ import {
   worktreePath,
 } from '@lingtai/repo'
 import { standInExcludes } from '@lingtai/sandbox'
-import { type SeedEvent, SeedFiles, readSeeds } from '@lingtai/verify'
+import { SeedFiles, readSeeds } from '@lingtai/verify'
 import { EnvironmentFailed } from '@lingtai/verify/environment'
 import { Effect } from 'effect'
 
@@ -296,8 +296,6 @@ const tryIn = (project: string, request: TryRequest): Effect.Effect<TryResult, E
       },
       Math.max(0, request.limits.wallMs),
     )
-    const events: SeedEvent[] = []
-    let repeats: string | null = null
     let usd = 0
     const code = yield* verifySeed(
       {
@@ -308,10 +306,7 @@ const tryIn = (project: string, request: TryRequest): Effect.Effect<TryResult, E
         keep: false,
         hold: false,
         root: request.root,
-        twice: {
-          report: (event) => void events.push(event),
-          repeats: (param) => void (repeats = param),
-        },
+        prove: true,
       },
       world,
       {
@@ -336,7 +331,7 @@ const tryIn = (project: string, request: TryRequest): Effect.Effect<TryResult, E
       ),
       Effect.mapError(asError),
     )
-    return { code, lines, seedsLog, repeats, events, ...(exhausted === undefined ? {} : { exhausted }) }
+    return { code, lines, seedsLog, ...(exhausted === undefined ? {} : { exhausted }) }
   })
 
 export const liveSeedBranchParts: SeedBranchParts = { open: openSession }

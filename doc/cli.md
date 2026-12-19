@@ -409,14 +409,15 @@ lingtai verify init [--name <env>] [--project <p>]
   pushed, never your checkout. Has an agent that can read that worktree and
   nothing else draft verify.environments.<env> (default web), starts the draft
   until every ready answers (a failure goes back for a revised draft, three
-  tries at most), tries one example seed on it, and shows the draft, the tries
-  and the ports. Only your yes writes: a backup recipe.yml.<time>.bak; then
-  the example seed, the write-seed skill and the cases example, never over an
-  existing file, in one commit pushed to the base branch (nothing in your
-  checkout changes; the branch must not be the one checked out there); and
-  only then the recipe. A landing that is refused leaves the recipe as it was.
-  A recipe that changed since the draft was shown is refused. It asks, so it
-  needs a terminal.
+  tries at most), proves one example seed on it (0132 §12; the first wrong
+  step goes back for a revised seed, three tries at most, and a seed never
+  proven is not written), and shows the draft, the tries and the ports. Only
+  your yes writes: a backup recipe.yml.<time>.bak; then the example seed, the
+  write-seed skill and the cases example, never over an existing file, in one
+  commit pushed to the base branch (nothing in your checkout changes; the
+  branch must not be the one checked out there); and only then the recipe. A
+  landing that is refused leaves the recipe as it was. A recipe that changed
+  since the draft was shown is refused. It asks, so it needs a terminal.
 
 lingtai verify run <cases> --base <url> [--out <dir>]
 lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--here] [--out <d>]
@@ -506,11 +507,12 @@ lingtai seed write "<sentence>" [--env <name>] [--project <p>]
   Has an agent write a seed with the write-seed skill, on a branch seed/<name>
   in a worktree of Lingtai's own cut from the personal branch (main in a solo
   project); the name is the seed directory the agent makes. After each of the
-  agent's turns Lingtai tries the seed with `seed run` and briefs the next
-  turn with what it saw, until it takes or runtime.limits.run is spent. The
-  branch is pushed, the diff and took / not taken are printed (1 for not
-  taken), and the agent's cost and the seed model's calls are totalled. An
-  existing branch of that name is refused. Opens no PR; touches no checkout.
+  agent's turns Lingtai proves the seed (0132 §12, five answers in one
+  environment) and briefs the next turn with the first wrong answer, until it
+  is proven or runtime.limits.run is spent. The branch is pushed, the diff and
+  proven / not proven are printed (1 for not proven), and the agent's cost and
+  the seed model's calls are totalled. An existing branch of that name is
+  refused. Opens no PR; touches no checkout.
 
 lingtai seed merge <name> [--project <p>]
   Merges seed/<name> into the personal branch with a merge commit, pushes, and

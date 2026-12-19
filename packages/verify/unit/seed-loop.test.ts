@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { type ModelAnswer } from '../src/ports.ts'
-import { type SeedLoopDeps, TCP_SENTENCE, chainOf, makeSeedPort } from '../src/seed-loop.ts'
+import { type SeedLoopDeps, TCP_SENTENCE, chainOf, makeSeedPort, makeSeedProof } from '../src/seed-loop.ts'
 import type { Seed as SeedEntry } from '../src/seeds.ts'
 
 const seed: SeedEntry = {
@@ -132,8 +132,8 @@ describe('a given: line calls taken-if: → run: → taken-if:', () => {
   it('made, then taken-if: says it is not there: the seed did not take, with both messages', async () => {
     const h = harness((c) => ({ stdout: c.startsWith('make') ? made('opened') : taken(false, 'still absent') }))
     const r = await outcome(h)
-    expect(failure(r)._tag).toBe('SeedNotTaken')
-    expect(failure(r).message).toContain('made: opened; taken-if: still absent')
+    expect(failure(r as never)._tag).toBe('SeedNotTaken')
+    expect(failure(r as never).message).toContain('made: opened; taken-if: still absent')
   })
 
   it('the answer is read from the last stdout line, whatever came before it and whatever the exit code was', async () => {
@@ -199,8 +199,8 @@ describe('is_error is never read as not taken', () => {
   it('from the first taken-if:: the line stops with its message and run: is not called', async () => {
     const h = harness(() => ({ stdout: isError('HTTP 429 from the store') }))
     const r = await outcome(h)
-    expect(failure(r)._tag).toBe('SeedNotTaken')
-    expect(failure(r).message).toContain('taken-if answered is_error: HTTP 429 from the store')
+    expect(failure(r as never)._tag).toBe('SeedNotTaken')
+    expect(failure(r as never).message).toContain('taken-if answered is_error: HTTP 429 from the store')
     expect(h.calls).toHaveLength(1)
   })
 
@@ -209,8 +209,8 @@ describe('is_error is never read as not taken', () => {
       stdout: c.startsWith('make') ? isError('the project seed has not run') : taken(false),
     }))
     const r = await outcome(h)
-    expect(failure(r)._tag).toBe('SeedNotTaken')
-    expect(failure(r).message).toContain('run answered is_error: the project seed has not run')
+    expect(failure(r as never)._tag).toBe('SeedNotTaken')
+    expect(failure(r as never).message).toContain('run answered is_error: the project seed has not run')
     expect(h.calls).toHaveLength(2)
   })
 
@@ -219,15 +219,15 @@ describe('is_error is never read as not taken', () => {
       stdout: c.startsWith('make') ? made() : h.calls.length === 1 ? taken(false) : isError('store would not open'),
     }))
     const r = await outcome(h)
-    expect(failure(r)._tag).toBe('SeedNotTaken')
-    expect(failure(r).message).toContain('taken-if answered is_error: store would not open')
+    expect(failure(r as never)._tag).toBe('SeedNotTaken')
+    expect(failure(r as never).message).toContain('taken-if answered is_error: store would not open')
   })
 
   it('a last line that is not JSON is is_error quoting it, cut', async () => {
     const h = harness(() => ({ stdout: `fine\n${'x'.repeat(500)}\n` }))
     const r = await outcome(h)
-    expect(failure(r)._tag).toBe('SeedNotTaken')
-    expect(failure(r).message).toContain('not JSON')
+    expect(failure(r as never)._tag).toBe('SeedNotTaken')
+    expect(failure(r as never).message).toContain('not JSON')
     expect(failure(r).message).toContain('x'.repeat(200))
     expect(failure(r).message).not.toContain('x'.repeat(201))
     expect(h.calls).toHaveLength(1)
@@ -243,8 +243,8 @@ describe('is_error is never read as not taken', () => {
   it('a command killed at the timeout is is_error', async () => {
     const h = harness(() => ({ timedOut: true, stdout: taken(true) }))
     const r = await outcome(h)
-    expect(failure(r)._tag).toBe('SeedNotTaken')
-    expect(failure(r).message).toContain('killed at the timeout')
+    expect(failure(r as never)._tag).toBe('SeedNotTaken')
+    expect(failure(r as never).message).toContain('killed at the timeout')
   })
 })
 
@@ -272,8 +272,8 @@ describe('what is broken and what is red', () => {
         (): ModelAnswer => (h.tick(130_000), { answer: { ticket: { title: 'x' } }, costUsd: 0, failure: null }),
       )
     const r = await outcome(h)
-    expect(failure(r)._tag).toBe('SeedNotTaken')
-    expect(failure(r).message).toContain('2m')
+    expect(failure(r as never)._tag).toBe('SeedNotTaken')
+    expect(failure(r as never).message).toContain('2m')
     expect(h.calls).toEqual([])
 
     const left = harness(() => ({ stdout: taken(true) }))
@@ -476,5 +476,30 @@ describe('a chain through the port', () => {
     const r = await outcome(h, 'attempt', 's')
     expect((r as { success: { takenWhen: unknown } }).success.takenWhen).not.toBeNull()
     expect(h.events).toContainEqual({ kind: 'skipped', seed: 'attempt' })
+  })
+})
+
+describe('a proof of a seed (#1879) is the line with its lowest seed proved, not made', () => {
+  it('makes one params call, then calls only the commands the five steps name', async () => {
+    const rows = new Set<string>()
+    const h = harness((command, c) =>
+      command.startsWith('make')
+        ? (rows.add(c.params['title']!), { stdout: made() })
+        : { stdout: taken(rows.has(c.params['title']!)) },
+    )
+    const r = await Effect.runPromise(
+      makeSeedProof({ ...h.deps, nonce: () => 'abc' })('ticket', 'a ticket called Foundation').pipe(Effect.result),
+    )
+    expect(r._tag).toBe('Success')
+    expect(h.asked).toHaveLength(1)
+    expect(h.calls.map((c) => c.params['title'])).toEqual(['Foundation', 'Foundation', 'Foundation', 'Foundationabc'])
+    expect(h.text()).toContain('ticket: proven')
+  })
+
+  it('a wrong answer fails as not taken, with the step', async () => {
+    const h = harness(() => ({ stdout: taken(true) }))
+    const r = await Effect.runPromise(makeSeedProof(h.deps)('ticket', 'a ticket called Foundation').pipe(Effect.result))
+    expect(failure(r as never)._tag).toBe('SeedNotTaken')
+    expect(failure(r as never).message).toMatch(/^step 1 — taken-if/)
   })
 })

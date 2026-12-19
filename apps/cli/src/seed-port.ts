@@ -18,7 +18,9 @@ import {
   type Spent,
   SeedFailed,
   SeedFiles,
+  type SeedLoopDeps,
   makeSeedPort,
+  makeSeedProof,
   readSeeds,
 } from '@lingtai/verify'
 import { type GroupHooks, type RunningEnvironment } from '@lingtai/verify/environment'
@@ -56,7 +58,7 @@ export interface SeedPortDeps {
   readonly report?: (event: SeedEvent) => void
 }
 
-export const seedPortOver = (deps: SeedPortDeps): Seed => {
+const loopDepsOver = (deps: SeedPortDeps): SeedLoopDeps => {
   const { environment } = deps
   const vars = {
     dir: environment.dir,
@@ -86,7 +88,7 @@ export const seedPortOver = (deps: SeedPortDeps): Seed => {
       return yield* inner(command, options)
     })
   const files = deps.seedFiles ?? diskSeedFiles
-  return makeSeedPort({
+  return {
     model: deps.model,
     spent: deps.spent,
     seedModel: deps.seedModel,
@@ -116,5 +118,10 @@ export const seedPortOver = (deps: SeedPortDeps): Seed => {
         deps.onLogLost(messageOf(e))
       }
     },
-  })
+  }
 }
+
+export const seedPortOver = (deps: SeedPortDeps): Seed => makeSeedPort(loopDepsOver(deps))
+
+/** The proof of a seed (#1879) over the same shell and log as the port, so the sandbox is wired in one place. */
+export const seedProofOver = (deps: SeedPortDeps) => makeSeedProof(loopDepsOver(deps))

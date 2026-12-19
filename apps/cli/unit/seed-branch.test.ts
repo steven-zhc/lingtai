@@ -5,7 +5,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-import type { SeedEvent } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -272,7 +271,7 @@ describe('seed write', () => {
     expect(r.tries).toHaveLength(1)
     expect(r.tries[0]).toMatchObject({ name: 'admins', root: '/wt/seed.admins', sentence: 'admins exist' })
     expect(r.out).toContain('+++ the seed')
-    expect(r.out.some((l) => l.startsWith('took'))).toBe(true)
+    expect(r.out.some((l) => l.startsWith('proven'))).toBe(true)
     // One spend line: the agent and the try.
     expect(r.out.at(-1)).toMatch(/1 agent \(claude-code\) call.*1 seed-model call/)
   })
@@ -296,107 +295,6 @@ describe('seed write', () => {
     expect(pushes[1]!.args.at(-1)).toBe('--force-with-lease=refs/heads/seed/admins:head1')
     // Each round gets what is left of the one bound.
     expect(r.agents[1]!.limits.usd).toBeLessThan(r.agents[0]!.limits.usd!)
-  })
-
-  describe('a seed that repeats is tried twice (#1875)', () => {
-    const line = (imprint: string, ended: 'took' | 'skipped', extra: Record<string, string> = {}): SeedEvent[] => [
-      { kind: 'chain', names: ['admins'] },
-      { kind: 'params', seed: 'admins', params: { title: 'Foundation', imprint, ...extra } },
-      { kind: ended, seed: 'admins' },
-    ]
-    const tried = (second: SeedEvent[]): TryResult => ({
-      code: 0,
-      lines: ['took'],
-      seedsLog: '/work/seeds.log',
-      repeats: 'imprint',
-      events: [...line('one', 'took'), ...second],
-    })
-
-    it('a second line that took ends took', async () => {
-      const r = rig({
-        git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
-        verify: () => tried(line('two', 'took')),
-      })
-      const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
-      expect(code).toBe(0)
-      expect(r.agents).toHaveLength(1)
-    })
-
-    it('a second line that was skipped sends the agent back with the note, and another round runs', async () => {
-      const r = rig({
-        git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
-        files: { '/work/seeds.log': 'admins: skipped (taken)' },
-        verify: (_q, call) => (call === 1 ? tried(line('two', 'skipped')) : tried(line('two', 'took'))),
-      })
-      const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
-      expect(code).toBe(0)
-      expect(r.tries).toHaveLength(2)
-      expect(r.agents).toHaveLength(2)
-      expect(r.agents[1]!.prompt).toContain('a second admins with imprint changed was skipped as already there')
-      expect(r.agents[1]!.prompt).toContain('admins: skipped (taken)')
-    })
-
-    it('a second line that chose the same value proves nothing: it could not be tried, and the agent is not sent back', async () => {
-      const r = rig({
-        git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
-        verify: () => tried(line('one', 'skipped')),
-      })
-      const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
-      expect(code).toBe(2)
-      expect(r.agents).toHaveLength(1)
-      expect(r.err.join('\n')).toContain('chose the same imprint')
-    })
-
-    it('a second line that changed another param too proves nothing either', async () => {
-      const r = rig({
-        git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
-        verify: () => tried(line('two', 'took', { status: 'on loan' })),
-      })
-      const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
-      expect(code).toBe(2)
-      expect(r.err.join('\n')).toContain('changed status as well as imprint')
-    })
-
-    it('a second line that changed a parent seed param proves nothing either', async () => {
-      const first: SeedEvent[] = [
-        { kind: 'chain', names: ['login', 'admins'] },
-        { kind: 'params', seed: 'login', params: { user: 'Alice' } },
-        { kind: 'params', seed: 'admins', params: { title: 'Foundation', imprint: 'one' } },
-        { kind: 'took', seed: 'admins' },
-      ]
-      const r = rig({
-        git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
-        verify: () => ({
-          ...tried([]),
-          events: [
-            ...first,
-            { kind: 'chain', names: ['login', 'admins'] },
-            { kind: 'params', seed: 'login', params: { user: 'Bob' } },
-            { kind: 'params', seed: 'admins', params: { title: 'Foundation', imprint: 'two' } },
-            { kind: 'took', seed: 'admins' },
-          ],
-        }),
-      })
-      const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
-      expect(code).toBe(2)
-      expect(r.agents).toHaveLength(1)
-      expect(r.err.join('\n')).toContain('login.user')
-    })
-
-    it('a seed that does not repeat is judged by its code alone, whatever the events say', async () => {
-      const r = rig({
-        git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
-        verify: () => ({
-          code: 0,
-          lines: ['took'],
-          seedsLog: '/work/seeds.log',
-          repeats: null,
-          events: line('one', 'skipped'),
-        }),
-      })
-      const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
-      expect(code).toBe(0)
-    })
   })
 
   it('refuses an existing branch of that name, naming it, before anything is pushed or tried', async () => {
@@ -483,7 +381,7 @@ describe('seed write', () => {
     const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
     expect(code).toBe(1)
     expect(r.agents).toHaveLength(2)
-    expect(r.out.some((l) => l.startsWith('not taken'))).toBe(true)
+    expect(r.out.some((l) => l.startsWith('not proven'))).toBe(true)
     expect(r.out).toContain('seeds.log: /work/seeds.log')
     expect(r.out.some((l) => l.includes('seed merge admins'))).toBe(true)
     expect(r.out.some((l) => l.includes('seed drop admins'))).toBe(true)
@@ -595,7 +493,7 @@ describe('seed write', () => {
     expect(broke.tries).toHaveLength(0)
     // What was written is still pushed and offered to the person.
     expect(broke.gits.some((g) => g.args[0] === 'push')).toBe(true)
-    expect(broke.out.some((l) => l.includes('not taken: the bound is spent'))).toBe(true)
+    expect(broke.out.some((l) => l.includes('not proven: the bound is spent'))).toBe(true)
   })
 
   it('ends not taken when the try was stopped by the bound it was given', async () => {
@@ -606,7 +504,7 @@ describe('seed write', () => {
     const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
     expect(code).toBe(1)
     expect(r.agents).toHaveLength(1)
-    expect(r.out.some((l) => l.includes('not taken: the bound is spent'))).toBe(true)
+    expect(r.out.some((l) => l.includes('not proven: the bound is spent'))).toBe(true)
   })
 
   it('refuses before anything is made when the skill cannot be read', async () => {

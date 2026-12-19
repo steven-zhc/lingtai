@@ -104,7 +104,13 @@ const harness = (
     /** One entry per start: null starts, a failure fails. */
     starts?: (EnvironmentFailed | null)[]
     seed?: unknown
+    /** The seed the agent answers on each seed ask, the last repeating; `seed` answers every ask when this is absent. */
+    seeds?: unknown[]
     seedCode?: number
+    /** One exit per try of the seed, the last repeating; a 1 prints the wrong step as the proof does. */
+    seedCodes?: number[]
+    /** The wrong step is printed whatever the exit, as a proof does before a later error (a state file that will not write). */
+    seedSaysWrong?: boolean
     answers?: boolean[]
     recipe?: string | null
     files?: Record<string, string>
@@ -218,6 +224,8 @@ const harness = (
   const drafts = [...(over.drafts ?? [DRAFT])]
   const starts = [...(over.starts ?? [null])]
   const answers = [...(over.answers ?? [true])]
+  const seedDrafts = [...(over.seeds ?? [])]
+  const codes = [...(over.seedCodes ?? [over.seedCode ?? 0])]
   const parts: InitParts = {
     refusal: () => (over.refusal === undefined ? null : over.refusal),
     facts: () => Effect.succeed(over.example === undefined ? FACTS : { ...FACTS, example: over.example }),
@@ -228,7 +236,10 @@ const harness = (
       Effect.sync(() => {
         w.asked.push(ask)
         w.order.push(ask.runId.endsWith('-seed') ? 'seed' : 'draft')
-        if (ask.runId.endsWith('-seed')) return answer(over.seed === undefined ? SEED : over.seed)
+        if (ask.runId.endsWith('-seed')) {
+          if (seedDrafts.length > 0) return answer(seedDrafts.length > 1 ? seedDrafts.shift() : seedDrafts[0])
+          return answer(over.seed === undefined ? SEED : over.seed)
+        }
         return answer(drafts.length > 1 ? drafts.shift() : drafts[0])
       }),
     startEnvironment: ((_spec: unknown) =>
@@ -245,7 +256,13 @@ const harness = (
           reset: null,
         }
       })) as unknown as InitParts['startEnvironment'],
-    trySeed: () => Effect.succeed(over.seedCode ?? 0),
+    trySeed: (_seed, _draft, _facts, _name, _tally, _abort, said) =>
+      Effect.sync(() => {
+        const code = codes.length > 1 ? codes.shift()! : codes[0]!
+        if (code === 1 || over.seedSaysWrong === true)
+          said?.('did not take: step 4 — taken-if with params no line has made answered {"taken":true}')
+        return code
+      }),
     readRecipe: (path) => Effect.succeed(w.files.get(path) ?? null),
     confirm: (message, signal) =>
       Effect.promise(async () => {
@@ -352,7 +369,7 @@ describe('a draft that starts', () => {
     expect(shown).toContain('start: node serve.js')
     expect(shown).toContain('tried\n  started  ready answered at http://127.0.0.1:4000')
     expect(shown).toContain('  ports    web=4000')
-    expect(shown).toContain('✓ seed empty took')
+    expect(shown).toContain('✓ seed empty proven')
     expect(shown).toContain('turns nothing on by itself')
     // The backup is the recipe the draft was shown against, byte for byte, written before the recipe changed.
     expect(w.files.get(BACKUP)).toBe(RECIPE)
@@ -395,14 +412,52 @@ describe('a draft that starts', () => {
     expect(w.out.join('\n')).toContain('the draft above is for copying')
   })
 
-  it('a seed that did not take is written with the note in its body at creation', async () => {
+  it('a seed that is never proven is not written, and the agent was sent the wrong step each time', async () => {
     const { w, run } = harness({ seedCode: 1 })
     await run()
-    expect(w.out.join('\n')).toContain('✗ seed empty did not take')
-    expect(w.files.get(seedPath)).toContain('> Note: `lingtai verify init` tried this seed and it did not take')
-    // Written by the write phase, so it is among the paths added: a seed that did not take still lands.
-    expect(adds(w)[0]!.args).toContain('e2e/seeds/empty/SEED.md')
-    expect(w.out.join('\n')).not.toContain('left alone')
+    expect(w.out.join('\n')).toContain('✗ seed empty was not proven after 3 tries')
+    expect(w.files.has(seedPath)).toBe(false)
+    expect(adds(w).flatMap((c) => c.args)).not.toContain('e2e/seeds/empty/SEED.md')
+    const seedAsks = w.asked.filter((a) => a.runId.endsWith('-seed'))
+    expect(seedAsks).toHaveLength(3)
+    expect(seedAsks[1]!.prompt).toContain('step 4 — taken-if with params no line has made answered {"taken":true}')
+  })
+
+  const seedWith = (body: string) => ({
+    name: 'empty',
+    files: [{ path: 'SEED.md', text: `---\nname: empty\n---\n${body}\n` }],
+  })
+
+  it('a seed proven on the second draft is the one that is written, not the first', async () => {
+    const { w, run } = harness({ seedCodes: [1, 0], seeds: [seedWith('FIRST DRAFT'), seedWith('SECOND DRAFT')] })
+    await run()
+    expect(w.out.join('\n')).toContain('✓ seed empty proven')
+    expect(w.files.get(seedPath)).toContain('SECOND DRAFT')
+    expect(w.files.get(seedPath)).not.toContain('FIRST DRAFT')
+    expect(w.files.get(seedPath)).not.toContain('> Note:')
+  })
+
+  it('a seed answered wrong and then not triable is not written, though one never answered wrong would be', async () => {
+    const { w, run } = harness({ seedCodes: [1, 2], seeds: [seedWith('FIRST DRAFT'), seedWith('SECOND DRAFT')] })
+    await run()
+    expect(w.out.join('\n')).toContain('could not be tried after a step answered wrong')
+    expect(w.files.has(seedPath)).toBe(false)
+    expect(adds(w).flatMap((c) => c.args)).not.toContain('e2e/seeds/empty/SEED.md')
+  })
+
+  it('a step answered wrong and then an error (exit 2) is still the wrong step: sent back, and not written', async () => {
+    const { w, run } = harness({ seedCode: 2, seedSaysWrong: true })
+    await run()
+    expect(w.files.has(seedPath)).toBe(false)
+    expect(w.out.join('\n')).toContain('was not proven')
+    expect(w.out.join('\n')).not.toContain('will be written with a note')
+    expect(adds(w).flatMap((c) => c.args)).not.toContain('e2e/seeds/empty/SEED.md')
+  })
+
+  it('a seed that could not be tried is still written with the note in its body', async () => {
+    const { w, run } = harness({ seedCode: 2 })
+    await run()
+    expect(w.files.get(seedPath)).toContain('> Note: `lingtai verify init` tried this seed and it could not be tried')
   })
 })
 
