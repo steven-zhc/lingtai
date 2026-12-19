@@ -41,6 +41,7 @@ const EVIDENCE: DiscussionEvidence = {
   ticket: { ref: '89', title: 'the run does not stop at the turn limit', body: '…' },
   ticketProblem: null,
   triage: null,
+  runs: [],
   log: ['1  2026-09-08 04:12:00  ticket-lingtai-89  TicketClaimed  conductor  {}'],
   reading: ['main: readable at abc1234'],
   refs: [{ ref: 'main', sha: 'abc1234', paths: ['packages/agent/src/claude-code.ts'], truncated: false }],
@@ -77,6 +78,28 @@ describe('what was readable, said by Lingtai', () => {
 })
 
 describe('the brief', () => {
+  it.each([2, null])("names each run with the page's attempt number (attempt %s)", (attempt) => {
+    const brief = buildBrief({
+      evidence: { ...EVIDENCE, attempt, runs: ['run-aaaa', 'run-bbbb'] },
+      history: [],
+      question: 'why?',
+      served: [],
+      roundsLeft: 0,
+    })
+    const lines = brief.split('\n')
+    const a = lines.indexOf('attempt 1 = run-aaaa')
+    const b = lines.indexOf('attempt 2 = run-bbbb')
+    expect(a).toBeGreaterThan(lines.findIndex((l) => l.startsWith('## The work')))
+    expect(b).toBe(a + 1)
+    expect(b).toBeLessThan(lines.indexOf('## The ticket'))
+    expect(brief.includes('the question is about attempt 2')).toBe(attempt === 2)
+  })
+
+  it('writes no attempt line when there are no runs', () => {
+    const brief = buildBrief({ evidence: EVIDENCE, history: [], question: 'why?', served: [], roundsLeft: 0 })
+    expect(brief).not.toMatch(/^attempt \d+ = /m)
+  })
+
   it('keeps the existing brief byte for byte when there is no current triage', () => {
     expect(
       buildBrief({ evidence: EVIDENCE, history: [], question: 'why?', served: [], roundsLeft: 0 }),

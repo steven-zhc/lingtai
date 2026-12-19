@@ -324,6 +324,7 @@ export const gatherEvidence = (request: DiscussionRequest): Effect.Effect<Discus
       ticket,
       ticketProblem,
       triage,
+      runs: runIds,
       log: logLines([...own, ...streams.flat()].sort(bySeq), LOG_LINES),
       // The sentence about a branch that is not there, computed here and recorded
       // on `DiscussionAsked` — never left to the assistant to remember.
