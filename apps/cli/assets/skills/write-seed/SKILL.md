@@ -26,6 +26,8 @@ scenario (`two-orders-one-refunded`); a scenario is a state of one kind, and a s
     the case where it needs one and none is set.
   - `needs`: the seeds whose data this one rests on, a list of seed names: `needs: [user]`. Write `needs: []` when it
     rests on nothing.
+  - `repeats`: the param that tells one row from another, only for a kind that may exist several times with the same
+    visible attributes (section 8): `repeats: imprint`. Leave it out for a kind that is unique by nature.
 - A body, written for the model that runs it: what to do, in order, with the commands in fenced code blocks.
 - The **last line** says when it took, in one of two forms:
   - `taken-if: <command>` — preferred. A command whose exit 0 means the state exists (a request that must answer 200,
@@ -121,6 +123,22 @@ taken-if: node taken.ts --order "$order"
   environment: it must not assume anything the seed itself makes.
 - A seed that another seed `needs` **must end in `taken-if:`**. A `taken-when:` there is refused (*a needed seed must
   end in taken-if:*).
+
+**A kind that repeats.** A check that asks only "is there one like this" skips the second `given:` that asks for
+another: a use case that needs three copies of a book gets one. When two rows with the same visible attributes are
+normal (copies of a book, orders of the same item, a user's several sessions), the seed takes a **param that tells one
+from another** — an imprint, a label, a number — and `taken-if:` names it, so each value is one row. Write
+`repeats: <param>` in the frontmatter:
+
+```
+repeats: imprint
+taken-if: node taken.ts --title "$title" --imprint "$imprint"
+```
+
+`seed write` then tries the seed twice in one environment, with that param changed, and the second must take rather
+than skip. The param is required (never `?` or in a `one-of`), and the seed must end in `taken-if:` that names it.
+Only for a kind where two alike are normal: an author or a genre is unique by nature, so it grows no such param and
+carries no `repeats:`.
 
 ## 9. Cookies
 

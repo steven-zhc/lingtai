@@ -24,6 +24,7 @@ const seed: SeedEntry = {
   optional: [],
   oneOf: [],
   needs: [],
+  repeats: null,
   body: 'Write {run:dir}/state.json, then POST to http://127.0.0.1:{port:web}/seed.',
   dir: '/repo/e2e/seeds/prHistory',
   taken: null,
@@ -616,6 +617,7 @@ const chainSeeds = (): SeedEntry[] => [
     optional: [],
     oneOf: [],
     needs: [],
+    repeats: null,
     body: 'make --project "$project"',
     dir: '/repo/e2e/seeds/project',
     taken: { kind: 'if', command: 'taken --project "$project"' },
@@ -627,6 +629,7 @@ const chainSeeds = (): SeedEntry[] => [
     optional: [],
     oneOf: [],
     needs: ['project'],
+    repeats: null,
     body: 'make --title "$title"',
     dir: '/repo/e2e/seeds/ticket',
     taken: { kind: 'if', command: 'taken --title "$title"' },
@@ -638,6 +641,7 @@ const chainSeeds = (): SeedEntry[] => [
     optional: [],
     oneOf: [],
     needs: ['ticket'],
+    repeats: null,
     body: 'make attempt',
     dir: '/repo/e2e/seeds/attempt',
     taken: { kind: 'when', description: 'the attempt page' },
@@ -1046,5 +1050,63 @@ describe('a chain through the port', () => {
     const r = await Effect.runPromise(makeSeedPort(h.deps)('attempt', 's').pipe(Effect.result))
     expect(failureOf(r)).toContain('the seed did not take: 2m')
     expect(h.sent).toEqual([])
+  })
+})
+
+describe('a kind that repeats, asked for twice in one environment (#1875)', () => {
+  const copies: SeedEntry = {
+    ...seed,
+    name: 'copy',
+    params: { title: 'the book', imprint: 'which copy' },
+    repeats: 'imprint',
+    taken: { kind: 'if', command: 'copy-there "$title" "$imprint"' },
+  }
+
+  // One environment's rows: `blind` is a check that asks only whether a copy of the title is there.
+  const twoLines = async (blind: boolean) => {
+    const rows = new Set<string>()
+    const events: { kind: string; seed: string }[] = []
+    const h = harness(
+      [{ command: 'make-copy' }, { done: true }, { command: 'make-copy' }, { done: true }],
+      [],
+      { report: (e) => void events.push(e as { kind: string; seed: string }) },
+      Effect.succeed({ seeds: [copies], refused: [] }),
+      { copy: { title: 'Foundation', imprint: 'one' } },
+    )
+    h.deps.shell = (command, o) =>
+      Effect.sync(() => {
+        const p = o.params ?? {}
+        if (command === 'make-copy') {
+          rows.add(`${p['title']}/${p['imprint']}`)
+          return { exitCode: 0, timedOut: false }
+        }
+        const there = blind
+          ? [...rows].some((r) => r.startsWith(`${p['title']}/`))
+          : rows.has(`${p['title']}/${p['imprint']}`)
+        return { exitCode: there ? 0 : 1, timedOut: false }
+      })
+    const port = makeSeedPort(h.deps)
+    expect((await Effect.runPromise(port('copy', 's').pipe(Effect.result)))._tag).toBe('Success')
+    h.paramsRef.value = { copy: { title: 'Foundation', imprint: 'two' } }
+    expect((await Effect.runPromise(port('copy', 's').pipe(Effect.result)))._tag).toBe('Success')
+    return { events, rows }
+  }
+
+  it('a check that ignores the param skips the second line, and the port says so', async () => {
+    const { events, rows } = await twoLines(true)
+    expect(events.filter((e) => e.kind === 'took' || e.kind === 'skipped')).toEqual([
+      { kind: 'took', seed: 'copy' },
+      { kind: 'skipped', seed: 'copy' },
+    ])
+    expect([...rows]).toEqual(['Foundation/one'])
+  })
+
+  it('a check that names the param takes the second line as a second row', async () => {
+    const { events, rows } = await twoLines(false)
+    expect(events.filter((e) => e.kind === 'took' || e.kind === 'skipped')).toEqual([
+      { kind: 'took', seed: 'copy' },
+      { kind: 'took', seed: 'copy' },
+    ])
+    expect([...rows].sort()).toEqual(['Foundation/one', 'Foundation/two'])
   })
 })

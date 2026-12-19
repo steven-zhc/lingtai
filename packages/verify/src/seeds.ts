@@ -9,7 +9,7 @@
 import { Context, Data, Effect } from 'effect'
 import { parse } from 'yaml'
 
-import { PARAM_NAME, paramNameRefusal, seedLint } from './seed-lint.ts'
+import { PARAM_NAME, namesAParam, paramNameRefusal, seedLint } from './seed-lint.ts'
 import { SEED_NAME } from './seed-name.ts'
 
 export { SEED_NAME }
@@ -25,6 +25,12 @@ export type Seed = {
   oneOf: readonly (readonly string[])[]
   /** The seeds whose data must exist first, by name, without duplicates, in the order written (ADR 0132 §12). */
   needs: readonly string[]
+  /**
+   * `repeats: <param>` (#1875): this kind may exist several times with the same visible attributes, and the param
+   * tells one from another. `seed write` tries such a seed twice with that param changed. `null` is a kind that is
+   * unique by nature.
+   */
+  repeats: string | null
   body: string
   dir: string
   /** The body's last line (#1699): how Lingtai checks that the seed took; `null` is the last command's exit. */
@@ -152,7 +158,35 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
   }
   const lint = seedLint(body, taken?.kind === 'if' ? taken.command : null, Object.keys(params))
   if (lint.length > 0) return refuse(lint.join('; '))
-  return { name, description, params, optional, oneOf, needs, body, dir, taken }
+  let repeats: string | null = null
+  const repeated = map['repeats']
+  if (repeated !== undefined && repeated !== null) {
+    if (typeof repeated !== 'string' || repeated.trim() === '') {
+      return refuse('repeats is not a param name: write repeats: imprint, the param that tells one row from another')
+    }
+    if (!Object.hasOwn(params, repeated)) {
+      return refuse(
+        `repeats names "${repeated}", which is not a declared param: declare it under params, or remove repeats`,
+      )
+    }
+    if (optional.includes(repeated)) {
+      return refuse(
+        `repeats names "${repeated}", which is optional: an empty value cannot tell two rows apart, so make it a required param (no "?", not in a one-of)`,
+      )
+    }
+    if (taken?.kind !== 'if') {
+      return refuse(
+        `repeats names "${repeated}", but the seed does not end in taken-if: with no check before the seed runs a second row is never skipped, so trying it twice proves nothing — end the seed with a taken-if: that names $${repeated}`,
+      )
+    }
+    if (!namesAParam(taken.command, [repeated])) {
+      return refuse(
+        `repeats names "${repeated}", but taken-if: does not name $${repeated}: a check that does not look at it cannot tell two rows apart, so a second row is skipped as already there — filter on $${repeated} in taken-if:`,
+      )
+    }
+    repeats = repeated
+  }
+  return { name, description, params, optional, oneOf, needs, repeats, body, dir, taken }
 }
 
 /**
