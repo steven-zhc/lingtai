@@ -20,6 +20,14 @@ export interface SeedRan {
   readonly timedOut: boolean
 }
 
+/**
+ * Whether the command ended on a signal: no exit code, or the `128 + n` a shell (and `lingtai __seed-shell`, which
+ * exits so for a command it ended by signal) reports for one. A command killed before it finished did not answer,
+ * whatever it had printed.
+ */
+export const endedOnSignal = (exitCode: number | null): boolean =>
+  exitCode === null || (exitCode > 128 && exitCode <= 128 + 64)
+
 /** How much of a bad line is quoted back, the length the params answer is cut to. */
 const QUOTED = 200
 
@@ -34,7 +42,8 @@ export const lastLine = (stdout: string): string | null =>
 
 /**
  * What `which` answered. The exit code is ignored when a valid answer was printed (*the exit code says nothing about
- * the data*); a run killed at the timeout, one that printed no line, and one whose line is not an answer to this command
+ * the data*), except that a command ended by a signal did not finish and its printed line is not read: a run killed at
+ * the timeout, one ended by a signal, one that printed no line, and one whose line is not an answer to this command
  * are all `is_error`.
  */
 export function readAnswer(which: 'taken-if', ran: SeedRan): Taken | IsError
@@ -43,8 +52,12 @@ export function readAnswer(which: 'taken-if' | 'run', ran: SeedRan): SeedAnswer
 export function readAnswer(which: 'taken-if' | 'run', ran: SeedRan): SeedAnswer {
   const bad = (message: string): IsError => ({ kind: 'is_error', message })
   if (ran.timedOut) return bad(`${which} was killed at the timeout`)
+  if (endedOnSignal(ran.exitCode)) {
+    const how = ran.exitCode === null ? 'a signal' : `a signal (exit code ${ran.exitCode})`
+    return bad(`${which} was ended by ${how} before it finished, so what it printed is not read`)
+  }
   const line = lastLine(ran.stdout)
-  const how = ran.exitCode === null ? 'on a signal' : `with exit code ${ran.exitCode}`
+  const how = `with exit code ${ran.exitCode}`
   if (line === null)
     return bad(`${which} printed no answer (it ended ${how}); its last stdout line must be one JSON object`)
   let parsed: unknown

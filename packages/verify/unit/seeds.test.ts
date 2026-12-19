@@ -271,6 +271,15 @@ describe('needs', () => {
     expect(r.refused).toEqual({ ticket: 'needs names "project", which is no seed under verify.seeds' })
   })
 
+  it('a seed whose needed seed carries taken-when: is refused, since only the lowest seed’s is checked', async () => {
+    const r = await read({
+      project: md('project', 'taken-when: the dashboard lists the project\n'),
+      ticket: md('ticket', 'needs: [project]\n'),
+    })
+    expect(r.seeds).toEqual(['project'])
+    expect(r.refused['ticket']).toContain('needs "project", which carries taken-when:')
+  })
+
   it('a folder with no SEED.md is no seed', async () => {
     const r = await read({ ticket: md('ticket', 'needs: [helpers]\n') }, ['helpers', 'ticket'])
     expect(r.refused.ticket).toContain('which is no seed')

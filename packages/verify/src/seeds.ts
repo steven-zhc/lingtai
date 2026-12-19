@@ -296,7 +296,7 @@ const components = (seeds: ReadonlyMap<string, Seed>): string[][] => {
  * The checks across seeds, once every `SEED.md` is parsed (ADR 0132 §12). One reason per seed, in a fixed order so
  * the order of reading cannot change it: a cycle refuses every member first; then each seed's `needs` in the order
  * written, the first that fails giving the reason (no such seed, a refused seed),
- * recomputed until nothing changes, since a refusal cascades and a seed's reason follows its needed seed's refusal. A refused seed is known by its directory's name. The
+ * a needed seed that carries `taken-when:` is a reason too (only the lowest seed's is checked, so a parent's would be dropped silently), recomputed until nothing changes, since a refusal cascades and a seed's reason follows its needed seed's refusal. A refused seed is known by its directory's name. The
  * result is in `dir` order.
  */
 export const checkNeeds = (
@@ -326,7 +326,9 @@ export const checkNeeds = (
             ? `needs "${n}", which is refused: ${why}`
             : needed === undefined
               ? `needs names "${n}", which is no seed under verify.seeds`
-              : null
+              : needed.takenWhen !== null
+                ? `needs "${n}", which carries taken-when:, and taken-when: belongs to the lowest seed alone: a parent's would never be checked`
+                : null
         if (reason !== null) break
       }
       if ((reason ?? undefined) !== reasons.get(s.name)) {

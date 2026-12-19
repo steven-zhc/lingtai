@@ -157,15 +157,22 @@ describe('a given: line calls taken-if: → run: → taken-if:', () => {
 describe('params are environment variables', () => {
   it('a seed whose taken-if: reads os.environ["title"] is skipped on a second given: for the same title', async () => {
     const db = new Set<string>()
-    const h = harness((command, call) => {
-      // The commands read their param from the environment, as a Python or Node seed does.
-      const title = call.params['title']!
-      if (command.startsWith('make')) {
-        db.add(title)
-        return { stdout: made(`made ${title}`) }
-      }
-      return { stdout: taken(db.has(title), db.has(title) ? 'there' : 'absent') }
-    })
+    // Neither command names `$title`: a Python or Node seed reads it from the environment, so a gate that wanted the
+    // shell reference would run the line twice.
+    const reads: SeedEntry = { ...seed, run: 'make {run:dir}/x', takenIf: 'check on {port:web}' }
+    const h = harness(
+      (command, call) => {
+        // The commands read their param from the environment, as a Python or Node seed does.
+        const title = call.params['title']!
+        if (command.startsWith('make')) {
+          db.add(title)
+          return { stdout: made(`made ${title}`) }
+        }
+        return { stdout: taken(db.has(title), db.has(title) ? 'there' : 'absent') }
+      },
+      {},
+      [reads],
+    )
     expect((await outcome(h))._tag).toBe('Success')
     expect(h.calls.map((c) => c.command.split(' ')[0])).toEqual(['check', 'make', 'check'])
     const before = h.calls.length
@@ -312,7 +319,9 @@ describe('what is broken and what is red', () => {
     const b = await outcome(h)
     const idOf = (r: Awaited<ReturnType<typeof outcome>>) => /invocation: (\S+)/i.exec(failure(r).message)?.[1]
     expect(failure(a).message).toContain('seeds.log: /runs/seeds.log')
-    if (idOf(a) !== undefined) expect(idOf(a)).not.toBe(idOf(b))
+    expect(idOf(a)).toBeDefined()
+    expect(idOf(b)).toBeDefined()
+    expect(idOf(a)).not.toBe(idOf(b))
   })
 })
 

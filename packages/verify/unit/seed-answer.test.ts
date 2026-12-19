@@ -42,9 +42,20 @@ describe('readAnswer', () => {
     expect(readAnswer('run', ran('{"made":true,"is_error":true}'))).toEqual({ kind: 'is_error', message: '' })
   })
 
-  it('the exit code is ignored when a valid answer was printed', () => {
+  it('an ordinary exit code is ignored when a valid answer was printed', () => {
     expect(readAnswer('taken-if', ran('{"taken":true}', { exitCode: 1 }))).toMatchObject({ kind: 'taken' })
-    expect(readAnswer('run', ran('{"made":true}', { exitCode: null }))).toMatchObject({ kind: 'made' })
+    expect(readAnswer('run', ran('{"made":true}', { exitCode: 2 }))).toMatchObject({ kind: 'made' })
+  })
+
+  it('a command ended by a signal is is_error whatever it printed first, taken true or false', () => {
+    for (const exitCode of [null, 137, 143, 130]) {
+      for (const line of ['{"taken":true}', '{"taken":false}']) {
+        const a = readAnswer('taken-if', ran(line, { exitCode }))
+        expect(a.kind).toBe('is_error')
+        expect(a.message).toContain('signal')
+      }
+      expect(readAnswer('run', ran('{"made":true}', { exitCode })).kind).toBe('is_error')
+    }
   })
 
   it('keys must match the command: made false, taken from run:, made from taken-if: are is_error quoting the line', () => {
@@ -72,6 +83,6 @@ describe('readAnswer', () => {
   it('no output, a timeout and a signal are is_error', () => {
     expect(readAnswer('taken-if', ran('', { exitCode: 2 })).message).toContain('printed no answer')
     expect(readAnswer('taken-if', ran('{"taken":true}', { timedOut: true })).message).toContain('killed at the timeout')
-    expect(readAnswer('run', ran('', { exitCode: null })).message).toContain('on a signal')
+    expect(readAnswer('run', ran('', { exitCode: null })).message).toContain('ended by a signal')
   })
 })
