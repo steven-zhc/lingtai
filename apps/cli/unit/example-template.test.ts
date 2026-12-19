@@ -22,4 +22,14 @@ describe('the example template', () => {
     expect(text).not.toMatch(/makes one\s+record/)
     expect(text).toMatch(/count/)
   })
+
+  it('shows a named-thing check, a count of none and a page negative after a positive line', () => {
+    const lines = text.split('\n').filter((l) => /^ {4}- Check that /.test(l))
+    expect(lines.some((l) => /<an element named by its label or heading>/.test(l))).toBe(true)
+    expect(lines.some((l) => /has 0 rows/.test(l))).toBe(true)
+    const negative = lines.findIndex((l) => /the page does not say/.test(l))
+    expect(negative).toBeGreaterThan(0)
+    expect(lines.slice(0, negative).some((l) => /the page says/.test(l))).toBe(true)
+    expect(text).not.toMatch(/or that it does not say/)
+  })
 })

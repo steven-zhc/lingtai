@@ -4,7 +4,7 @@
  */
 import type { RunOutcome, RunRequest, Runtime } from '@lingtai/agent'
 import type { CaseEdit } from '@lingtai/domain'
-import { SeedFilesError, sentenceHash } from '@lingtai/verify'
+import { CASE_WRITING_RULES, SeedFilesError, sentenceHash } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -648,7 +648,7 @@ describe('the cases check (#1713)', () => {
         refused: [],
         steps: [
           { line: 4, step: 'do: open /x' },
-          { line: 5, step: 'check: the heading does not contain "Bye"' },
+          { line: 5, step: 'check: the heading contains "Bye"' },
         ],
       }),
     )
@@ -658,7 +658,7 @@ describe('the cases check (#1713)', () => {
     // The same pairs reach the log, and so the PR body.
     expect(result.translated).toEqual([
       { sentence: 'do: open /x', step: 'do: open /x' },
-      { sentence: 'check: the heading = "Hi"', step: 'check: the heading does not contain "Bye"' },
+      { sentence: 'check: the heading = "Hi"', step: 'check: the heading contains "Bye"' },
     ])
     expect(kept).toHaveLength(1)
     expect(kept[0]!.also).toHaveLength(1)
@@ -666,9 +666,44 @@ describe('the cases check (#1713)', () => {
     const entries = JSON.parse(kept[0]!.also![0]!.document) as { sentence: string; step: string; hash: string }[]
     expect(entries.map((e) => [e.sentence, e.step])).toEqual([
       ['do: open /x', 'do: open /x'],
-      ['check: the heading = "Hi"', 'check: the heading does not contain "Bye"'],
+      ['check: the heading = "Hi"', 'check: the heading contains "Bye"'],
     ])
     expect(entries.every((e) => /^[0-9a-f]{64}$/.test(e.hash))).toBe(true)
+  })
+
+  it('a negative with nothing positive before it is refused by code, naming the open, and goes back once (#1880)', async () => {
+    const runtime = runtimeReplying(outcome(GOOD), outcome(GOOD))
+    runtime.checkReplies.push(
+      checkAnswer({
+        refused: [],
+        steps: [
+          { line: 4, step: 'do: open /x' },
+          { line: 5, step: 'check: the heading does not contain "Bye"' },
+        ],
+      }),
+      checkAnswer({
+        refused: [],
+        steps: [
+          { line: 4, step: 'do: open /x' },
+          { line: 5, step: 'check: the heading = "Hi"' },
+        ],
+      }),
+    )
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(runtime.seen).toHaveLength(2)
+    expect(runtime.seen[1]!.prompt).toContain('line 5')
+    expect(runtime.seen[1]!.prompt).toContain('nothing positive before it on this page')
+    expect(runtime.seen[1]!.prompt).toContain('line 4')
+    expect(result.verdict).toBe('passed')
+    expect(kept).toHaveLength(1)
+  })
+
+  it('the cases prompt carries the case writing rules (#1880)', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action } = build(runtime)
+    await Effect.runPromise(action.run(context))
+    expect(runtime.seen[0]!.prompt).toContain(CASE_WRITING_RULES)
   })
 
   it('a translation that hands the comparison to the model is a refusal of that line', async () => {

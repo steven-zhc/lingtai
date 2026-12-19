@@ -8,7 +8,10 @@ project's verify environment starts.
     - Open /path.
     - Open /path in a window 1857×900.
     - Click <an element> and type <text> into <a field>.
-    - Check that <something read off the page> is "<value>", or that it does not say "<a word>".
+    - Check that <an element named by its label or heading> says "<value>".
+    - Check that <a list> has 0 rows.
+    - Check that the page says "<a heading>".
+    - Check that the page does not say "<words>".
     - Look at <something only an eye can judge>: is it muted, aligned, readable?
 
 Every step is one plain sentence in a `- ` list item; write it as a person would say it, complete enough that nobody
@@ -20,6 +23,10 @@ that makes it plainer.
 - Lingtai translates each sentence once, when the cases are written, into the step the runner runs: an action on the
   page, a value read off it and compared by code, or a question about the screen answered from a screenshot. Say what
   the page should show or not show; do not say how to read it, and do not write `yes`/`no` as the expected value.
+- Write each check by these rules: name the thing being read (an element by its label or heading, quoted), and count a
+  group of things; "the page" only contains or does not contain a text; say that there are none as a count of 0; put a
+  negative after a positive sentence about the same page, after the last open; one thing per sentence; copy an
+  expected value word for word from the ticket, never paraphrase it.
 - A sentence about something off the page (an email, a command line, a file) cannot be run and is refused.
 - A use case may be made only of sentences about how the page looks: it walks the flow and leaves a screenshot for
   each step.
