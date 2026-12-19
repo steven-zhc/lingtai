@@ -608,8 +608,8 @@ export function translateMissing(
 
 /**
  * Negative checks with no positive check before them on the same page (0132 §2). A page starts at the case's start and
- * after every `open`; `=`, `contains`, `matches` and a `count =` other than 0 anchor it, and `count = 0`, `look`, `do`,
- * `style` and `given` neither anchor nor need one. A line the form check refused (`untranslated`) counts as an anchor, so
+ * after every `open`; `=`, `contains`, `matches`, a `count =` other than 0 and a positive `style` check anchor it, and
+ * `count = 0`, `look`, `do`, a negative `style` (`!=`) and `given` neither anchor nor need one. A line the form check refused (`untranslated`) counts as an anchor, so
  * a negative is not blamed for an anchor that is being rewritten. Run over the resolved cases the check is about to commit.
  */
 export function unanchoredNegatives(useCases: readonly UseCase[]): { line: number; why: string }[] {
@@ -622,7 +622,9 @@ export function unanchoredNegatives(useCases: readonly UseCase[]): { line: numbe
         anchored = false
         since = `the open of ${st.path} (line ${st.line})`
       } else if (st.kind === 'untranslated') anchored = true
-      else if (st.kind === 'check') {
+      else if (st.kind === 'style') {
+        if (st.op !== '!=') anchored = true
+      } else if (st.kind === 'check') {
         if (st.op === '=' || st.op === 'contains' || st.op === 'matches') anchored = true
         else if (st.op === 'count =') {
           if (st.expected.trim() !== '0') anchored = true

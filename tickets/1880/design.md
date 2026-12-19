@@ -38,9 +38,9 @@ No seed changes.
 
    Add a pure function to `translation.ts`, e.g. `unanchoredNegatives(useCases: UseCase[]): {line, why}[]`. It runs over `resolve(...)` (`translation.ts:218`) of the entries the check is about to commit. Its rules:
    - Walk each use case in order. Start unanchored at the case's start and after every `open` step.
-   - A `check` with op `=`, `contains`, `matches`, or `count =` with a non-`0` expected value anchors the page.
+   - A `check` with op `=`, `contains`, `matches`, or `count =` with a non-`0` expected value anchors the page. So does a positive `style` check (`style opacity of the "Saved" badge = 1`): 0132 §2 allows it as a check.
    - A `check` with `does not contain` or `!=` that comes before any anchor is refused.
-   - `count = 0`, `look`, `do`, `style` and `given` neither anchor nor need an anchor.
+   - `count = 0`, `look`, `do`, a negative `style` (`!=`) and `given` neither anchor nor need an anchor.
    - An `untranslated` step (a line the model refused in this same check) counts as an anchor. Otherwise the refusal would blame a negative for an anchor that is being rewritten anyway.
    - The `why` names the line of the open it follows, and says to add a sentence before it that quotes what the page shows (its heading, say), or to say it as a count of 0.
 

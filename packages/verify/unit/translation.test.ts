@@ -670,6 +670,23 @@ describe('unanchoredNegatives (#1880)', () => {
       unanchoredNegatives([kase(open(2), check(3, 'count =', '0'), check(4, 'does not contain', 'y'))]).length,
     ).toBe(1)
   })
+  it('counts a positive style check as an anchor, a look or a negative style not', () => {
+    const style = (line: number, op?: '=' | '!='): Step => ({
+      kind: 'style',
+      line,
+      property: 'opacity',
+      description: 'the "Saved" badge',
+      expected: '1',
+      ...(op ? { op } : {}),
+    })
+    const neg = check(4, 'does not contain', 'Error')
+    expect(unanchoredNegatives([kase(open(2), style(3), neg)])).toEqual([])
+    expect(unanchoredNegatives([kase(open(2), style(3, '='), neg)])).toEqual([])
+    expect(unanchoredNegatives([kase(open(2), style(3, '!='), neg)]).map((r) => r.line)).toEqual([4])
+    expect(
+      unanchoredNegatives([kase(open(2), { kind: 'look', line: 3, question: 'q' } as Step, neg)]).map((r) => r.line),
+    ).toEqual([4])
+  })
   it('counts an untranslated line before a negative as an anchor', () => {
     expect(
       unanchoredNegatives([
