@@ -274,16 +274,18 @@ export const parseSeed = (raw: unknown): { name: string; files: SeedFile[] } | {
   return { name: o['name'], files }
 }
 
-/** The line `verifySeed` printed for the wrong step: what follows `did not take: `, colour taken off. */
-export const wrongStepOf = (lines: readonly string[]): string => {
+/** The line `verifySeed` printed for the wrong step: what follows `did not take: `, colour taken off; null if none. */
+const printedWrongStep = (lines: readonly string[]): string | null => {
   const plain = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
   for (const line of lines) {
     const text = line.replace(plain, '')
     const at = text.indexOf('did not take: ')
     if (at >= 0) return text.slice(at + 'did not take: '.length)
   }
-  return 'a step answered wrong'
+  return null
 }
+
+export const wrongStepOf = (lines: readonly string[]): string => printedWrongStep(lines) ?? 'a step answered wrong'
 
 /** The seed prompt again, with the seed the agent wrote and the first answer that was wrong, quoted as it came. */
 export const seedAgainPrompt = (
@@ -589,6 +591,9 @@ export function verifyInit(
           code = yield* parts
             .trySeed(current, tried.draft, facts, name, tally, abort, (l) => void said.push(l))
             .pipe(Effect.catch(() => Effect.succeed(2)))
+          // The wrong step was printed before any later error (a state file that would not write) made the exit 2: what
+          // was printed is the answer, and an error after it does not make the seed one that "could not be tried".
+          if (code !== 0 && printedWrongStep(said) !== null) code = 1
           if (code !== 1) break
           wrongBefore = true
           failure = wrongStepOf(said)

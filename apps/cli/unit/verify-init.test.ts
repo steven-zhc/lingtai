@@ -109,6 +109,8 @@ const harness = (
     seedCode?: number
     /** One exit per try of the seed, the last repeating; a 1 prints the wrong step as the proof does. */
     seedCodes?: number[]
+    /** The wrong step is printed whatever the exit, as a proof does before a later error (a state file that will not write). */
+    seedSaysWrong?: boolean
     answers?: boolean[]
     recipe?: string | null
     files?: Record<string, string>
@@ -257,7 +259,8 @@ const harness = (
     trySeed: (_seed, _draft, _facts, _name, _tally, _abort, said) =>
       Effect.sync(() => {
         const code = codes.length > 1 ? codes.shift()! : codes[0]!
-        if (code === 1) said?.('did not take: step 4 — taken-if with params no line has made answered {"taken":true}')
+        if (code === 1 || over.seedSaysWrong === true)
+          said?.('did not take: step 4 — taken-if with params no line has made answered {"taken":true}')
         return code
       }),
     readRecipe: (path) => Effect.succeed(w.files.get(path) ?? null),
@@ -439,6 +442,15 @@ describe('a draft that starts', () => {
     await run()
     expect(w.out.join('\n')).toContain('could not be tried after a step answered wrong')
     expect(w.files.has(seedPath)).toBe(false)
+    expect(adds(w).flatMap((c) => c.args)).not.toContain('e2e/seeds/empty/SEED.md')
+  })
+
+  it('a step answered wrong and then an error (exit 2) is still the wrong step: sent back, and not written', async () => {
+    const { w, run } = harness({ seedCode: 2, seedSaysWrong: true })
+    await run()
+    expect(w.files.has(seedPath)).toBe(false)
+    expect(w.out.join('\n')).toContain('was not proven')
+    expect(w.out.join('\n')).not.toContain('will be written with a note')
     expect(adds(w).flatMap((c) => c.args)).not.toContain('e2e/seeds/empty/SEED.md')
   })
 
