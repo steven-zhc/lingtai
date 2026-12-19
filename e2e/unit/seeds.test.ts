@@ -11,6 +11,7 @@ import { rerunStepFirstAmongSavedWork } from '../../apps/board/src/lib/saved-fix
 import { argsOf, attemptArgs, landingArgs, prTakenArgs, projectArgs, ticketArgs } from '../seeds/lib/args.ts'
 import { projectNamed } from '../seeds/lib/main.ts'
 import { NeedsFirst, attempt, homeOf, landing, prHistory, project, ticket } from '../seeds/lib/seeds.ts'
+import { NotThere, answerOf, exitCodeOf } from '../seeds/lib/answer.ts'
 import { attemptTaken, landingTaken, prHistoryTaken, projectTaken, ticketTaken } from '../seeds/lib/taken.ts'
 import { wait, waitArgs, waitTaken } from '../seeds/wait/wait.ts'
 
@@ -153,6 +154,8 @@ describe('ticket and attempt', () => {
     const empty = taken(createMemoryEventStore())
     const no = (e: Effect.Effect<unknown, Error>) => go(Effect.flip(e))
     expect((await no(projectTaken({ project: 'demo' }, empty))).message).toBe('project demo is not registered')
+    // An absent row is `NotThere`, the one failure a check answers `taken: false` for.
+    expect(await no(projectTaken({ project: 'demo' }, empty))).toBeInstanceOf(NotThere)
     await no(ticketTaken({ project: 'demo', number: '1' }, empty))
     await no(attemptTaken({ project: 'demo', ticket: '1', until: 'review' }, empty))
     await no(prHistoryTaken({ project: 'demo', merged: [], closed: [] }, empty))
@@ -351,7 +354,8 @@ describe('the entry', () => {
     for (const name of dirs) {
       const seed = parseSeedMd(`/seeds/${name}`, readFileSync(new URL(`${name}/SEED.md`, root), 'utf8'))
       expect(seed).not.toHaveProperty('reason')
-      expect((seed as { taken: { kind: string } | null }).taken?.kind).toBe('if')
+      expect((seed as { run: string }).run).not.toBe('')
+      expect((seed as { takenIf: string }).takenIf).not.toBe('')
     }
   })
 })
@@ -446,5 +450,59 @@ describe('landing', () => {
   it('parses its flags', () => {
     expect(landingArgs(['--project', 'demo', '--ticket', '1'])).toEqual({ project: 'demo', ticket: '1' })
     expect(landingArgs(['--project', 'demo'])).toHaveProperty('refused')
+  })
+})
+
+describe('what a seed command prints (#1878)', () => {
+  const line = (command: 'run' | 'taken-if', result: Parameters<typeof answerOf>[1]) =>
+    JSON.parse(answerOf(command, result)) as Record<string, unknown>
+
+  it('run: made on success, with the message', () => {
+    expect(line('run', { ok: true, message: 'ticket demo#1' })).toEqual({ made: true, message: 'ticket demo#1' })
+  })
+
+  it('taken-if: taken on success', () => {
+    expect(line('taken-if', { ok: true, message: 'project demo' })).toEqual({ taken: true, message: 'project demo' })
+  })
+
+  it('a NotThere is taken: false from a check and never is_error', () => {
+    expect(line('taken-if', { ok: false, error: new NotThere('project demo is not registered') })).toEqual({
+      taken: false,
+      message: 'project demo is not registered',
+    })
+  })
+
+  it('NeedsFirst is is_error, and its message names the seed to run first', () => {
+    const a = line('run', { ok: false, error: new NeedsFirst('project demo is not registered; run the project seed first') })
+    expect(a).toEqual({ is_error: true, message: 'project demo is not registered; run the project seed first' })
+  })
+
+  it('any other failure is is_error, and from a check it is never taken: false (the 429 bug)', () => {
+    expect(line('taken-if', { ok: false, error: new Error('EIO: the store would not open') })).toEqual({
+      is_error: true,
+      message: 'EIO: the store would not open',
+    })
+    expect(line('taken-if', { ok: false, error: 'a thrown string' })).toEqual({ is_error: true, message: 'a thrown string' })
+    // A run: collision (the data is already there) is a failure of the seed, not an absence.
+    expect(line('run', { ok: false, error: new NotThere('x') })).toHaveProperty('is_error', true)
+  })
+
+  it('a check that cannot read the store fails with something that is not NotThere', async () => {
+    const broken = { store: { read: () => Promise.reject(new Error('EIO')) } as unknown as Store, hasRecipe: () => true }
+    const exit = await Effect.runPromiseExit(ticketTaken({ project: 'demo', number: '1' }, broken))
+    expect(exit._tag).toBe('Failure')
+    const cause = exit._tag === 'Failure' ? exit.cause : null
+    const errors = cause === null ? [] : cause.reasons.map((r) => ('error' in r ? r.error : 'defect' in r ? r.defect : r))
+    expect(errors.some((e) => e instanceof NotThere)).toBe(false)
+  })
+
+  it('is one line, and its exit code is 0 for taken and made, 1 for is_error', () => {
+    const lines = [
+      answerOf('run', { ok: true, message: 'a\nb' }),
+      answerOf('taken-if', { ok: false, error: new NotThere('x') }),
+      answerOf('run', { ok: false, error: new Error('x') }),
+    ]
+    for (const l of lines) expect(l).not.toContain('\n')
+    expect(lines.map(exitCodeOf)).toEqual([0, 0, 1])
   })
 })

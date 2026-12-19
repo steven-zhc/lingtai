@@ -66,11 +66,23 @@ describe('parseSeedMd', () => {
   })
 
   it('an empty or non-text run:, taken-if: or taken-when: is refused', () => {
-    for (const bad of ['run:\n', 'run: [a]\n', 'taken-if: ""\n']) {
+    for (const bad of ['run:\n', 'taken-if: ""\n']) {
       const r = parseSeedMd('s/a', `---\nname: a\ndescription: d\nrun: make\ntaken-if: check\n${bad}---\nx\n`)
       expect(r, bad).toHaveProperty('reason')
     }
     expect(withBody('x\n', 'taken-when: ""\n')).toHaveProperty('reason', expect.stringContaining('taken-when'))
+  })
+
+  it('a bare YAML word is not a command: taken-if: true is refused, saying to quote it', () => {
+    const r = parseSeedMd('s/a', '---\nname: a\ndescription: d\nrun: make\ntaken-if: true\n---\nx\n')
+    expect(r).toEqual({
+      dir: 's/a',
+      reason: expect.stringContaining('taken-if: is not a command: YAML read true as boolean'),
+    })
+    expect(parseSeedMd('s/a', '---\nname: a\ndescription: d\nrun: [a]\ntaken-if: check\n---\nx\n')).toHaveProperty(
+      'reason',
+      expect.stringContaining('as a list'),
+    )
   })
 
   it('an old-format seed whose body ends in taken-if: or taken-when: is refused, saying to move it into the frontmatter', () => {

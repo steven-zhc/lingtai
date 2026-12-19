@@ -426,7 +426,10 @@ describe('a given: line is run by the loop (#1698)', () => {
   }
   const files: NonNullable<MachineParts['seedFiles']> = {
     list: () => Effect.succeed(['/seeds/prHistory']),
-    read: () => Effect.succeed('---\nname: prHistory\ndescription: PRs\n---\nPOST /seed on port {port:web}.\n'),
+    read: () =>
+      Effect.succeed(
+        '---\nname: prHistory\ndescription: PRs\nrun: make\ntaken-if: check\n---\nPOST /seed on port {port:web}.\n',
+      ),
   }
   const up =
     (ports: Record<string, { port: number; tcp: boolean }>, dir: string) =>
@@ -446,23 +449,35 @@ describe('a given: line is run by the loop (#1698)', () => {
     if (answer._tag !== 'Read') throw new Error(`expected a read, got ${answer._tag}`)
     return answer.useCases[0]!.steps.map((s) => ({ status: s.status, message: s.message }))
   }
-  const command: ModelAnswer = { answer: { done: false, command: 'echo hi', note: 'n' }, costUsd: 0.01, failure: null }
+  /** The seed's shell (#1878): `check` answers taken once `make` ran, and `make` answers made; each line is as printed. */
+  const answering = (ran: string[] = [], over: { onMake?: (o: { onOutput: (c: string) => void }) => void } = {}) => {
+    let made = false
+    return (c: string, o: { cwd: string; onOutput: (chunk: string) => void }) =>
+      Effect.sync(() => {
+        ran.push(`${c} @ ${o.cwd}`)
+        if (c === 'make') {
+          made = true
+          over.onMake?.(o)
+          return { exitCode: 0, timedOut: false, stdout: '{"made":true,"message":"made"}\n' }
+        }
+        return { exitCode: 0, timedOut: false, stdout: `${JSON.stringify({ taken: made, message: 'checked' })}\n` }
+      })
+  }
   /** The call made before anything is started, to ask whether the runtime has the seed model. */
   const probe: ModelAnswer = { answer: { ok: true }, costUsd: 0.001, failure: null }
   /** The line's one params call (#1758), made right after the probe: the seed declares no params. */
   const chosen: ModelAnswer = { answer: { prHistory: {} }, costUsd: 0.002, failure: null }
-  const done: ModelAnswer = { answer: { done: true, command: '', note: 'made' }, costUsd: 0.03, failure: null }
 
-  it('one given: and two do: lines make exactly four request.spent calls after the model probe: one after every ask (the params call is one)', async () => {
+  it('one given: and two do: lines make exactly three request.spent calls after the model probe: one after every ask (the params call is one, and no model runs the seed)', async () => {
     const seen = seenOf()
     const machine = up(
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [probe, chosen, done, act, act], {
+      parts(seen, [probe, chosen, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
-        seedShell: () => Effect.die('never'),
+        seedShell: () => Effect.succeed(answering()),
       }),
     )
     const answer = await run(seen, machine, {
@@ -471,42 +486,36 @@ describe('a given: line is run by the loop (#1698)', () => {
       seedModel: 'claude-haiku-5-5',
     })
     expect(answer._tag).toBe('Read')
-    expect(seen.asked).toBe(5)
-    expect(seen.spent).toHaveLength(5)
+    expect(seen.asked).toBe(4)
+    expect(seen.spent).toHaveLength(4)
     // Each receipt is its own call's: none billed twice, none dropped, and all against the running use case.
-    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.002, 0.03, 0.01, 0.01])
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.002, 0.01, 0.01])
     expect(new Set(seen.spent.map((s) => s.at.useCase))).toEqual(new Set(['Seeded']))
   })
 
-  it('runs each proposed command in the seed’s directory and bills the turns that proposed them', async () => {
+  it('calls taken-if, run and taken-if in the seed’s directory, and bills only the params call', async () => {
     const seen = seenOf()
     const ran: string[] = []
     const machine = up(
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [probe, chosen, command, done, act, act], {
+      parts(seen, [probe, chosen, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
-        seedShell: () =>
-          Effect.succeed((c, o) =>
-            Effect.sync(() => {
-              ran.push(`${c} @ ${o.cwd}`)
-              return { exitCode: 0, timedOut: false }
-            }),
-          ),
+        seedShell: () => Effect.succeed(answering(ran)),
       }),
     )
     const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
     expect(answer._tag).toBe('Read')
-    expect(ran).toEqual(['echo hi @ /seeds/prHistory'])
-    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.002, 0.01, 0.03, 0.01, 0.01])
+    expect(ran).toEqual(['check @ /seeds/prHistory', 'make @ /seeds/prHistory', 'check @ /seeds/prHistory'])
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.002, 0.01, 0.01])
     expect(stepsOf(answer)[0]!.status).toBe('passed')
   })
 
   it('writes seeds.log beside environment.log as it goes, with the whole output and the exit code', async () => {
     const seen = seenOf()
-    const answers = [probe, chosen, command, done, act, act]
+    const answers = [probe, chosen, act, act]
     const machine = up(
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
@@ -515,11 +524,12 @@ describe('a given: line is run by the loop (#1698)', () => {
         seedFiles: files,
         sandboxHere: Effect.void,
         seedShell: () =>
-          Effect.succeed((_c, o) =>
-            Effect.sync(() => {
-              o.onOutput('first\n')
-              o.onOutput('second\n')
-              return { exitCode: 0, timedOut: false }
+          Effect.succeed(
+            answering([], {
+              onMake: (o) => {
+                o.onOutput('first\n')
+                o.onOutput('second\n')
+              },
             }),
           ),
       }),
@@ -527,10 +537,11 @@ describe('a given: line is run by the loop (#1698)', () => {
     await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
     const log = readFileSync(join(root, 'run', 'verify', '0-1', 'seeds.log'), 'utf8')
     expect(log).toContain('=== given: prHistory one merged PR')
-    expect(log).toContain('$ echo hi')
+    expect(log).toContain('[prHistory run] $ make')
     expect(log).toContain('first\nsecond\n')
     expect(log).toContain('exit code 0')
-    expect(log).toContain('done: made')
+    expect(log).toContain('[prHistory run] answer: {"made":true,"message":"made"}')
+    expect(log).toContain('prHistory: took')
     expect(existsSync(join(root, 'run', 'verify', '0-1', 'environment.log'))).toBe(true)
   })
 
@@ -540,10 +551,10 @@ describe('a given: line is run by the loop (#1698)', () => {
       { web: { port: 47811, tcp: false }, db: { port: 47812, tcp: true } },
       join(root, 'env'),
     )(
-      parts(seen, [probe, chosen, done, act, act], {
+      parts(seen, [probe, chosen, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
-        seedShell: () => Effect.die('never'),
+        seedShell: () => Effect.succeed(answering()),
       }),
     )
     const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
@@ -559,7 +570,7 @@ describe('a given: line is run by the loop (#1698)', () => {
       {},
       join(root, 'env'),
     )(
-      parts(seen, [probe, chosen, command, command], {
+      parts(seen, [probe, chosen], {
         seedFiles: files,
         sandboxHere: Effect.fail({ message: 'bubblewrap is not installed' }),
         seedShell: () => {
@@ -580,14 +591,14 @@ describe('a given: line is run by the loop (#1698)', () => {
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [probe, chosen, command, done, act, act], {
+      parts(seen, [probe, chosen, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
         seedShell: (ctx) => {
           // A directory where the file is: every later append fails, as a full disk's would.
           rmSync(join(ctx.logDir, 'seeds.log'))
           mkdirSync(join(ctx.logDir, 'seeds.log'))
-          return Effect.succeed(() => Effect.succeed({ exitCode: 0, timedOut: false }))
+          return Effect.succeed(answering())
         },
       }),
     )
@@ -693,10 +704,10 @@ describe('a given: line is run by the loop (#1698)', () => {
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [probe, chosen, done, act, act], {
+      parts(seen, [probe, chosen, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
-        seedShell: () => Effect.die('never'),
+        seedShell: () => Effect.succeed(answering()),
       }),
     )
     const answer = await run(seen, machine, {
@@ -713,10 +724,10 @@ describe('a given: line is run by the loop (#1698)', () => {
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [probe, ...Array.from({ length: 25 }, () => command), act, act], {
+      parts(seen, [probe, chosen, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
-        seedShell: () => Effect.succeed(() => Effect.succeed({ exitCode: 1, timedOut: false })),
+        seedShell: () => Effect.succeed(() => Effect.succeed({ exitCode: 1, timedOut: false, stdout: '' })),
       }),
     )
     const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })

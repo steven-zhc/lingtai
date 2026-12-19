@@ -154,6 +154,11 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
   }
   const command = (key: 'run' | 'taken-if'): string | RefusedSeed => {
     const value = map[key]
+    if (value !== undefined && value !== null && typeof value !== 'string') {
+      return refuse(
+        `${key}: is not a command: YAML read ${JSON.stringify(value)} as ${Array.isArray(value) ? 'a list' : typeof value}, so write it as text — quote it if it is a bare word such as true`,
+      )
+    }
     if (typeof value !== 'string' || value.trim() === '') {
       return refuse(
         `the frontmatter has no ${key}: — write ${key}: <the command that ${key === 'run' ? 'makes the data' : 'says whether it is there'}>, answering ${answers[key]} on its last stdout line`,

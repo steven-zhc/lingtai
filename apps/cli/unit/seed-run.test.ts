@@ -30,7 +30,7 @@ const facts: SeedFacts = {
 
 const ok = (stdout = ''): GitAnswer => ({ code: 0, stdout, stderr: '' })
 
-const seedMd = '---\nname: a\ndescription: a seed\n---\nrun it\n'
+const seedMd = '---\nname: a\ndescription: a seed\nrun: make\ntaken-if: check\n---\nrun it\n'
 
 const rig = (
   over: {
