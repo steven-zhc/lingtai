@@ -22,7 +22,9 @@ import {
   type Model,
   type ModelAnswer,
   type RefusedSeed,
+  type Seed,
   type SeedEntry,
+  type SeedEvent,
   type SeedShell,
   type UseCase,
   SeedFailed,
@@ -67,6 +69,19 @@ export interface VerifySeedOptions {
   root?: string
   /** `--here`: the run is in the checkout it was typed in. Only said back when the environment fails to start. */
   here?: boolean
+  /** Set by `seed write` alone (#1875): a seed that `repeats` is run a second time in the same environment. */
+  twice?: SecondTry
+}
+
+/**
+ * What `seed write` asks of a try so that it can read the verdict off the second line (#1875). A skipped `given:` is a
+ * passing step, so the exit code cannot show that the seed's check could not tell two rows apart; the events can.
+ */
+export interface SecondTry {
+  /** Each event of the port, in order across both lines. */
+  report: (event: SeedEvent) => void
+  /** Told once the seed is chosen: the param it repeats on, or null when it does not (then one line runs). */
+  repeats: (param: string | null) => void
 }
 
 export interface SeedWorld {
@@ -123,6 +138,26 @@ const scopedAsk = (
     )
     return { runtime, where }
   })
+
+/**
+ * The clause that makes a second `given:` the same as the first but for one param (#1875): each seed's params from the
+ * first line, and the param of `seed` that is to differ. The params are still chosen by the params call.
+ */
+export const sameExcept = (
+  param: string,
+  seed: string,
+  first: ReadonlyMap<string, Readonly<Record<string, string>>>,
+): string => {
+  const said = [...first].map(
+    ([name, params]) =>
+      `${name}: ${
+        Object.entries(params)
+          .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+          .join(', ') || '(none)'
+      }`,
+  )
+  return `This is a second one, made in the same environment as the first, which was made with these params — ${said.join('; ')}. Choose exactly the same value for every param, except ${param} of ${seed}: choose a different one, so that the two can be told apart.`
+}
 
 const stampOf = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -589,6 +624,10 @@ export function verifySeed(
         world.log(`seed: ${printOf(world).out.accent(seedName)} — ${choice.reason}`)
       }
 
+      // A seed that `repeats` is asked for twice, in one environment, when `seed write` is the caller (#1875).
+      const repeats = options.twice === undefined ? null : (seeds.find((s) => s.name === seedName)?.repeats ?? null)
+      options.twice?.repeats(repeats)
+
       const work =
         parts.workDir === undefined
           ? yield* Effect.tryPromise({ try: () => mkdtemp(join(tmpdir(), 'lingtai-verify-seed-')), catch: (e) => e })
@@ -681,7 +720,10 @@ export function verifySeed(
               }),
           }
           const stamp = stampOf()
-          const seed = seedPortOver({
+          // The first line's params, by seed, so the second can be asked for the same except `repeats`.
+          const firstParams = new Map<string, Record<string, string>>()
+          let lineCount = 0
+          const port = seedPortOver({
             environment,
             root,
             seedsPath: facts.seeds,
@@ -708,6 +750,9 @@ export function verifySeed(
             },
             wrapShell: watchedShell(world),
             report: (event) => {
+              if (event.kind === 'chain') lineCount += 1
+              if (event.kind === 'params' && lineCount === 1) firstParams.set(event.seed, event.params)
+              options.twice?.report(event)
               const p = printOf(world).out
               world.log(
                 p.gutter(
@@ -729,10 +774,27 @@ export function verifySeed(
             ...(parts.seedFiles === undefined ? {} : { seedFiles: parts.seedFiles }),
           })
 
+          // The second line is the first's sentence and the first's params, but for the one that tells one row from another.
+          let asked = 0
+          const seed: Seed =
+            repeats === null
+              ? port
+              : (name, sentence) => {
+                  asked += 1
+                  if (asked === 1) return port(name, sentence)
+                  world.log(printOf(world).out.gutter(`again, with ${repeats} changed, in the same environment`))
+                  return port(name, `${sentence}\n\n${sameExcept(repeats, seedName, firstParams)}`)
+                }
+
           const useCase: UseCase = {
             name: seedName,
             line: 0,
-            steps: [{ kind: 'given', line: 1, seed: seedName, sentence: options.sentence }],
+            steps: [
+              { kind: 'given', line: 1, seed: seedName, sentence: options.sentence },
+              ...(repeats === null
+                ? []
+                : [{ kind: 'given' as const, line: 2, seed: seedName, sentence: options.sentence }]),
+            ],
           }
           // Chromium is closed before the wait, not held open for the whole hold.
           const summary = yield* Effect.scoped(

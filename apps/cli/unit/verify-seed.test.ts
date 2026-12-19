@@ -381,6 +381,7 @@ describe('the pure parts', () => {
       optional: [],
       oneOf: [],
       needs: [],
+      repeats: null,
       body: '',
       dir: `/s/${name}`,
       taken: null,

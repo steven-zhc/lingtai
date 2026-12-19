@@ -25,6 +25,7 @@ describe('parseSeedMd', () => {
       optional: [],
       oneOf: [],
       needs: [],
+      repeats: null,
       body: "Create the user, then sign in.\n\nLast: the page shows the user's name.\n",
       dir: 'e2e/seeds/account',
       taken: null,
