@@ -395,6 +395,48 @@ describe('what happens after the seed', () => {
     expect(t.seen.err.join('\n')).toContain('environment failure: start — exited with 1')
   })
 
+  it('a proof whose environment ends while the params call is pending aborts that call and exits 2 at once', async () => {
+    const t = setup({ 'empty-cart': {} })
+    let onExit: ((f: never) => void) | undefined
+    let modelSignal: AbortSignal | undefined
+    const inner = t.parts.startEnvironment
+    t.parts = {
+      ...t.parts,
+      startEnvironment: ((spec: never, o: { onExit: typeof onExit }) => {
+        onExit = o.onExit
+        return (inner as unknown as (s: unknown, o: unknown) => Effect.Effect<never, never, never>)(spec, o)
+      }) as unknown as SeedParts['startEnvironment'],
+      // A call that answers only when it is aborted: left alone it would run for the model's whole limit.
+      model: () =>
+        Effect.succeed({
+          ask: (q) =>
+            Effect.promise(
+              () =>
+                new Promise<ModelAnswer>((resolve) => {
+                  modelSignal = q.signal
+                  setTimeout(
+                    () =>
+                      onExit?.({ step: 'start', message: 'exited with 1', tail: 'boom', interrupted: false } as never),
+                    5,
+                  )
+                  q.signal?.addEventListener('abort', () =>
+                    resolve({ answer: null, costUsd: null, failure: 'aborted' }),
+                  )
+                  setTimeout(() => resolve({ answer: null, costUsd: null, failure: 'ran on' }), 3_000)
+                }),
+            ),
+        } satisfies Model),
+    }
+    const t0 = Date.now()
+    const code = await Effect.runPromise(
+      verifySeed(options({ name: 'empty-cart', prove: true, hold: false }), t.world, t.parts),
+    )
+    expect(Date.now() - t0).toBeLessThan(2_000)
+    expect(modelSignal?.aborted).toBe(true)
+    expect(code).toBe(2)
+    expect(t.seen.err.join('\n')).toContain('environment failure: start — exited with 1')
+  })
+
   it('a seed that was not tried (broken) stops and exits 2 without holding', async () => {
     const t = setup({ fits: true, name: 'empty-cart', reason: 'r' }, {}, () =>
       Effect.succeed(summary('broken', 'the seed shell could not be started')),

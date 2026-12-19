@@ -615,7 +615,8 @@ export function verifySeed(
               catch: (e) => e,
             }).pipe(Effect.ignore),
           )
-          let ready = false
+          // Set when the proof's first command is about to run: before it the environment's end stops everything.
+          let commandsBegun = false
           // Owned the moment it exists, so an interruption while the start waits for readiness still stops it.
           let live: Scope.Closeable | null = null
           yield* Effect.addFinalizer(() => (live === null ? Effect.void : Scope.close(live, Exit.void)))
@@ -634,10 +635,10 @@ export function verifySeed(
               },
               onExit: (failure) => {
                 died = failure
-                // A proof is five shell calls and no model, and a step the environment's end interrupts may already have
-                // streamed its answer: it is let finish (the deadline bounds it) so that a wrong step is not discarded as a
-                // seed that was never tried. Before the environment is ready the start itself is what must stop.
-                if (options.prove !== true || !ready) abort.abort()
+                // A step the environment's end interrupts may already have streamed its answer: a proof's commands are let
+                // finish (the deadline bounds them) so that a wrong step is not discarded as a seed that was never tried.
+                // Until the first command runs there is no answer to keep, and the start and the params call are stopped.
+                if (options.prove !== true || !commandsBegun) abort.abort()
               },
             })
             .pipe(Effect.provideService(Scope.Scope, scope))
@@ -660,7 +661,6 @@ export function verifySeed(
             return f.interrupted ? 130 : 2
           }
           const environment: RunningEnvironment = opened.success
-          ready = true
 
           const model = yield* parts.model(results)
           // The seed's turns and the page look are asked through here: the first call that gets no answer from the
@@ -715,7 +715,13 @@ export function verifySeed(
               // a wrong step would be read as a seed that was never tried.
               if (options.prove !== true) abort.abort()
             },
-            wrapShell: watchedShell(world),
+            wrapShell: (shell) => {
+              const watched = watchedShell(world)(shell)
+              return (command, o) => {
+                commandsBegun = true
+                return watched(command, o)
+              }
+            },
             report: (event) => {
               const p = printOf(world).out
               world.log(
