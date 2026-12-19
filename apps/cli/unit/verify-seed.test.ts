@@ -26,7 +26,7 @@ import { runCli } from '../test/cli.ts'
 const SPEC = { workdir: '.', start: 'serve', ready: 'http://127.0.0.1:1/', timeout: '1s' } as never
 
 const seedMd = (name: string, description: string): string =>
-  `---\nname: ${name}\ndescription: ${description}\n---\nrun it\n`
+  `---\nname: ${name}\ndescription: ${description}\nrun: make\ntaken-if: check\n---\nrun it\n`
 
 /** Two seeds and one that is refused, as the checkout's `seeds/` directory would hold them. */
 const SEED_FILES: Record<string, string> = {
@@ -384,7 +384,9 @@ describe('the pure parts', () => {
       repeats: null,
       body: '',
       dir: `/s/${name}`,
-      taken: null,
+      run: 'make',
+      takenIf: 'check',
+      takenWhen: null,
     }) as SeedEntry
 
   it('the chooser prompt lists every seed with its description and params, and the sentence', () => {
@@ -467,7 +469,7 @@ describe('seed list', () => {
     const all = {
       '/repo/seeds/empty-cart/SEED.md': seedMd('empty-cart', 'an empty cart'),
       '/repo/seeds/two-orders/SEED.md':
-        '---\nname: two-orders\ndescription: two open orders\nparams:\n  count: how many orders\n  who: the admin\n---\nrun it\n',
+        '---\nname: two-orders\ndescription: two open orders\nparams:\n  count: how many orders\n  who: the admin\nrun: make\ntaken-if: check\n---\nrun it\n',
       '/repo/seeds/broken/SEED.md': 'no frontmatter here',
     }
     const r = await listed({ seedFiles: files(all) })
@@ -491,9 +493,9 @@ describe('seed list', () => {
 
   it('names the needs of a seed first among its facts, and leaves the line out when there are none', async () => {
     const all = {
-      '/repo/seeds/project/SEED.md': seedMd('project', 'a project') + '\ntaken-if: true\n',
+      '/repo/seeds/project/SEED.md': seedMd('project', 'a project'),
       '/repo/seeds/chain/SEED.md':
-        '---\nname: chain\ndescription: a chain\nneeds: [project]\nparams:\n  n: how many\n---\nx\n',
+        '---\nname: chain\ndescription: a chain\nneeds: [project]\nparams:\n  n: how many\nrun: make\ntaken-if: check\n---\nx\n',
     }
     const r = await listed({ seedFiles: files(all) })
     expect(r.out).toEqual([
@@ -510,8 +512,9 @@ describe('seed list', () => {
 
   it('has no hand-placed alignment across seeds: a long param name moves only its own seed', async () => {
     const all = {
-      '/repo/seeds/a/SEED.md': '---\nname: a\ndescription: da\nparams:\n  a-very-long-param-name: x\n---\nx\n',
-      '/repo/seeds/b/SEED.md': '---\nname: b\ndescription: db\nparams:\n  p: y\n---\nx\n',
+      '/repo/seeds/a/SEED.md':
+        '---\nname: a\ndescription: da\nparams:\n  a-very-long-param-name: x\nrun: make\ntaken-if: check\n---\nx\n',
+      '/repo/seeds/b/SEED.md': '---\nname: b\ndescription: db\nparams:\n  p: y\nrun: make\ntaken-if: check\n---\nx\n',
     }
     const r = await listed({ seedFiles: files(all) })
     expect(r.out).toContain('    p  y')
@@ -527,7 +530,7 @@ describe('seed list', () => {
   it('--json is one document with the seeds and the refused directories', async () => {
     const all = {
       '/repo/seeds/two-orders/SEED.md':
-        '---\nname: two-orders\ndescription: two open orders\nparams:\n  count: how many orders\n---\nrun it\n\ntaken-if: true\n',
+        '---\nname: two-orders\ndescription: two open orders\nparams:\n  count: how many orders\nrun: make --count "$count"\ntaken-if: "true"\n---\nrun it\n',
       '/repo/seeds/broken/SEED.md': 'no frontmatter here',
     }
     const r = await listed({ seedFiles: files(all) }, true)
@@ -545,7 +548,9 @@ describe('seed list', () => {
         params: { count: 'how many orders' },
         optional: [],
         oneOf: [],
-        taken: { kind: 'if', command: 'true' },
+        run: 'make --count "$count"',
+        takenIf: 'true',
+        takenWhen: null,
       },
     ])
     expect(doc.refused).toEqual([{ dir: expect.stringMatching(/broken$/), reason: expect.any(String) }])
@@ -603,14 +608,14 @@ describe('seed list', () => {
 describe('seed show', () => {
   const all: Record<string, string> = {
     '/repo/e2e/seeds/with-params/SEED.md':
-      '---\nname: with-params\ndescription: two open orders\nparams:\n  count: how many orders\n  who: the admin\n---\nrun make.ts\n\ntaken-if: node taken.ts\n',
+      '---\nname: with-params\ndescription: two open orders\nparams:\n  count: how many orders\n  who: the admin\nrun: node make.ts\ntaken-if: node taken.ts\n---\nrun make.ts\n',
     '/repo/e2e/seeds/no-params/SEED.md':
-      seedMd('no-params', 'an empty cart') + '\ntaken-when: the cart page says empty\n',
-    '/repo/e2e/seeds/last-exit/SEED.md': seedMd('last-exit', 'plain'),
-    '/repo/e2e/seeds/project/SEED.md': seedMd('project', 'a project') + '\ntaken-if: true\n',
-    '/repo/e2e/seeds/ticket/SEED.md': seedMd('ticket', 'a ticket') + '\ntaken-if: true\n',
+      '---\nname: no-params\ndescription: an empty cart\nrun: make\ntaken-if: check\ntaken-when: the cart page says empty\n---\nrun it\n',
+    '/repo/e2e/seeds/plain/SEED.md': seedMd('plain', 'plain'),
+    '/repo/e2e/seeds/project/SEED.md': seedMd('project', 'a project'),
+    '/repo/e2e/seeds/ticket/SEED.md': seedMd('ticket', 'a ticket'),
     '/repo/e2e/seeds/with-needs/SEED.md':
-      '---\nname: with-needs\ndescription: a chain\nneeds: [project, ticket]\n---\nrun it\n',
+      '---\nname: with-needs\ndescription: a chain\nneeds: [project, ticket]\nrun: make\ntaken-if: check\n---\nrun it\n',
     '/repo/e2e/seeds/broken/SEED.md': 'no frontmatter here',
   }
   const files = {
@@ -638,12 +643,11 @@ describe('seed show', () => {
       '  needs     none',
       '  count     how many orders',
       '  who       the admin',
+      '  run       node make.ts',
       '  taken-if  node taken.ts',
       '',
       'SEED.md',
       'run make.ts',
-      '',
-      'taken-if: node taken.ts',
     ])
   })
 
@@ -653,27 +657,31 @@ describe('seed show', () => {
     expect(r.out.slice(0, 4)).toEqual([
       'with-needs',
       '  a chain',
-      '  dir     e2e/seeds/with-needs',
-      '  needs   project, ticket',
+      '  dir       e2e/seeds/with-needs',
+      '  needs     project, ticket',
     ])
   })
 
   it('prints `params: none` and a taken-when', async () => {
     const r = await shown('no-params')
     expect(r.code).toBe(0)
-    expect(r.out.slice(0, 6)).toEqual([
+    expect(r.out.slice(0, 8)).toEqual([
       'no-params',
       '  an empty cart',
       '  dir         e2e/seeds/no-params',
       '  needs       none',
       '  params      none',
+      '  run         make',
+      '  taken-if    check',
       '  taken-when  the cart page says empty',
     ])
   })
 
-  it('prints the last command’s exit when taken is null', async () => {
-    const r = await shown('last-exit')
-    expect(r.out).toContain("  taken   the last command's exit")
+  it('prints run and taken-if, and no taken-when line when there is none', async () => {
+    const r = await shown('plain')
+    expect(r.out).toContain('  run       make')
+    expect(r.out).toContain('  taken-if  check')
+    expect(r.out.some((l) => l.includes('taken-when'))).toBe(false)
   })
 
   it('an unknown name is answered as `seed run --name` does, the list after it, exit 2', async () => {
@@ -692,17 +700,19 @@ describe('seed show', () => {
     expect(r.err.some((l) => /^ {2}✗ .*broken$/.test(l))).toBe(true)
   })
 
-  it('--json is the seed with its body, params as an object and taken as a value', async () => {
-    const r = await shown('last-exit', {}, true)
+  it('--json is the seed with its body, params as an object and run, takenIf and takenWhen as values', async () => {
+    const r = await shown('plain', {}, true)
     expect(r.code).toBe(0)
     const doc = JSON.parse(r.out[0]!)
     expect(doc.command).toBe('seed show')
     expect(doc.seed).toMatchObject({
-      name: 'last-exit',
-      dir: 'e2e/seeds/last-exit',
+      name: 'plain',
+      dir: 'e2e/seeds/plain',
       needs: [],
       params: {},
-      taken: { kind: 'exit' },
+      run: 'make',
+      takenIf: 'check',
+      takenWhen: null,
     })
     expect(typeof doc.seed.body).toBe('string')
   })

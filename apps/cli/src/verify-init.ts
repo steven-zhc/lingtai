@@ -277,13 +277,6 @@ export const withNote = (files: readonly SeedFile[], why: string): SeedFile[] =>
   files.map((f) => {
     if (f.path !== 'SEED.md') return f
     const note = `> Note: \`lingtai verify init\` tried this seed and ${why}. Check it before relying on it.`
-    const lines = f.text.split('\n')
-    // `taken-if:` / `taken-when:` count only as the last nonempty line, so the note goes above it, never after.
-    const at = lines.findLastIndex((l) => l.trim() !== '')
-    if (at >= 0 && lines[at]!.trim().startsWith('taken-')) {
-      const before = lines.slice(0, at).join('\n').replace(/\n*$/, '\n')
-      return { ...f, text: `${before}\n${note}\n\n${lines.slice(at).join('\n').replace(/\n*$/, '\n')}` }
-    }
     return { ...f, text: `${f.text.replace(/\n*$/, '\n')}\n${note}\n` }
   })
 

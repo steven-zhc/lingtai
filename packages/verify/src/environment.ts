@@ -382,7 +382,7 @@ export const runGrouped = (
   timeoutMs: number,
   hooks: GroupHooks,
   tmp: string,
-  onOutput: (chunk: string) => void,
+  onOutput: (chunk: string, stream: 'stdout' | 'stderr') => void,
 ): Effect.Effect<Ran> =>
   Effect.callback<Ran>((resume) => {
     try {
@@ -422,9 +422,8 @@ export const runGrouped = (
       if (pgid !== undefined && !alive(pgid)) hooks.onGroupGone?.(pgid)
     }
     let timedOut = false
-    const feed = (chunk: Buffer): void => onOutput(chunk.toString())
-    child.stdout?.on('data', feed)
-    child.stderr?.on('data', feed)
+    child.stdout?.on('data', (chunk: Buffer) => onOutput(chunk.toString(), 'stdout'))
+    child.stderr?.on('data', (chunk: Buffer) => onOutput(chunk.toString(), 'stderr'))
     if (unrecordable) {
       resume(
         Effect.succeed({
