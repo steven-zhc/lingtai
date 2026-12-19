@@ -5,7 +5,7 @@
  */
 import { Clock, Effect } from 'effect'
 
-import type { CheckOp, Step, UseCase } from './cases.ts'
+import { subjectOf, type CheckOp, type Step, type UseCase } from './cases.ts'
 import type { EnvironmentFailed } from './environment.ts'
 import {
   type Browser,
@@ -65,7 +65,7 @@ export const ACT_SCHEMA: JsonSchema = {
 
 export const EXTRACT_SYSTEM = `You read values off a web page for an acceptance test.
 You get a description of one thing on the page and an accessibility snapshot where elements carry [ref=eN].
-When the description asks for the page's address, return it with ref "url".
+Only when the description names the address or the URL, return the address with ref "url"; never for any other description.
 Return the value exactly as the page shows it (its visible text, verbatim; for a link target, the URL; for a form field, its value: a text field's text, a select's chosen option, and \`checked\` or \`not checked\` for a checkbox or radio button), and the ref of the element you read it from.
 For a list ("in order", "top to bottom"), return the items joined by ", " and the ref of the element that contains them all.
 If the thing described is not on the page, answer found false. Do not invent or normalise text.`
@@ -516,13 +516,29 @@ function runSteps(
 
     const checkValue = (step: Extract<Step, { kind: 'check' }>): Effect.Effect<Done> =>
       Effect.gen(function* () {
+        const subject = subjectOf(step.description)
+        if (subject === 'page') {
+          // The whole page is no one element: code reads its visible text, no model, no retry (0132 §2).
+          const read = yield* page.text().pipe(Effect.result)
+          if (read._tag === 'Failure') return broken(read.failure.message)
+          const text = norm(read.success)
+          if (compare(step.op, text, step.expected)) return ok
+          const at = text.indexOf(norm(step.expected))
+          const near = at < 0 ? '' : ` ...${text.slice(Math.max(0, at - 40), at + norm(step.expected).length + 40)}...`
+          return failReading(
+            step.op === 'contains'
+              ? `the page's text does not contain "${step.expected}"`
+              : `the page's text contains "${step.expected}":${near}`,
+            'the page',
+          )
+        }
         let last: Done = fail('not run')
         for (let tries = 1; tries <= 2; tries++) {
           const snapshot = yield* page.snapshot().pipe(Effect.result)
           if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
           // The expected value is not in this prompt: the model reads, code compares.
           const got = yield* ask(
-            `${EXTRACT_SYSTEM}\n\nDescribe: ${step.description}\n\nPage address: ${page.url()}\n\nSnapshot:\n${snapshot.success}`,
+            `${EXTRACT_SYSTEM}\n\nDescribe: ${step.description}\n\n${subject === 'address' ? `Page address: ${page.url()}\n\n` : ''}Snapshot:\n${snapshot.success}`,
             EXTRACT_SCHEMA,
             callLine(step),
             tries,
@@ -542,6 +558,12 @@ function runSteps(
           }
           if (read.ref === null) {
             last = fail('provenance: the model named no element it read the value from')
+            continue
+          }
+          if (read.ref === 'url' && subject !== 'address') {
+            last = fail(
+              `misread: the model answered the page's address for "${step.description}", which does not name it`,
+            )
             continue
           }
           if (read.ref === 'url') {

@@ -32,6 +32,7 @@ const page: Page = {
   setViewport: () => Effect.void,
   snapshot: () => Effect.succeed(SNAP),
   url: () => 'http://127.0.0.1:1/',
+  text: () => Effect.succeed(''),
   shown: () => Effect.succeed({ text: 'Saved', href: '', state: false }),
   act: () => Effect.succeed(null),
   screenshot: () => Effect.succeed(new Uint8Array([1, 2, 3])),

@@ -229,6 +229,7 @@ function runResolved(cases: string, entries: StepEntry[], answers: ModelAnswer[]
     setViewport: () => Effect.void,
     snapshot: () => Effect.succeed(SNAP),
     url: () => 'http://x/b',
+    text: () => Effect.succeed(''),
     shown: () => Effect.succeed({ text: 'Due next week', href: '', state: false }),
     act: () => Effect.succeed(null),
     screenshot: () => Effect.succeed(new Uint8Array([1])),
