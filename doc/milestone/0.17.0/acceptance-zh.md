@@ -47,7 +47,7 @@
 
 ### 1.2 注册项目：灵台能不能认出这是一个 Python 项目
 
-> **🟡 通过，向导没认出 Python（→ #1876）· 12-18** · 机器改用 `github.auth: gh` 后，`lingtai add steven-zhc/django-locallibrary-tutorial --mode team` 注册成团队项目，个人分支 `steven-zhc/studio` 从 `main` 切出并推上去，标签 `feature`/`tech-debt`/`lingtai:hold`/`lingtai:pr-fix` 建好。**向导没认出 Python**：只有 `requirements.txt` 时不提 install 和 build（→ #1876），用 `--install`/`--build` 补上（venv + `pip install` + `collectstatic`，检查 `manage.py test`），试构建 16 秒通过。之前在本地项目 `django-locallibrary` 上做的 1.3–1.5 搬了过来，没重跑：种子、`write-seed` 技能、cases 示例快进推到 fork 的 `steven-zhc/studio`（`fc1e821`），recipe 的 `design`/`cases`/验收/`acceptance-red` 判官和 `verify:` 抄进新 recipe（备份 `recipe.yml.bak-20261218-after-add`）；本地项目挪到 `/Volumes/Forge/lingtai-removed/django-locallibrary-20261218/state`
+> **✅ 通过（#1876 复查）· 12-19** · 认 Python 了：在 scratchpad 里新克隆 fork 的 `main`，用 `add` 自己的探测（`detectSetupEffect` + `liveSetupReader`，不注册、不碰现有 recipe）得到 install `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`（*requirements.txt is at the root with no uv.lock or poetry.lock*）、build `.venv/bin/python manage.py test`（*manage.py is at the root*）。但只照这两条，试构建会红：同一个克隆里跑出 `FAILED (errors=24)`，还是 1.1 那个先要 `collectstatic` 的问题，向导不知道 whitenoise 的 manifest 存储，要人在 install 后面补一句。没重跑 `add`，现有项目没动。**12-18**：🟡 通过，向导没认出 Python（→ #1876）· 机器改用 `github.auth: gh` 后，`lingtai add steven-zhc/django-locallibrary-tutorial --mode team` 注册成团队项目，个人分支 `steven-zhc/studio` 从 `main` 切出并推上去，标签 `feature`/`tech-debt`/`lingtai:hold`/`lingtai:pr-fix` 建好。**向导没认出 Python**：只有 `requirements.txt` 时不提 install 和 build（→ #1876），用 `--install`/`--build` 补上（venv + `pip install` + `collectstatic`，检查 `manage.py test`），试构建 16 秒通过。之前在本地项目 `django-locallibrary` 上做的 1.3–1.5 搬了过来，没重跑：种子、`write-seed` 技能、cases 示例快进推到 fork 的 `steven-zhc/studio`（`fc1e821`），recipe 的 `design`/`cases`/验收/`acceptance-red` 判官和 `verify:` 抄进新 recipe（备份 `recipe.yml.bak-20261218-after-add`）；本地项目挪到 `/Volumes/Forge/lingtai-removed/django-locallibrary-20261218/state`
 
 ```
 pnpm lingtai add
@@ -136,7 +136,7 @@ lt seed run "two copies of The Name of the Wind by Patrick Rothfuss, one availab
 
 ### 1.6 开一张票，看它走完（会花一张票的钱）
 
-> **🟡 落地了，但验收的 check 一条也没真过（→ #1877）· 12-18** · fork 上开 #1，`now` 后 28 分钟落地到 `steven-zhc/studio`（`285a901`），$1.40 + ~$0.17 估算，codex 没计价。1.6.1 打了 `lingtai:spec`；1.6.2 design 先写 `tickets/1/design.md`，cases agent 和实现者同时起，两个用例都用 `given: bookinstance`，日期是 2027 年，每本副本有自己的 `imprint`；1.6.3 写代码的 agent 自己跑了 `manage.py test`（47 个过）；1.6.4 `manage.py test` 绿，验收第一次红（10 分 43 秒，判官让重跑），第二次绿；review 提出“数量和列表两次查询可能不一致”，修一轮；修后的验收 0/2：`check: the page contains "2 of 3 copies available"` 读的是页面地址不是页面文字，判官判成 runner 的问题，票照常往下走（→ #1877）。同一轮的 `look:` 都答 YES，功能本身是好的。1.6.5 `tickets/1/` 有 `TICKET.md`、`design.md`、`cases.md`；**fork 上没有 draft PR**：团队项目的 draft 在灵台里（`lingtai pr` 的 *Next PR* 列着 #1），GitHub 上的 PR 要 `lingtai pr submit` 才开，这一行的期望写错了，已改
+> **✅ 落地；1.6.4 的验收绿由 1.7 补证 · 12-19** · #1877、#1878 落地后在同一份代码（`c5ec83a`）上手工复跑 cases，两个用例都绿（见 1.7），12-18 红的两处都是灵台的问题，现在修好了。没为它再跑一张票。**12-18**：🟡 落地了，但验收的 check 一条也没真过（→ #1877）· fork 上开 #1，`now` 后 28 分钟落地到 `steven-zhc/studio`（`285a901`），$1.40 + ~$0.17 估算，codex 没计价。1.6.1 打了 `lingtai:spec`；1.6.2 design 先写 `tickets/1/design.md`，cases agent 和实现者同时起，两个用例都用 `given: bookinstance`，日期是 2027 年，每本副本有自己的 `imprint`；1.6.3 写代码的 agent 自己跑了 `manage.py test`（47 个过）；1.6.4 `manage.py test` 绿，验收第一次红（10 分 43 秒，判官让重跑），第二次绿；review 提出“数量和列表两次查询可能不一致”，修一轮；修后的验收 0/2：`check: the page contains "2 of 3 copies available"` 读的是页面地址不是页面文字，判官判成 runner 的问题，票照常往下走（→ #1877）。同一轮的 `look:` 都答 YES，功能本身是好的。1.6.5 `tickets/1/` 有 `TICKET.md`、`design.md`、`cases.md`；**fork 上没有 draft PR**：团队项目的 draft 在灵台里（`lingtai pr` 的 *Next PR* 列着 #1），GitHub 上的 PR 要 `lingtai pr submit` 才开，这一行的期望写错了，已改
 
 这张票加的东西，在 Express 版和 Django 版里原来都没有：书的详情页说**还有几本可借**。
 
@@ -176,7 +176,7 @@ pnpm lingtai now django-locallibrary-tutorial --issue 1
 
 ### 1.7 手工跑那张票的 cases
 
-> **🟡 跑完，0/2 红，两个都是灵台的问题 · 12-18** · 在 `285a901` 的分离 worktree 里 `lt verify run tickets/1/cases.md --env web`：起新应用、跑种子链、两个用例都跑到了，退出码 0（红了也是 0），约 $0.12、214 秒。UC1 红在第一次点击：列表里有**两本 *Foundation***——`author`、`book` 的 `taken-if` 只用 `os.environ[...]` 读参数，不认作“名字里带参数”，所以不做预检，第二条 `given:` 又造了一本书（→ #1878）；UC2 红在 `the page contains`，读的是地址（→ #1877）
+> **✅ 2/2 绿 · 12-19** · 在 `c5ec83a`（studio，#1 的代码加上新契约的种子）的分离 worktree 里 `lt verify run tickets/1/cases.md --env web`：76 秒，约 $0.11，退出码 0。**UC1 绿**：三条 `given:` 只造了一本 *Foundation*，第二、三条的 `author`/`genre`/`book` 都是 `skipped (taken)`，只有 `bookinstance` took（#1878 生效，预检每次都跑）；点进去就是那本书，`check: the page contains "2 of 3 copies available"` 绿。**UC2 绿**：`0 of 2 copies available`、`Next one back: February 1, 2027` 都读到了；check 每步约 2 毫秒，读的是页面文字，不是地址，也不调模型（#1877 生效）。两个 `look:` 都 YES。**12-18**：🟡 跑完，0/2 红，两个都是灵台的问题 · 在 `285a901` 的分离 worktree 里 `lt verify run tickets/1/cases.md --env web`：起新应用、跑种子链、两个用例都跑到了，退出码 0（红了也是 0），约 $0.12、214 秒。UC1 红在第一次点击：列表里有**两本 *Foundation***——`author`、`book` 的 `taken-if` 只用 `os.environ[...]` 读参数，不认作“名字里带参数”，所以不做预检，第二条 `given:` 又造了一本书（→ #1878）；UC2 红在 `the page contains`，读的是地址（→ #1877）
 
 在落地分支的一个分离 worktree 里：
 
@@ -457,7 +457,7 @@ lt seed run "a copy of The Name of the Wind by Patrick Rothfuss on loan, due bac
 
 ### 1B.6 开一张票，看它走完（会花一张票的钱，试走时两次 attempt 一共约 $1）
 
-> **✅ 已测 · 12-17/18 · 落地**（#1843 之后 build 在沙箱外跑，`npm test` 绿；4 次 attempt，约 $3.9 加 2 次没计价的运行；#1 落地到 `lingtai-base` 的 `284dbcd`）
+> **✅ 落地 · 12-19 · fork 上的 #1 第 3 次 attempt，25 分钟，$2.68 + ~$0.65 估算（codex 的 review 按 token 估）** · 12-18 停在 implement 的原因：cases agent 两次把检查写成 `the line of "X" contains the word "Overdue" = "yes"` 这种格式（第 9、10、18、19 行），格式检查不认，没提交。`start-new-attempt` + `now` 后 16:43 取票：1B.6.1 不再 `missing-seed`（`bookinstance` 有 `status` 参数）；1B.6.4 写代码的 agent 还是起不了 MongoDB，先提交再请灵台在沙箱外跑（#1848），build 的 `npm test` 绿；1B.6.5 cases 第一次就过了格式检查，`given: bookinstance` 用 2020 和 2099 的固定日期；第一次验收红，判官把 8 行里 7 行判给 cases（检查落在整张列表上，示例数据的副本也在里面）、1 行判给代码（今天到期的副本被标成 Overdue），cases 重写后验收绿；之后 review 两轮（时区和空的归还日期），中间一轮验收红在 `given:`：实现者给 `<a>` 加了 class，`bookinstance` 种子的 `taken-if` 用正则读列表（`e2e/seeds/bookinstance/taken.mjs:17`），读不到刚造的副本，下一轮实现者把 class 去掉迁就种子；1B.6.6 每个种子 took 或 skipped；1B.6.7 17:08 落地到 `lingtai-base` 的 `413e4b9`，`tickets/1/` 有 `TICKET.md`、`design.md`、`cases.md`，`main` 没动（`2e1d2b4`）。**12-17/18**：落地（#1843 之后 build 在沙箱外跑，`npm test` 绿；4 次 attempt，约 $3.9 加 2 次没计价的运行；#1 落地到 `lingtai-base` 的 `284dbcd`）
 
 票的正文存成一个文件，比如 `/tmp/ticket.md`：
 
@@ -508,7 +508,7 @@ pnpm lingtai now locallibrary --issue 1
 
 ### 1B.7 手工跑那张票的 cases
 
-> **🟡 测了一半 · 12-18 · `--env` 跑了 `given:`（#1839 生效）；UC1 通过，UC2 红：种子的 `taken-if` 用 `curl` 查应用，被应用自带的限流挡回 HTTP 429**
+> **✅ 2/2 绿 · 12-19** · 在 `413e4b9` 的分离 worktree 里 `npm ci` 后 `lt verify run tickets/1/cases.md --env web`：69 秒，约 $0.10，退出码 0。四条 `given:` 都 took（示例数据里有 Isaac Asimov，`author` 每次 skipped；同一个用例里第二条的 `book` 也 skipped），`seeds.log` 里没有一个 429，RATE_LIMIT=off 生效。UC1 的过期副本在第一行、说 *Overdue*、看着是红的，*Upcoming Copy* 不红也不说 *Overdue*；UC2 的 *Available* 副本不红、不显示 *Due:*。**12-18**：🟡 测了一半 · `--env` 跑了 `given:`（#1839 生效）；UC1 通过，UC2 红：种子的 `taken-if` 用 `curl` 查应用，被应用自带的限流挡回 HTTP 429
 
 `lingtai-base` 不能检出在你的检出里（检出着的话灵台落地会停下），所以开一个分离的 worktree：
 
@@ -763,4 +763,10 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 12-18 | 已做 | 你定的：种子跟着 fork 的 `main` 走。Django fork 的 `main` 加了 `b5d6aeb`（`e2e/seeds/` 四个种子、`write-seed` 技能、`e2e/example.md`），和 Express fork 的 `e2f44c4` 一样；应用代码还是 MDN 的，票的改动不进 `main` |
 | Studio | 12-18 抽查 | 通过 | 第 6 块：lingtai #1876（19:44–19:52Z）和 Django fork #1（19:48Z 领）同时在跑，跨项目也是两张。第 3、7、9 块这次没有触发的场景，没重测 |
 | Studio | 12-18 1.2 | 待复查 | #1876 已落地（`0a1becd4e`）。`lingtai add` 是 CLI，不用重启；下次注册 Python 项目时看向导是否提 venv + `pip install` 和 `manage.py test`。这次没为它重跑 `add`，因为重跑会改写现有 recipe |
+| Studio | 12-19 1.2 | 通过 | #1876 复查：在 scratchpad 的新克隆上跑 `add` 用的探测，提出 venv + `pip install -r requirements.txt` 和 `manage.py test`。没重跑 `add`，现有项目没动。照这两条试构建会红（`FAILED (errors=24)`，要先 `collectstatic`），向导看不出 whitenoise 的 manifest 存储，要人补；**还没开票**，算不算灵台的事要你定 |
+| Studio | 12-19 1.7 | 通过 | Django #1 的 cases 在 `c5ec83a` 上手工复跑 2/2 绿：三条 `given:` 只造一本 *Foundation*（第二、三条 `author`/`genre`/`book` 都 skipped，#1878 生效）；`the page contains "…"` 读页面文字，每步约 2 毫秒，不调模型（#1877 生效） |
+| Studio | 12-19 1B.6 | 落地 | Express #1 第 3 次 attempt 落地到 `lingtai-base` 的 `413e4b9`，$2.68 + ~$0.65 估算，4 轮修复。12-18 停下是因为 cases 写成 `contains the word "X" = "yes"`，这次第一稿就过了格式检查（#1880） |
+| Studio | 12-19 1B.6 | 待定 | cases agent 第一稿的检查落在整张副本列表上（“第一行是…”、“列表有 2 行”），没想到示例数据的 11 个副本也在列表里；判官判给 cases 才改。改完的 cases 不再检查“*Available* 排在借出的后面”，票里这一句没人验 |
+| Studio | 12-19 1B.6 | 待定 | 种子的 `taken-if` 用正则读列表的 HTML（`e2e/seeds/bookinstance/taken.mjs:17` 要 `<a href="…">` 不带别的属性）。design 因此叫实现者“保持种子读得懂的结构”；第 2 轮实现者给 `<a>` 加了 class，`given:` 报 *run made the data, but taken-if: says it is not there*，下一轮把 class 去掉迁就种子。验收工具在约束被测应用的写法。**还没开票** |
+| Studio | 12-19 1B.7 | 通过 | Express #1 的 cases 在 `413e4b9` 上手工跑 2/2 绿，`seeds.log` 里没有 429：fork 的 `RATE_LIMIT=off` 生效，12-18 那条“待定”了结 |
 | | | | |
