@@ -80,16 +80,16 @@ describe('what was readable, said by Lingtai', () => {
 describe('the brief', () => {
   it.each([2, null])("names each run with the page's attempt number (attempt %s)", (attempt) => {
     const brief = buildBrief({
-      evidence: { ...EVIDENCE, attempt, runs: ['pass-aaaa', 'pass-bbbb'] },
+      evidence: { ...EVIDENCE, attempt, runs: ['run-aaaa', 'run-bbbb'] },
       history: [],
       question: 'why?',
       served: [],
       roundsLeft: 0,
     })
     const lines = brief.split('\n')
-    const a = lines.indexOf('attempt 1 = pass-aaaa')
-    const b = lines.indexOf('attempt 2 = pass-bbbb')
-    expect(a).toBeGreaterThan(lines.indexOf('## The work item'))
+    const a = lines.indexOf('attempt 1 = run-aaaa')
+    const b = lines.indexOf('attempt 2 = run-bbbb')
+    expect(a).toBeGreaterThan(lines.findIndex((l) => l.startsWith('## The work')))
     expect(b).toBe(a + 1)
     expect(b).toBeLessThan(lines.indexOf('## The ticket'))
     expect(brief.includes('the question is about attempt 2')).toBe(attempt === 2)
