@@ -106,6 +106,7 @@ describe('discussionAsk', () => {
             ticket: { ref: '1', title: 'test', body: 'test' },
             ticketProblem: null,
             triage: null,
+            runs: [],
             log: [],
             reading: [],
             refs: [],
