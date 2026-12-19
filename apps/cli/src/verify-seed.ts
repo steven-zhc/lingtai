@@ -705,7 +705,10 @@ export function verifySeed(
             },
             onLogLost: (message) => {
               logLost ??= message
-              abort.abort()
+              // A proof is five shell calls and no model: the answers it reads are the diagnosis the log would have
+              // kept, so it is let finish. Stopping it here would drop the answer a streamed step had just given, and
+              // a wrong step would be read as a seed that was never tried.
+              if (options.prove !== true) abort.abort()
             },
             wrapShell: watchedShell(world),
             report: (event) => {

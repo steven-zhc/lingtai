@@ -319,7 +319,7 @@ describe('what happens after the seed', () => {
         let made = false
         let calls = 0
         // A seed that ignores its params: whatever step 4 changes, it answers taken once it ran.
-        return Effect.succeed((c: string) =>
+        return Effect.succeed((c: string, o?: { onOutput?: (chunk: string) => void }) =>
           Effect.sync(() => {
             calls += 1
             // From the fourth call on, a directory where the file is: every append fails, as a full disk's would.
@@ -329,9 +329,14 @@ describe('what happens after the seed', () => {
             }
             if (c === 'make') {
               made = true
-              return { exitCode: 0, timedOut: false, stdout: '{"made":true,"message":"made"}\n' }
+              const stdout = '{"made":true,"message":"made"}\n'
+              o?.onOutput?.(stdout)
+              return { exitCode: 0, timedOut: false, stdout }
             }
-            return { exitCode: 0, timedOut: false, stdout: `${JSON.stringify({ taken: made, message: 'checked' })}\n` }
+            // The real shell streams what a command prints as it prints it, which is what appends to seeds.log.
+            const stdout = `${JSON.stringify({ taken: made, message: 'checked' })}\n`
+            o?.onOutput?.(stdout)
+            return { exitCode: 0, timedOut: false, stdout }
           }),
         )
       }) as unknown as NonNullable<SeedParts['seedShell']>,
