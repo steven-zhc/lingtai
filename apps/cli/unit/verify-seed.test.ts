@@ -2,6 +2,7 @@
  * `lingtai seed run` (#1704) over a fake recipe, environment, browser, runner and model: what it chooses, what it
  * starts, when it holds, and that the environment is released before the exit code is handed back.
  */
+import { mkdirSync, rmSync } from 'node:fs'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -301,6 +302,46 @@ describe('what happens after the seed', () => {
     expect(code).toBe(2)
     expect(t.seen.events).toEqual(['started', 'run', 'stopped'])
     expect(t.seen.err.join('\n')).toContain('the model did not answer')
+  })
+
+  it('a proof whose step 4 answered wrong while seeds.log could not be written still says the step, and exits 1', async () => {
+    const withParams = {
+      list: () => Effect.succeed(['/repo/seeds/empty-cart']),
+      read: () =>
+        Effect.succeed(
+          '---\nname: empty-cart\ndescription: a cart\nparams:\n  count: 3\nrun: make\ntaken-if: check\n---\nrun it\n',
+        ),
+    } as unknown as NonNullable<SeedParts['seedFiles']>
+    const t = setup({ 'empty-cart': {} }, { seedFiles: withParams })
+    t.parts = {
+      ...t.parts,
+      seedShell: ((ctx: { logDir: string }) => {
+        let made = false
+        let calls = 0
+        // A seed that ignores its params: whatever step 4 changes, it answers taken once it ran.
+        return Effect.succeed((c: string) =>
+          Effect.sync(() => {
+            calls += 1
+            // From the fourth call on, a directory where the file is: every append fails, as a full disk's would.
+            if (calls === 4) {
+              rmSync(join(ctx.logDir, 'seeds.log'), { force: true })
+              mkdirSync(join(ctx.logDir, 'seeds.log'), { recursive: true })
+            }
+            if (c === 'make') {
+              made = true
+              return { exitCode: 0, timedOut: false, stdout: '{"made":true,"message":"made"}\n' }
+            }
+            return { exitCode: 0, timedOut: false, stdout: `${JSON.stringify({ taken: made, message: 'checked' })}\n` }
+          }),
+        )
+      }) as unknown as NonNullable<SeedParts['seedShell']>,
+    }
+    const code = await Effect.runPromise(
+      verifySeed(options({ name: 'empty-cart', prove: true, hold: false }), t.world, t.parts),
+    )
+    expect(code).toBe(1)
+    expect(t.seen.out.join('\n')).toContain('did not take: step 4 — taken-if with params no line has made')
+    expect(t.seen.err.join('\n')).toContain('seeds.log could not be written')
   })
 
   it('a seed that was not tried (broken) stops and exits 2 without holding', async () => {

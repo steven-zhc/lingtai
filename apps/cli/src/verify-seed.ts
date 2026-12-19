@@ -805,6 +805,24 @@ export function verifySeed(
             world.err(summary.message)
             return 2
           }
+          // A seeds.log that could not be written leaves the record incomplete, not the answer: a step the proof saw
+          // answered wrong is still said, or the wrong step is lost with the log and nothing goes back to the agent.
+          const answered = summary.results[0]
+          if (
+            options.prove === true &&
+            (logLost as string | null) !== null &&
+            died === null &&
+            sandboxDown === null &&
+            unavailable === null &&
+            summary.end !== 'interrupted' &&
+            answered?.status === 'failed'
+          ) {
+            world.err(
+              `seeds.log could not be written, so the record of the seed is incomplete: ${logLost as unknown as string}`,
+            )
+            world.log(`${printOf(world).out.fail('did not take')}: ${answered.message ?? 'no reason given'}`)
+            return 1
+          }
           const refusal = reason()
           if (refusal !== null) return refusal
           // Ctrl+C before the seed finished: stop, nothing to hold.
