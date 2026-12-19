@@ -430,13 +430,17 @@ supplies it as **seeds** (§12).
       the proxy: when the environment declares one, the commands may reach every port
       on this machine, and `seeds.log` and the report say so. Every command, its exit code and its whole output
       go to `seeds.log`.
-    - **Proving a seed.** `seed write` and `verify init` land a seed only after,
-      in one environment: `taken-if:` answers `false`; `run:` answers
+    - **Proving a seed.** `seed write` and `verify init` prove a seed in one
+      environment: `taken-if:` answers `false`; `run:` answers
       `made: true`; `taken-if:` answers `true`; `taken-if:` with params no line
       has made answers `false`; and for a seed with `repeats:`, `run:` with that
       param changed makes a second row, which `taken-if:` then answers `true`
       for. A step that answers otherwise goes back to the agent with that answer.
       This is what proves a check answers for its params, in any language.
+      `verify init` writes its example seed however the proof ended: one not
+      proven carries a note saying which step answered wrong, or that it could
+      not be proven. The proof is stopped as any run is, and a step lost to the
+      stop is said as *could not be proven*, never kept by a rule of its own.
     - **Signing in.** A seed that signs in writes its cookies to
       `{run:dir}/cookies.txt` in curl's `-c` format, and Lingtai loads them into
       the browser before the case's first `do:`.
