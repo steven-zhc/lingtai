@@ -6,9 +6,9 @@
  * It is not a pass: it takes no conductor lock, appends no event, and bills no attempt. Its model calls are tallied
  * per model and printed at the end, as `verify run` does.
  *
- * **The seed runs as a one-step use case through `runCases`**, because a seed's "took" has three forms and only the
- * runner does them all: `taken-if:` and the last command's exit are the port's, `taken-when:` is the runner's (it
- * opens a page and asks). The verdict here is the one acceptance would reach.
+ * **The seed runs as a one-step use case through `runCases`**, because a seed's "took" has two forms and only the
+ * runner does both: `taken-if:` is the port's (Lingtai calls it and `run:` and reads their answers), `taken-when:` is
+ * the runner's (it opens a page and asks). The verdict here is the one acceptance would reach.
  */
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -519,7 +519,7 @@ export function verifySeed(
       }
       const { seeds, refused } = read.success
 
-      // What this command spent, per model; the chooser, every seed turn and a `taken-when:` look all count.
+      // What this command spent, per model; the chooser, the params call and a `taken-when:` look all count.
       const byModel: Spend = new Map()
       const latencies: number[] = []
       const tally = (model: string, costUsd: number | null, ms: number): void => {
