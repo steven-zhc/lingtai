@@ -133,6 +133,8 @@ export interface InitParts {
     envName: string,
     tally: (model: string, costUsd: number | null, ms: number) => void,
     abort: AbortController,
+    /** Each line the proof printed, so the step that answered wrong can go back to the agent verbatim. */
+    said?: (line: string) => void,
   ) => Effect.Effect<number, unknown>
   /** The recipe text, or null when there is no file. */
   readonly readRecipe: (path: string) => Effect.Effect<string | null, unknown>
@@ -271,6 +273,30 @@ export const parseSeed = (raw: unknown): { name: string; files: SeedFile[] } | {
   if (!files.some((f) => f.path === 'SEED.md')) return { refused: 'no SEED.md' }
   return { name: o['name'], files }
 }
+
+/** The line `verifySeed` printed for the wrong step: what follows `did not take: `, colour taken off. */
+export const wrongStepOf = (lines: readonly string[]): string => {
+  const plain = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
+  for (const line of lines) {
+    const text = line.replace(plain, '')
+    const at = text.indexOf('did not take: ')
+    if (at >= 0) return text.slice(at + 'did not take: '.length)
+  }
+  return 'a step answered wrong'
+}
+
+/** The seed prompt again, with the seed the agent wrote and the first answer that was wrong, quoted as it came. */
+export const seedAgainPrompt = (
+  first: string,
+  seed: { name: string; files: readonly SeedFile[] },
+  failure: string,
+): string =>
+  [
+    first,
+    `You wrote the seed ${seed.name} with these files:\n${seed.files.map((f) => `--- ${f.path}\n${f.text}`).join('\n')}`,
+    `Lingtai proved it in the environment and a step answered otherwise: ${failure}`,
+    'Answer the whole seed again, corrected, in the same form.',
+  ].join('\n\n')
 
 /** The note a seed that did not take carries, written into its `SEED.md` at creation and never edited in later. */
 export const withNote = (files: readonly SeedFile[], why: string): SeedFile[] =>
@@ -548,16 +574,54 @@ export function verifyInit(
       if ('refused' in seed) {
         seedLine = `no example seed was drafted: ${seed.refused}`
       } else {
-        seedName = seed.name
-        const code = yield* parts
-          .trySeed(seed, tried.draft, facts, name, tally, abort)
-          .pipe(Effect.catch(() => Effect.succeed(2)))
-        seedFiles =
-          code === 0 ? seed.files : withNote(seed.files, code === 1 ? 'it was not proven' : 'it could not be tried')
-        seedLine =
-          code === 0
-            ? `${symbol.pass(po.ink)} seed ${seedName} proven`
-            : `${symbol.fail(po.ink)} seed ${seedName} ${code === 1 ? 'was not proven' : 'could not be tried'} — it will be written with a note saying so`
+        // A seed lands only once it is proven: the first wrong step goes back to the agent, up to MAX_TRIES drafts.
+        let current: { name: string; files: SeedFile[] } = seed
+        let code = 2
+        let failure = 'a step answered wrong'
+        let rounds = 0
+        let redrafted: string | null = null
+        for (; rounds < MAX_TRIES;) {
+          rounds += 1
+          seedName = current.name
+          const said: string[] = []
+          code = yield* parts
+            .trySeed(current, tried.draft, facts, name, tally, abort, (l) => void said.push(l))
+            .pipe(Effect.catch(() => Effect.succeed(2)))
+          if (code !== 1) break
+          failure = wrongStepOf(said)
+          if (abort.signal.aborted) return interrupted()
+          if (rounds === MAX_TRIES) break
+          world.log(`seed ${seedName} was not proven: ${failure}`)
+          const again = yield* ask({
+            runId: `init-${stamp}-retry-${rounds}-seed`,
+            prompt: seedAgainPrompt(seedPrompt(name, skill, tried.draft, seedsAt), current, failure),
+            schema: SEED_SCHEMA,
+            root: facts.root,
+            limits: facts.limits,
+            signal: abort.signal,
+          })
+          if (abort.signal.aborted) return interrupted()
+          const next =
+            again.answer === null
+              ? { refused: `no answer${again.failure === null ? '' : `: ${again.failure}`}` }
+              : parseSeed(again.answer)
+          if ('refused' in next) {
+            redrafted = next.refused
+            break
+          }
+          current = next
+        }
+        if (redrafted !== null) {
+          seedLine = `${symbol.fail(po.ink)} seed ${seedName} was not proven (${failure}), and the agent's next draft was refused: ${redrafted} — it was not written`
+        } else if (code === 0) {
+          seedFiles = current.files
+          seedLine = `${symbol.pass(po.ink)} seed ${seedName} proven`
+        } else if (code === 1) {
+          seedLine = `${symbol.fail(po.ink)} seed ${seedName} was not proven after ${rounds} ${rounds === 1 ? 'try' : 'tries'} — ${failure} — it was not written`
+        } else {
+          seedFiles = withNote(current.files, 'it could not be tried')
+          seedLine = `${symbol.fail(po.ink)} seed ${seedName} could not be tried — it will be written with a note saying so`
+        }
       }
 
       if (abort.signal.aborted) return interrupted()
@@ -917,7 +981,9 @@ export const tryStaged = (
 
 export const trySeedWith =
   (staging: Staging, verify: typeof verifySeed): InitParts['trySeed'] =>
-  (seed, draft, facts, envName, tally, abort) => {
+  (seed, draft, facts, envName, tally, abort, said) => {
+    const world =
+      said === undefined ? seedLiveWorld : { ...seedLiveWorld, log: (l: string) => (said(l), seedLiveWorld.log(l)) }
     // The seed is tried where `seed run` runs it: `<worktree>/<seeds>/<name>`, in Lingtai's own init worktree.
     const seedsAt = join(facts.root, facts.seeds)
     return tryStaged(staging, seedsAt, seed, () =>
@@ -949,7 +1015,7 @@ export const trySeedWith =
               prove: true,
               root: facts.root,
             },
-            seedLiveWorld,
+            world,
             { ...realSeedParts, recipe, tally, abort: own },
           )
         }),

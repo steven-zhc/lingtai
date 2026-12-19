@@ -409,14 +409,15 @@ lingtai verify init [--name <env>] [--project <p>]
   pushed, never your checkout. Has an agent that can read that worktree and
   nothing else draft verify.environments.<env> (default web), starts the draft
   until every ready answers (a failure goes back for a revised draft, three
-  tries at most), tries one example seed on it, and shows the draft, the tries
-  and the ports. Only your yes writes: a backup recipe.yml.<time>.bak; then
-  the example seed, the write-seed skill and the cases example, never over an
-  existing file, in one commit pushed to the base branch (nothing in your
-  checkout changes; the branch must not be the one checked out there); and
-  only then the recipe. A landing that is refused leaves the recipe as it was.
-  A recipe that changed since the draft was shown is refused. It asks, so it
-  needs a terminal.
+  tries at most), proves one example seed on it (0132 §12; the first wrong
+  step goes back for a revised seed, three tries at most, and a seed never
+  proven is not written), and shows the draft, the tries and the ports. Only
+  your yes writes: a backup recipe.yml.<time>.bak; then the example seed, the
+  write-seed skill and the cases example, never over an existing file, in one
+  commit pushed to the base branch (nothing in your checkout changes; the
+  branch must not be the one checked out there); and only then the recipe. A
+  landing that is refused leaves the recipe as it was. A recipe that changed
+  since the draft was shown is refused. It asks, so it needs a terminal.
 
 lingtai verify run <cases> --base <url> [--out <dir>]
 lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--here] [--out <d>]

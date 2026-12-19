@@ -774,12 +774,12 @@ export function seedNew(
       const po = printOf(world).out
       for (const line of diff.stdout.replace(/\n+$/, '').split('\n')) world.log(po.gutter(line))
       if (fin.took) {
-        world.log(`${po.pass('took')} — ${branchOf(seedName)} is pushed`)
+        world.log(`${po.pass('proven')} — ${branchOf(seedName)} is pushed`)
         world.log(`lingtai seed merge ${seedName}   lands it on ${facts.target}`)
         world.log(`lingtai seed drop ${seedName}    removes the branch and the worktree`)
         return spent(0)
       }
-      world.log(`${po.fail('not taken')}: ${ending}`)
+      world.log(`${po.fail('not proven')}: ${ending}`)
       if (fin.lastLog !== null) world.log(`seeds.log: ${fin.lastLog}`)
       world.log(`lingtai seed merge ${seedName}   lands it as it stands`)
       world.log(`lingtai seed drop ${seedName}    removes the branch and the worktree`)

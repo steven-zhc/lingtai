@@ -105,6 +105,8 @@ const harness = (
     starts?: (EnvironmentFailed | null)[]
     seed?: unknown
     seedCode?: number
+    /** One exit per try of the seed, the last repeating; a 1 prints the wrong step as the proof does. */
+    seedCodes?: number[]
     answers?: boolean[]
     recipe?: string | null
     files?: Record<string, string>
@@ -218,6 +220,7 @@ const harness = (
   const drafts = [...(over.drafts ?? [DRAFT])]
   const starts = [...(over.starts ?? [null])]
   const answers = [...(over.answers ?? [true])]
+  const codes = [...(over.seedCodes ?? [over.seedCode ?? 0])]
   const parts: InitParts = {
     refusal: () => (over.refusal === undefined ? null : over.refusal),
     facts: () => Effect.succeed(over.example === undefined ? FACTS : { ...FACTS, example: over.example }),
@@ -245,7 +248,12 @@ const harness = (
           reset: null,
         }
       })) as unknown as InitParts['startEnvironment'],
-    trySeed: () => Effect.succeed(over.seedCode ?? 0),
+    trySeed: (_seed, _draft, _facts, _name, _tally, _abort, said) =>
+      Effect.sync(() => {
+        const code = codes.length > 1 ? codes.shift()! : codes[0]!
+        if (code === 1) said?.('did not take: step 4 — taken-if with params no line has made answered {"taken":true}')
+        return code
+      }),
     readRecipe: (path) => Effect.succeed(w.files.get(path) ?? null),
     confirm: (message, signal) =>
       Effect.promise(async () => {
@@ -395,14 +403,29 @@ describe('a draft that starts', () => {
     expect(w.out.join('\n')).toContain('the draft above is for copying')
   })
 
-  it('a seed that did not take is written with the note in its body at creation', async () => {
+  it('a seed that is never proven is not written, and the agent was sent the wrong step each time', async () => {
     const { w, run } = harness({ seedCode: 1 })
     await run()
-    expect(w.out.join('\n')).toContain('✗ seed empty was not proven')
-    expect(w.files.get(seedPath)).toContain('> Note: `lingtai verify init` tried this seed and it was not proven')
-    // Written by the write phase, so it is among the paths added: a seed that did not take still lands.
-    expect(adds(w)[0]!.args).toContain('e2e/seeds/empty/SEED.md')
-    expect(w.out.join('\n')).not.toContain('left alone')
+    expect(w.out.join('\n')).toContain('✗ seed empty was not proven after 3 tries')
+    expect(w.files.has(seedPath)).toBe(false)
+    expect(adds(w).flatMap((c) => c.args)).not.toContain('e2e/seeds/empty/SEED.md')
+    const seedAsks = w.asked.filter((a) => a.runId.endsWith('-seed'))
+    expect(seedAsks).toHaveLength(3)
+    expect(seedAsks[1]!.prompt).toContain('step 4 — taken-if with params no line has made answered {"taken":true}')
+  })
+
+  it('a seed proven on the second draft is the one that is written', async () => {
+    const { w, run } = harness({ seedCodes: [1, 0] })
+    await run()
+    expect(w.out.join('\n')).toContain('✓ seed empty proven')
+    expect(w.files.get(seedPath)).toBeDefined()
+    expect(w.files.get(seedPath)).not.toContain('> Note:')
+  })
+
+  it('a seed that could not be tried is still written with the note in its body', async () => {
+    const { w, run } = harness({ seedCode: 2 })
+    await run()
+    expect(w.files.get(seedPath)).toContain('> Note: `lingtai verify init` tried this seed and it could not be tried')
   })
 })
 

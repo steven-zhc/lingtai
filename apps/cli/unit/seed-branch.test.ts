@@ -271,7 +271,7 @@ describe('seed write', () => {
     expect(r.tries).toHaveLength(1)
     expect(r.tries[0]).toMatchObject({ name: 'admins', root: '/wt/seed.admins', sentence: 'admins exist' })
     expect(r.out).toContain('+++ the seed')
-    expect(r.out.some((l) => l.startsWith('took'))).toBe(true)
+    expect(r.out.some((l) => l.startsWith('proven'))).toBe(true)
     // One spend line: the agent and the try.
     expect(r.out.at(-1)).toMatch(/1 agent \(claude-code\) call.*1 seed-model call/)
   })
@@ -381,7 +381,7 @@ describe('seed write', () => {
     const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
     expect(code).toBe(1)
     expect(r.agents).toHaveLength(2)
-    expect(r.out.some((l) => l.startsWith('not taken'))).toBe(true)
+    expect(r.out.some((l) => l.startsWith('not proven'))).toBe(true)
     expect(r.out).toContain('seeds.log: /work/seeds.log')
     expect(r.out.some((l) => l.includes('seed merge admins'))).toBe(true)
     expect(r.out.some((l) => l.includes('seed drop admins'))).toBe(true)
@@ -493,7 +493,7 @@ describe('seed write', () => {
     expect(broke.tries).toHaveLength(0)
     // What was written is still pushed and offered to the person.
     expect(broke.gits.some((g) => g.args[0] === 'push')).toBe(true)
-    expect(broke.out.some((l) => l.includes('not taken: the bound is spent'))).toBe(true)
+    expect(broke.out.some((l) => l.includes('not proven: the bound is spent'))).toBe(true)
   })
 
   it('ends not taken when the try was stopped by the bound it was given', async () => {
@@ -504,7 +504,7 @@ describe('seed write', () => {
     const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
     expect(code).toBe(1)
     expect(r.agents).toHaveLength(1)
-    expect(r.out.some((l) => l.includes('not taken: the bound is spent'))).toBe(true)
+    expect(r.out.some((l) => l.includes('not proven: the bound is spent'))).toBe(true)
   })
 
   it('refuses before anything is made when the skill cannot be read', async () => {

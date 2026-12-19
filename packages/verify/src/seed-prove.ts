@@ -50,12 +50,12 @@ const asDigits = (s: string): string =>
   s.replace(/[a-zA-Z]/g, (c) => String(c.toLowerCase().charCodeAt(0) % 10)).replace(/\D/g, '7')
 
 /**
- * `value` changed and kept in its own form: an empty value stays empty (an unset optional is never switched on), and
- * otherwise a suffix in the class of the last character — digits after a digit, letters after a letter (upper case after
- * an upper-case one), letters after anything else.
+ * `value` changed and kept in its own form: a suffix appended in the class of the last character — digits after a digit,
+ * letters after a letter (upper case after an upper-case one), letters after anything else. An empty value becomes the
+ * letters alone, so that a declared param whose value is empty is still a param whose value changed.
  */
 export const otherValue = (value: string, nonce: string): string => {
-  if (value === '') return ''
+  if (value === '') return asLetters(nonce === '' ? 'q' : nonce)
   const last = value[value.length - 1]!
   const base = nonce === '' ? 'q' : nonce
   if (/\d/.test(last)) return `${value}${asDigits(base)}`
@@ -109,8 +109,9 @@ export const proveSeed = <E>(deps: ProveDeps<E>): Effect.Effect<Proof, E> =>
     }
 
     const declared = Object.keys(seed.params)
-    if (declared.every((k) => (params[k] ?? '') === '')) {
-      deps.note?.('steps 4 and 5 were not run: the seed has no param with a value to change')
+    // Only a seed that declares no param is proved by steps 1 to 3; a declared param with an empty value is changed too.
+    if (declared.length === 0) {
+      deps.note?.('steps 4 and 5 were not run: the seed declares no params')
       return { proven: true }
     }
     const changed: Record<string, string> = { ...params }
@@ -123,7 +124,7 @@ export const proveSeed = <E>(deps: ProveDeps<E>): Effect.Effect<Proof, E> =>
     const param = seed.repeats
     if (param === null) return { proven: true }
     const had = params[param] ?? ''
-    const second = { ...params, [param]: otherValue(had === '' ? 'x' : had, `${deps.nonce}${deps.nonce}`) }
+    const second = { ...params, [param]: otherValue(had, `${deps.nonce}${deps.nonce}`) }
     const before = yield* call('taken-if', second)
     if (!answeredTaken(before, false)) {
       return wrong(

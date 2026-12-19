@@ -96,7 +96,30 @@ describe('proving a seed', () => {
     expect(h.calls).toEqual(['taken-if', 'run', 'taken-if', 'taken-if', 'taken-if', 'run', 'taken-if'])
   })
 
-  it('a seed with no param to change is proved by steps 1 to 3 and says so', async () => {
+  it('a declared param whose value is empty is changed and proved by step 4, not exempted', async () => {
+    let made_ = false
+    const calls: Params[] = []
+    const r = await Effect.runPromise(
+      proveSeed({
+        seed: seed(),
+        params: { title: '', imprint: '' },
+        nonce: 'abc',
+        call: (which, p) =>
+          Effect.sync(() => {
+            calls.push(p)
+            if (which === 'run') {
+              made_ = true
+              return made
+            }
+            return taken(made_)
+          }),
+      }),
+    )
+    expect(r).toMatchObject({ proven: false, step: 4, params: { title: 'abc', imprint: 'abc' } })
+    expect(calls).toHaveLength(4)
+  })
+
+  it('a seed that declares no param is proved by steps 1 to 3 and says so', async () => {
     const notes: string[] = []
     const h = shop([])
     const r = await Effect.runPromise(
@@ -109,7 +132,7 @@ describe('proving a seed', () => {
 })
 
 describe('otherValue keeps the form of a value', () => {
-  it('leaves an empty value empty', () => expect(otherValue('', 'abc')).toBe(''))
+  it('gives an empty value letters, so it is still changed', () => expect(otherValue('', 'abc')).toBe('abc'))
   it('adds digits after a digit', () => expect(otherValue('Room 12', 'a1f')).toMatch(/^Room 12\d+$/))
   it('adds letters after a letter, upper case after an upper-case one', () => {
     expect(otherValue('Dune', '9xq')).toBe('Dunejxq')
