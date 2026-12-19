@@ -32,6 +32,9 @@ interface PageOpts {
   gotoUnsettled?: boolean
   gotoNote?: string
   actFails?: string
+  /** What the page's visible text reads; a page check compares against it. */
+  text?: string
+  textFails?: string
 }
 
 function fakePage(opts: PageOpts = {}) {
@@ -52,6 +55,12 @@ function fakePage(opts: PageOpts = {}) {
     setViewport: (w, h) => Effect.sync(() => void log.push(`viewport ${w}×${h}`)),
     snapshot: () => Effect.succeed(SNAP),
     url: () => opts.url ?? 'http://x/p/demo/pr',
+    text: () => {
+      log.push('text')
+      return opts.textFails === undefined
+        ? Effect.succeed(opts.text ?? '')
+        : Effect.fail(new PageError({ message: opts.textFails }))
+    },
     shown: (ref) => {
       const el = opts.elements?.[ref]
       return el === undefined
@@ -370,6 +379,65 @@ describe('check:', () => {
     expect(ok.summary.results[0]!.status).toBe('passed')
     const bad = await run(cases, { page: { url: 'http://x/p/demo/pr' }, answers: [u, u] })
     expect(bad.summary.results[0]!.steps[0]!.message).toMatch(/^provenance:/)
+  })
+
+  describe('a check on the page', () => {
+    const url = 'http://x/p/demo/Overdue'
+    const text = 'Library\n  2 of 3\n copies   available\nthanks'
+
+    it('contains: green when the line is in the page text, with no model call', async () => {
+      const r = await run('## a\n- check: the page contains "2 of 3 copies available"', { page: { text, url } })
+      expect(r.summary.results[0]!.status).toBe('passed')
+      expect(r.prompts.length).toBe(0)
+      expect(r.log).toContain('text')
+    })
+
+    it('contains: red when the page text lacks it', async () => {
+      const r = await run('## a\n- check: the page contains "9 of 9 copies"', { page: { text, url } })
+      const step = r.summary.results[0]!.steps[0]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('does not contain "9 of 9 copies"')
+      expect(r.prompts.length).toBe(0)
+    })
+
+    it('does not contain: red when the text is there, though the address is not the text', async () => {
+      const r = await run('## a\n- check: the page does not contain "Overdue"', {
+        page: { text: 'Item 4 Overdue since May', url: 'http://x/p/demo/pr' },
+      })
+      const step = r.summary.results[0]!.steps[0]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('Overdue')
+      expect(r.prompts.length).toBe(0)
+    })
+
+    it('does not contain: green when the text is absent, even if the address holds the word', async () => {
+      const r = await run('## a\n- check: the page does not contain "Overdue"', { page: { text, url } })
+      expect(r.summary.results[0]!.status).toBe('passed')
+      expect(r.prompts.length).toBe(0)
+    })
+
+    it('a page that cannot be read is broken, not failed', async () => {
+      const r = await run('## a\n- check: the page contains "x"', { page: { textFails: 'page closed' } })
+      expect(r.summary.results[0]!.steps[0]!.status).toBe('broken')
+    })
+  })
+
+  it('a url answer for a description that does not name the address is a misread', async () => {
+    const u = answer({ found: true, value: 'http://x/p/demo/pr', ref: 'url', reason: '' })
+    const r = await run('## a\n- check: the line of "X" contains "demo"', { answers: [u, u] })
+    const step = r.summary.results[0]!.steps[0]!
+    expect(step.status).toBe('failed')
+    expect(step.message).toContain('misread')
+    expect(r.prompts.length).toBe(2)
+  })
+
+  it('the prompt carries the page address only when the description names it', async () => {
+    const u = answer({ found: true, value: 'http://x/p/demo/pr', ref: 'url', reason: '' })
+    const thing = await run('## a\n- check: the line of "X" contains "demo"', { answers: [u, u] })
+    expect(thing.prompts[0]).not.toContain('Page address:')
+    const addr = await run('## a\n- check: the address contains "demo"', { answers: [u] })
+    expect(addr.prompts[0]).toContain('Page address:')
+    expect(EXTRACT_SYSTEM).toContain('Only when the description names the address or the URL')
   })
 
   describe('count = 0', () => {

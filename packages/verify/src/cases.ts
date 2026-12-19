@@ -71,6 +71,17 @@ function expectedValue(raw: string): { value: string } | { reason: string } {
   return { value: v }
 }
 
+/**
+ * What a check reads (0132 §2). The address is tested first and as a word anywhere, because the address form in use
+ * says "page" too ("the address of the page now open"); the page is the whole description ("the page", "this page").
+ */
+export function subjectOf(description: string): 'page' | 'address' | 'thing' {
+  if (/\b(address|url)\b/i.test(description)) return 'address'
+  if (/^(?:the|this)\s+(?:whole\s+)?page(?:\s+(?:now\s+open|shown))?\s*[.:;,!]*$/i.test(description.trim()))
+    return 'page'
+  return 'thing'
+}
+
 const OPERATORS_SENTENCE = 'check needs one of =, !=, contains, does not contain, matches, count ='
 
 function parseCheck(line: number, rest: string): Parsed {
@@ -111,6 +122,11 @@ function parseCheck(line: number, rest: string): Parsed {
   }
   if (found.op === 'count =' && !/^\d+$/.test(exp.value)) {
     return { reason: 'count = needs a non-negative integer' }
+  }
+  if (subjectOf(before) === 'page' && found.op !== 'contains' && found.op !== 'does not contain') {
+    return {
+      reason: `a check on the page takes "contains" or "does not contain" only: name a thing on the page to use ${found.op}`,
+    }
   }
   return {
     step: { kind: 'check', line, description: before, op: found.op, expected: exp.value },

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
+import { subjectOf } from '../src/cases.ts'
 import { DEFAULT_VIEWPORT, parseCases } from '../src/index.ts'
 
 const refusalsOf = (text: string) => {
@@ -9,6 +10,27 @@ const refusalsOf = (text: string) => {
   if (r.ok) throw new Error('expected a refusal')
   return r.refusals
 }
+
+describe('a check on the page', () => {
+  it.each(['the page = "x"', 'the page matches x', 'the page count = 1', 'this page != "x"'])('refuses %s', (line) => {
+    const r = refusalsOf(`## a\n- check: ${line}`)
+    expect(r[0]!.reason).toContain('"contains" or "does not contain"')
+  })
+
+  it.each(['the page contains "x"', 'the page does not contain "x"'])('parses %s', (line) => {
+    expect(parseCases(`## a\n- check: ${line}`).ok).toBe(true)
+  })
+
+  it('classifies the subject, the address first', () => {
+    expect(subjectOf('the address of the page now open')).toBe('address')
+    expect(subjectOf('the URL')).toBe('address')
+    expect(subjectOf('the page')).toBe('page')
+    expect(subjectOf('The whole page')).toBe('page')
+    expect(subjectOf('the page now open')).toBe('page')
+    expect(subjectOf('the line of "X"')).toBe('thing')
+    expect(parseCases('## a\n- check: the address of the page now open matches /pr/2$').ok).toBe(true)
+  })
+})
 
 describe('parseCases', () => {
   it('parses 1547.md into two use cases', () => {

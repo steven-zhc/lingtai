@@ -241,6 +241,7 @@ function adapt(first: PwPage): Page {
     setViewport: (width, height) => pw(() => page.setViewportSize({ width, height })),
     snapshot: () => pw(() => page.ariaSnapshot({ mode: 'ai' } as never)),
     url: () => page.url(),
+    text: () => pw(() => page.evaluate<string>('document.body?.innerText ?? ""')),
     shown: (ref) =>
       Effect.gen(function* () {
         const loc = locate(ref)

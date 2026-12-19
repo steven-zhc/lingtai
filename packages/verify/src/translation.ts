@@ -479,10 +479,12 @@ export const RULES = `A step is one of these forms:
 - \`look: <question>\`: a question about how the page looks, answered yes or no from a screenshot.
 
 Rules:
-- The description of a \`check:\` names WHAT TO READ (an element, a line, an address), never the comparison or the answer.
+- The description of a \`check:\` names WHAT TO READ (an element, a line, the page, the address), never the comparison or the answer.
   A yes/no inside the description, or \`= "yes"\`, is wrong, unless the sentence itself quotes that word as the text
   on the page ("the button says "Yes"" is \`check: the confirmation button = "Yes"\`). "The line of X does not say Overdue" is
   \`check: the line of "X" does not contain "Overdue"\`.
+- \`the page\` as a whole takes \`contains\` or \`does not contain\` only, and code reads the page's visible text. With \`=\`,
+  \`matches\` or \`count =\` name a thing on the page instead. The address is a subject only when the sentence names it (the address, the URL).
 - A ticked or unticked checkbox or radio button is read as \`checked\` or \`not checked\`: "the remember-me box is ticked" is
   \`check: the remember-me box = checked\`.
 - A sentence about how the page LOOKS (colour, layout, whether something is muted) is a \`look:\`. A use case made only of
