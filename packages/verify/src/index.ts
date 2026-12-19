@@ -1,6 +1,7 @@
 export { parseCases, parseSentences, parseStep, STEP_TABLE } from './cases.ts'
 export type { SentenceParse, SentenceStep, SentenceUseCase } from './cases.ts'
 export {
+  CASE_WRITING_RULES,
   STEPS_FILE,
   TRANSLATION_SCHEMA,
   currentEntries,
@@ -19,6 +20,7 @@ export {
   stepsPathOf,
   translateMissing,
   translationPrompt,
+  unanchoredNegatives,
   untranslatedOf,
   writeSteps,
 } from './translation.ts'
