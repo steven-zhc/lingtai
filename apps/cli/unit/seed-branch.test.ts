@@ -147,7 +147,8 @@ const status = (...entries: string[]) => `${entries.join('\0')}\0`
 describe('the write-seed skill', () => {
   it('names the rules, through the pre-check and cookies', () => {
     // 1 SEED.md
-    for (const word of ['name', 'description', 'params', 'taken-if:', 'taken-when:']) expect(SKILL).toContain(word)
+    for (const word of ['name', 'description', 'params', 'run:', 'taken-if:', 'taken-when:'])
+      expect(SKILL).toContain(word)
     // 2 the order
     const order = ['API', 'CLI or its framework', 'SQL', 'copied directory'].map((w) => SKILL.indexOf(w))
     expect(order.every((i) => i >= 0)).toBe(true)
@@ -163,12 +164,18 @@ describe('the write-seed skill', () => {
     expect(SKILL).toContain('**lowest** kind')
     // needs
     expect(SKILL).toContain('needs:')
-    expect(SKILL).toContain('exits 2')
+    expect(SKILL).toContain('run the project seed first')
     // the pre-check
     expect(SKILL).toContain('taken-if: node taken.ts --order "$order"')
+    // the two commands and what they answer
+    for (const word of ['"taken": true', '"made": true', '"is_error": true', 'last line of its stdout']) {
+      expect(SKILL).toContain(word)
+    }
+    expect(SKILL).toContain('`is_error` is not `taken: false`')
     // params are environment variables, and a seed never rests on data that happens to be there
-    expect(SKILL).toContain('Params are environment variables')
+    expect(SKILL).toContain('The two commands, and what they answer')
     expect(SKILL).toContain('Never inside single quotes')
+    expect(SKILL).toContain('os.environ["book"]')
     expect(SKILL).toContain('Never rest on data that happens to be there')
     expect(SKILL).toContain('If the parent seed does not exist yet, still declare it')
     // 6 cookies
