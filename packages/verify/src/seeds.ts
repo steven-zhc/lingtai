@@ -1,6 +1,8 @@
 /**
  * The seeds of ADR 0132 §12: each directory under `verify.seeds` holds a `SEED.md` whose frontmatter says what
- * the seed is (`name`, `description`, `params`, `needs`) and whose body says how to make the state. This is the reader.
+ * the seed is (`name`, `description`, `params`, `needs`, and the two commands `run:` and `taken-if:`) and whose body says,
+ * for a person, what the seed makes. Lingtai calls the two commands and reads their one-line JSON answers (#1878); it
+ * never reads the body. This is the reader.
  *
  * `parseSeedMd` is pure. `readSeeds` lists the directory behind the `SeedFiles` port, so its tests need no
  * filesystem (0060 §1). A refused seed is reported with its reason and left out of `seeds`; the list is never
@@ -9,7 +11,7 @@
 import { Context, Data, Effect } from 'effect'
 import { parse } from 'yaml'
 
-import { PARAM_NAME, namesAParam, paramNameRefusal, seedLint } from './seed-lint.ts'
+import { PARAM_NAME, paramNameRefusal } from './seed-lint.ts'
 import { SEED_NAME } from './seed-name.ts'
 
 export { SEED_NAME }
@@ -33,11 +35,13 @@ export type Seed = {
   repeats: string | null
   body: string
   dir: string
-  /** The body's last line (#1699): how Lingtai checks that the seed took; `null` is the last command's exit. */
-  taken: Taken | null
+  /** `run:` — the command that makes the data, answering `{"made": true, "message"}` on its last stdout line. */
+  run: string
+  /** `taken-if:` — the command that says whether the data is there, answering `{"taken": true|false, "message"}`. */
+  takenIf: string
+  /** `taken-when:` — what a page shows once the lowest seed ran, checked by a model (#1699); `null` is none. */
+  takenWhen: string | null
 }
-
-export type Taken = { kind: 'if'; command: string } | { kind: 'when'; description: string }
 
 export type RefusedSeed = { dir: string; reason: string }
 
@@ -144,20 +148,40 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
     for (const n of wanted as string[]) if (!needs.includes(n)) needs.push(n)
   }
   const body = fenced[2] ?? ''
+  const answers = {
+    run: '{"made": true, "message": …}',
+    'taken-if': '{"taken": true|false, "message": …}',
+  }
+  const command = (key: 'run' | 'taken-if'): string | RefusedSeed => {
+    const value = map[key]
+    if (typeof value !== 'string' || value.trim() === '') {
+      return refuse(
+        `the frontmatter has no ${key}: — write ${key}: <the command that ${key === 'run' ? 'makes the data' : 'says whether it is there'}>, answering ${answers[key]} on its last stdout line`,
+      )
+    }
+    return value.trim()
+  }
+  const run = command('run')
+  if (typeof run !== 'string') return run
+  const takenIf = command('taken-if')
+  if (typeof takenIf !== 'string') return takenIf
+  let takenWhen: string | null = null
+  const when = map['taken-when']
+  if (when !== undefined && when !== null) {
+    if (typeof when !== 'string' || when.trim() === '') {
+      return refuse('taken-when is not a sentence: write taken-when: <what a page shows once the data exists>')
+    }
+    takenWhen = when.trim()
+  }
   const last = body
     .split(/\r?\n/)
     .findLast((l) => l.trim() !== '')
     ?.trim()
-  let taken: Taken | null = null
-  if (last !== undefined && last.startsWith('taken-')) {
-    const m = /^taken-(if|when):[ \t]*(\S.*)$/.exec(last)
-    if (m === null) {
-      return refuse(`the last line "${last}" is not taken-if: <command> or taken-when: <what a page shows>`)
-    }
-    taken = m[1] === 'if' ? { kind: 'if', command: m[2]! } : { kind: 'when', description: m[2]! }
+  if (last !== undefined && /^taken-(if|when):/.test(last)) {
+    return refuse(
+      `the body ends in "${last}": a check is read from the frontmatter now — move it there as ${last.startsWith('taken-if') ? 'taken-if: <a command answering {"taken": true|false, "message": …}>' : 'taken-when: <what a page shows>'}, and say in the body what the seed makes`,
+    )
   }
-  const lint = seedLint(body, taken?.kind === 'if' ? taken.command : null, Object.keys(params))
-  if (lint.length > 0) return refuse(lint.join('; '))
   let repeats: string | null = null
   const repeated = map['repeats']
   if (repeated !== undefined && repeated !== null) {
@@ -174,19 +198,9 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
         `repeats names "${repeated}", which is optional: an empty value cannot tell two rows apart, so make it a required param (no "?", not in a one-of)`,
       )
     }
-    if (taken?.kind !== 'if') {
-      return refuse(
-        `repeats names "${repeated}", but the seed does not end in taken-if: with no check before the seed runs a second row is never skipped, so trying it twice proves nothing — end the seed with a taken-if: that names $${repeated}`,
-      )
-    }
-    if (!namesAParam(taken.command, [repeated])) {
-      return refuse(
-        `repeats names "${repeated}", but taken-if: does not name $${repeated}: a check that does not look at it cannot tell two rows apart, so a second row is skipped as already there — filter on $${repeated} in taken-if:`,
-      )
-    }
     repeats = repeated
   }
-  return { name, description, params, optional, oneOf, needs, repeats, body, dir, taken }
+  return { name, description, params, optional, oneOf, needs, repeats, body, dir, run, takenIf, takenWhen }
 }
 
 /**
@@ -276,7 +290,7 @@ const components = (seeds: ReadonlyMap<string, Seed>): string[][] => {
 /**
  * The checks across seeds, once every `SEED.md` is parsed (ADR 0132 §12). One reason per seed, in a fixed order so
  * the order of reading cannot change it: a cycle refuses every member first; then each seed's `needs` in the order
- * written, the first that fails giving the reason (no such seed, a refused seed, a seed not ending in `taken-if:`),
+ * written, the first that fails giving the reason (no such seed, a refused seed),
  * recomputed until nothing changes, since a refusal cascades and a seed's reason follows its needed seed's refusal. A refused seed is known by its directory's name. The
  * result is in `dir` order.
  */
@@ -307,9 +321,7 @@ export const checkNeeds = (
             ? `needs "${n}", which is refused: ${why}`
             : needed === undefined
               ? `needs names "${n}", which is no seed under verify.seeds`
-              : needed.taken?.kind !== 'if'
-                ? `needs "${n}", which ends in ${needed.taken === null ? 'nothing' : 'taken-when:'} — a needed seed must end in taken-if:`
-                : null
+              : null
         if (reason !== null) break
       }
       if ((reason ?? undefined) !== reasons.get(s.name)) {

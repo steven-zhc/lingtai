@@ -247,7 +247,7 @@ const seedList = (
     ? ['no seeds']
     : section(where.seedsDir, things(seedThings(seeds, refused, where.root), ink), ink).split('\n')
 
-/** A seed as `--json` says it: what the text draws, with the params still an object and `taken` always a value. */
+/** A seed as `--json` says it: what the text draws, with the params still an object and `run`, `takenIf` and `takenWhen` always a value. */
 const seedJson = (s: SeedEntry, root: string) => ({
   name: s.name,
   description: s.description,
@@ -256,12 +256,9 @@ const seedJson = (s: SeedEntry, root: string) => ({
   params: s.params,
   optional: s.optional,
   oneOf: s.oneOf,
-  taken:
-    s.taken === null
-      ? { kind: 'exit' }
-      : s.taken.kind === 'if'
-        ? { kind: 'if', command: s.taken.command }
-        : { kind: 'when', description: s.taken.description },
+  run: s.run,
+  takenIf: s.takenIf,
+  takenWhen: s.takenWhen,
 })
 
 /** Prints the `--json` error document and returns 2, the exit a refusal of these commands has always had. */
@@ -462,12 +459,11 @@ export function seedShow(
       world.log(jsonDocument('seed show', { seed: { ...seedJson(seed, got.root), body } }))
       return 0
     }
-    const taken: readonly (readonly [string, string])[] =
-      seed.taken === null
-        ? [['taken', "the last command's exit"]]
-        : seed.taken.kind === 'if'
-          ? [['taken-if', seed.taken.command]]
-          : [['taken-when', seed.taken.description]]
+    const commands: readonly (readonly [string, string])[] = [
+      ['run', seed.run],
+      ['taken-if', seed.takenIf],
+      ...(seed.takenWhen === null ? [] : ([['taken-when', seed.takenWhen]] as const)),
+    ]
     const params = Object.entries(seed.params).map(
       ([param, what]) => [seed.optional.includes(param) ? `${param}?` : param, what] as const,
     )
@@ -479,7 +475,7 @@ export function seedShow(
           ['dir', relative(got.root, seed.dir)],
           ['needs', seed.needs.length === 0 ? 'none' : seed.needs.join(', ')],
           ...(params.length === 0 ? [['params', 'none'] as const] : params),
-          ...taken,
+          ...commands,
         ],
       }),
       // The body is printed as written, at column 0, under a heading that says whose words they are.
