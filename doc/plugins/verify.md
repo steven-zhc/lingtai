@@ -29,11 +29,10 @@ are in the [reference](../reference.md#where-acceptance-cases-run--verify-the-re
 **A `given: <seed> <sentence>` line runs a chain before the case's first `do:`.** A seed makes one kind of data
 (`project`, `ticket`, `attempt`), its state a param, and `needs` names the seeds whose data must exist first. The line
 names the lowest; Lingtai prints the chain (`chain: project → ticket → attempt`), one call of `verify.seedModel` chooses
-every seed's params, and from the top Lingtai calls each seed's `taken-if:`: taken, it is skipped; not taken, `run:` and
-then `taken-if:` again (`seed-loop.ts`). Each command is called with the params as environment variables in a sandbox
-that writes only `{run:dir}`, and answers one JSON line (`{"taken": …}`, `{"made": true}` or `{"is_error": true}`);
-no model runs a seed, and `is_error` stops the line with its message. **A seed that does not take** (`seeds.ts`) **is red and
-buys a fix round**, not an environment failure, and `seeds.log` says why.
+every seed's params, and from the top Lingtai calls each seed's `taken-if:` (taken: skipped), else `run:`, then `taken-if:`
+again (`seed-loop.ts`), with the params as environment variables in a sandbox that writes only `{run:dir}`. Each answers
+one JSON line (`taken`, `made` or `is_error`); no model runs a seed, and `is_error` stops the line with its message.
+**A seed that does not take is red and buys a fix round**, not an environment failure, and `seeds.log` says why.
 
 A red result runs the whole port once more, in a fresh environment, before it refuses; red twice refuses. Red then
 green is [0108](../decisions-archive/0108-a-refusal-buys-a-round.md) §17's: it passes **when the cases file is not in
