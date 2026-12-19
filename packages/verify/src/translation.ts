@@ -509,7 +509,7 @@ Rules:
   \`check: the line of "X" does not contain "Overdue"\`. Give each as its own item of \`steps\` with the same \`line\`, in the
   order the sentence says them. A \`look:\` question is asked so that YES means the sentence holds: keep the negation in it. Never split a \`look:\` question: a yes/no question with "and" in it stays one \`look:\`.
 - Write a negation as \`does not contain\` or \`!=\`, never as a yes/no.
-- Refuse a description that names nothing a reader could point at (the screen, it, the result, the text, the section, with no
+- Refuse a description that names nothing a reader could find on the page (the screen, it, the result, the text, the section, with no
   label). Say in \`why\`: name the element by its label or heading, quoted. \`the page\` with \`contains\` or \`does not contain\`
   is not vague.
 - Refuse a sentence that carries two subjects or two expected values that cannot be split into steps each with its own

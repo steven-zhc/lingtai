@@ -615,7 +615,7 @@ describe('tickets/1821 UC4 entries', () => {
 
 describe('the writing rules (#1880)', () => {
   it('the form check names the three refusals, each with what to write, and allows count = 0', () => {
-    expect(FORM_RULES).toMatch(/names nothing a reader could point at/)
+    expect(FORM_RULES).toMatch(/names nothing a reader could find on the page/)
     expect(FORM_RULES).toMatch(/name the element by its label or heading, quoted/)
     expect(FORM_RULES).toMatch(/two subjects or two expected values/)
     expect(FORM_RULES).toMatch(/write each as its own\s+sentence, with its own quoted value/)
