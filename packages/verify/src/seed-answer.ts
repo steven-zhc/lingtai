@@ -28,6 +28,14 @@ export interface SeedRan {
 export const endedOnSignal = (exitCode: number | null): boolean =>
   exitCode === null || (exitCode > 128 && exitCode <= 128 + 64)
 
+/** An answer as the command wrote it, for the log and for the line that quotes it back. */
+export const answerJson = (a: SeedAnswer): Record<string, unknown> =>
+  a.kind === 'taken'
+    ? { taken: a.taken, message: a.message }
+    : a.kind === 'made'
+      ? { made: true, message: a.message }
+      : { is_error: true, message: a.message }
+
 /** How much of a bad line is quoted back, the length the params answer is cut to. */
 const QUOTED = 200
 

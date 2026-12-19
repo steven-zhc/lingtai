@@ -30,7 +30,8 @@ import {
   SeedFailed,
   SeedNotTaken,
 } from './ports.ts'
-import { readAnswer } from './seed-answer.ts'
+import { answerJson, readAnswer } from './seed-answer.ts'
+import { proveSeed, wrongText } from './seed-prove.ts'
 import type { RefusedSeed, Seed as SeedEntry } from './seeds.ts'
 
 export const SEED_MAX_USD = 0.5
@@ -80,6 +81,8 @@ export interface SeedLoopDeps {
   /** Told as a line goes: the chain, each seed's params, and took or skipped per seed. */
   report?: (event: SeedEvent) => void
   now?: () => number
+  /** The nonce the proof's changed values are made from; a fixed one in a test. */
+  nonce?: () => string
 }
 
 const baseName = (dir: string): string => dir.replace(/\/+$/, '').split('/').pop() ?? ''
@@ -108,14 +111,6 @@ export type SeedEvent =
   | { kind: 'chain'; names: string[] }
   | { kind: 'params'; seed: string; params: Record<string, string> }
   | { kind: 'skipped' | 'took'; seed: string }
-
-/** An answer as the command wrote it, for the log. */
-const answerJson = (a: ReturnType<typeof readAnswer>): Record<string, unknown> =>
-  a.kind === 'taken'
-    ? { taken: a.taken, message: a.message }
-    : a.kind === 'made'
-      ? { made: true, message: a.message }
-      : { is_error: true, message: a.message }
 
 /** A `taken-when:` is prose a model reads, so its params are said beside it rather than written into it. */
 const withParams = (description: string, params: Readonly<Record<string, string>>): string =>
@@ -202,7 +197,19 @@ const paramsPrompt = (chain: readonly SeedEntry[], sentence: string): string =>
   ].join('\n\n')
 
 /** The `Seed` port over a model and a shell. Its `n` is how many lines it has been asked to run. */
-export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
+export const makeSeedPort = (deps: SeedLoopDeps): Seed => lineOver(deps, false) as Seed
+
+/**
+ * The proof of a seed (#1879) over the same line: the params call, the parents made as a line makes them, and then the
+ * lowest seed proved by `proveSeed` instead of made. It shares every command call with the port, so how a command is
+ * called is written once. A wrong answer fails as `SeedNotTaken` with the step's own line.
+ */
+export const makeSeedProof = (
+  deps: SeedLoopDeps,
+): ((name: string, sentence: string) => Effect.Effect<{ proven: true }, SeedFailed | SeedNotTaken>) =>
+  lineOver(deps, true) as never
+
+const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
   const now = deps.now ?? Date.now
   let lines = 0
   // A port recreated over the same log restarts `lines` at 1, so the count alone names two parts of one file.
@@ -216,7 +223,7 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
     return loaded
   })
 
-  return (name, sentence) =>
+  return (name: string, sentence: string) =>
     Effect.gen(function* () {
       const n = (lines += 1)
       const invocation = `${portId}-${n}`
@@ -323,18 +330,23 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
 
       // One command of a seed, called as written with the seed's params in its environment, and its answer read. A
       // shell that cannot run it, a stop and the deadline are the line's; what the command answered is the seed's.
-      const call = (seed: SeedEntry, which: 'taken-if' | 'run') =>
+      const call = (
+        seed: SeedEntry,
+        which: 'taken-if' | 'run',
+        params: Readonly<Record<string, string>> = paramsOf(seed),
+      ) =>
         Effect.gen(function* () {
           if (deps.signal.aborted) return yield* refuse('interrupted', seed)
           if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
           const label = `${seed.name} ${which}`
           const command = expand(which === 'run' ? seed.run : seed.takenIf, deps.vars)
           deps.log(`[${label}] $ ${command}\n`)
+          if (params !== paramsOf(seed)) deps.log(`[${label}] params: ${paramsText(params)}\n`)
           const ran = yield* deps
             .shell(command, {
               cwd: seed.dir,
               timeoutMs: Math.max(1, deadline - now()),
-              params: paramsOf(seed),
+              params,
               onOutput: (chunk) => deps.log(chunk),
             })
             .pipe(Effect.catch((e) => Effect.fail(refuse(e.message, seed))))
@@ -377,6 +389,31 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
           }
           return { skipped: false }
         })
+
+      // The proof makes the parents as a line does and proves the lowest seed instead of making it.
+      if (proof) {
+        for (const seed of chain) {
+          if (seed === lowest) continue
+          const done = yield* makeOne(seed)
+          if (!done.skipped) {
+            deps.log(`${seed.name}: took\n`)
+            deps.report?.({ kind: 'took', seed: seed.name })
+          }
+        }
+        const nonce = (deps.nonce ?? (() => randomUUID().replace(/-/g, '').slice(0, 6)))()
+        deps.log(`proving ${lowest.name}, nonce ${nonce}\n`)
+        const proved = yield* proveSeed({
+          seed: lowest,
+          params: paramsOf(lowest),
+          nonce,
+          call: (which, p) => call(lowest, which, p),
+          note: (text) => deps.log(`${lowest.name}: ${text}\n`),
+        })
+        if (!proved.proven) return yield* new SeedNotTaken({ message: say(wrongText(proved)) })
+        deps.log(`${lowest.name}: proven\n`)
+        deps.report?.({ kind: 'took', seed: lowest.name })
+        return { proven: true as const }
+      }
 
       let lowestSkipped = false
       for (const seed of chain) {

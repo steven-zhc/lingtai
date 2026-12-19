@@ -125,7 +125,7 @@ export interface InitParts {
   /** One agent turn that reads `root` and nothing else. */
   readonly agent: (ask: AgentAsk) => Effect.Effect<AgentAnswer, unknown>
   readonly startEnvironment: typeof startEnvironment
-  /** The exit `seed run` gives for the example seed over the draft: 0 took, 1 did not, else it could not be tried. */
+  /** The exit the proof (#1879) gives for the example seed over the draft: 0 proven, 1 a step answered wrong, else it could not be tried. */
   readonly trySeed: (
     seed: { name: string; files: readonly SeedFile[] },
     draft: VerifyEnvironment,
@@ -553,11 +553,11 @@ export function verifyInit(
           .trySeed(seed, tried.draft, facts, name, tally, abort)
           .pipe(Effect.catch(() => Effect.succeed(2)))
         seedFiles =
-          code === 0 ? seed.files : withNote(seed.files, code === 1 ? 'it did not take' : 'it could not be tried')
+          code === 0 ? seed.files : withNote(seed.files, code === 1 ? 'it was not proven' : 'it could not be tried')
         seedLine =
           code === 0
-            ? `${symbol.pass(po.ink)} seed ${seedName} took`
-            : `${symbol.fail(po.ink)} seed ${seedName} ${code === 1 ? 'did not take' : 'could not be tried'} — it will be written with a note saying so`
+            ? `${symbol.pass(po.ink)} seed ${seedName} proven`
+            : `${symbol.fail(po.ink)} seed ${seedName} ${code === 1 ? 'was not proven' : 'could not be tried'} — it will be written with a note saying so`
       }
 
       if (abort.signal.aborted) return interrupted()
@@ -946,6 +946,7 @@ export const trySeedWith =
               project: facts.project,
               keep: false,
               hold: false,
+              prove: true,
               root: facts.root,
             },
             seedLiveWorld,

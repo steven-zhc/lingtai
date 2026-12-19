@@ -352,7 +352,7 @@ describe('a draft that starts', () => {
     expect(shown).toContain('start: node serve.js')
     expect(shown).toContain('tried\n  started  ready answered at http://127.0.0.1:4000')
     expect(shown).toContain('  ports    web=4000')
-    expect(shown).toContain('✓ seed empty took')
+    expect(shown).toContain('✓ seed empty proven')
     expect(shown).toContain('turns nothing on by itself')
     // The backup is the recipe the draft was shown against, byte for byte, written before the recipe changed.
     expect(w.files.get(BACKUP)).toBe(RECIPE)
@@ -398,8 +398,8 @@ describe('a draft that starts', () => {
   it('a seed that did not take is written with the note in its body at creation', async () => {
     const { w, run } = harness({ seedCode: 1 })
     await run()
-    expect(w.out.join('\n')).toContain('✗ seed empty did not take')
-    expect(w.files.get(seedPath)).toContain('> Note: `lingtai verify init` tried this seed and it did not take')
+    expect(w.out.join('\n')).toContain('✗ seed empty was not proven')
+    expect(w.files.get(seedPath)).toContain('> Note: `lingtai verify init` tried this seed and it was not proven')
     // Written by the write phase, so it is among the paths added: a seed that did not take still lands.
     expect(adds(w)[0]!.args).toContain('e2e/seeds/empty/SEED.md')
     expect(w.out.join('\n')).not.toContain('left alone')

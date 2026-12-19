@@ -92,7 +92,21 @@ nothing after it, and flush it before the process exits.
 Try the seed with `lingtai seed run --name <name> "<sentence>"`, where the sentence says the state wanted. It calls
 `taken-if:`, `run:` and `taken-if:` in a fresh sandboxed environment, the way acceptance does, says whether it **took**
 or **did not take**, and writes `seeds.log` — read it: each call's output, exit code and the answer read from it
-(`[<seed> taken-if] answer: {"taken":false,…}`). Repeat until it takes.
+(`[<seed> taken-if] answer: {"taken":false,…}`). `seed write` proves the seed the same way before it lands, by five
+answers in one environment, each a call of your commands with no model:
+
+1. `taken-if:` with the chosen params answers `taken: false` — the environment is fresh, so a check that finds the data
+   already there (a migration that creates it) fails here. Change the description's example or the check.
+2. `run:` answers `made: true`.
+3. `taken-if:` with the same params answers `taken: true`.
+4. `taken-if:` with params no line has made — every param's value changed, in its own form (letters stay letters) —
+   answers `taken: false`. A check that ignores its params fails here.
+5. For a seed with `repeats:` only: `taken-if:` with just that param changed answers false, `run:` makes the row, and
+   `taken-if:` answers true. A check that does not read the param fails here.
+
+The first answer that is otherwise comes back to you as one line, `did not take: step 4 — taken-if with params no line
+has made (title="Dune…") answered {...}; it must answer taken: false`. Fix what it names; the seed is then proved again
+from step 1. An `is_error` at a step is that step's wrong answer.
 
 **Never run the seed's commands in your own shell.** Your shell is not the sandbox they will run in; a seed that works
 there and fails under `seed run` fails in every acceptance run.
@@ -152,8 +166,8 @@ repeats: imprint
 taken-if: node taken.ts --title "$title" --imprint "$imprint"
 ```
 
-`seed write` then tries the seed twice in one environment, with that param changed, and the second must take rather
-than skip. The param is required (never `?` or in a `one-of`), and `taken-if:` must read it.
+Step 5 of the proof (section 5) makes a second row with that param changed: `taken-if:` must answer false for it before
+`run:` and true after, never skip. The param is required (never `?` or in a `one-of`), and `taken-if:` must read it.
 Only for a kind where two alike are normal: an author or a genre is unique by nature, so it grows no such param and
 carries no `repeats:`.
 

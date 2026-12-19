@@ -506,11 +506,12 @@ lingtai seed write "<sentence>" [--env <name>] [--project <p>]
   Has an agent write a seed with the write-seed skill, on a branch seed/<name>
   in a worktree of Lingtai's own cut from the personal branch (main in a solo
   project); the name is the seed directory the agent makes. After each of the
-  agent's turns Lingtai tries the seed with `seed run` and briefs the next
-  turn with what it saw, until it takes or runtime.limits.run is spent. The
-  branch is pushed, the diff and took / not taken are printed (1 for not
-  taken), and the agent's cost and the seed model's calls are totalled. An
-  existing branch of that name is refused. Opens no PR; touches no checkout.
+  agent's turns Lingtai proves the seed (0132 §12, five answers in one
+  environment) and briefs the next turn with the first wrong answer, until it
+  is proven or runtime.limits.run is spent. The branch is pushed, the diff and
+  proven / not proven are printed (1 for not proven), and the agent's cost and
+  the seed model's calls are totalled. An existing branch of that name is
+  refused. Opens no PR; touches no checkout.
 
 lingtai seed merge <name> [--project <p>]
   Merges seed/<name> into the personal branch with a merge commit, pushes, and

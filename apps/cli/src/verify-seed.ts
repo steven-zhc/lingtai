@@ -22,9 +22,7 @@ import {
   type Model,
   type ModelAnswer,
   type RefusedSeed,
-  type Seed,
   type SeedEntry,
-  type SeedEvent,
   type SeedShell,
   type UseCase,
   SeedFailed,
@@ -47,7 +45,7 @@ import { Effect, Exit, Scope } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { type Ink, type Thing, heading, jsonDocument, jsonErrorDocument, section, thing, things } from './output.ts'
-import { seedPortOver } from './seed-port.ts'
+import { type SeedPortDeps, seedPortOver, seedProofOver } from './seed-port.ts'
 import { type SeedShellContext, diskSeedFiles } from './seed-shell.ts'
 import { unavailableOf } from './verify-machine.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
@@ -69,19 +67,11 @@ export interface VerifySeedOptions {
   root?: string
   /** `--here`: the run is in the checkout it was typed in. Only said back when the environment fails to start. */
   here?: boolean
-  /** Set by `seed write` alone (#1875): a seed that `repeats` is run a second time in the same environment. */
-  twice?: SecondTry
-}
-
-/**
- * What `seed write` asks of a try so that it can read the verdict off the second line (#1875). A skipped `given:` is a
- * passing step, so the exit code cannot show that the seed's check could not tell two rows apart; the events can.
- */
-export interface SecondTry {
-  /** Each event of the port, in order across both lines. */
-  report: (event: SeedEvent) => void
-  /** Told once the seed is chosen: the param it repeats on, or null when it does not (then one line runs). */
-  repeats: (param: string | null) => void
+  /**
+   * Prove the seed instead of running a line (#1879, ADR 0132 §12): five answers of its own commands in one environment,
+   * no browser and no case. Set by `seed write` and `verify init`; `seed run`, the person's command, leaves it off.
+   */
+  prove?: true
 }
 
 export interface SeedWorld {
@@ -138,26 +128,6 @@ const scopedAsk = (
     )
     return { runtime, where }
   })
-
-/**
- * The clause that makes a second `given:` the same as the first but for one param (#1875): each seed's params from the
- * first line, and the param of `seed` that is to differ. The params are still chosen by the params call.
- */
-export const sameExcept = (
-  param: string,
-  seed: string,
-  first: ReadonlyMap<string, Readonly<Record<string, string>>>,
-): string => {
-  const said = [...first].map(
-    ([name, params]) =>
-      `${name}: ${
-        Object.entries(params)
-          .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
-          .join(', ') || '(none)'
-      }`,
-  )
-  return `This is a second one, made in the same environment as the first, which was made with these params — ${said.join('; ')}. Choose exactly the same value for every param, except ${param} of ${seed}: choose a different one, so that the two can be told apart.`
-}
 
 const stampOf = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -620,10 +590,6 @@ export function verifySeed(
         world.log(`seed: ${printOf(world).out.accent(seedName)} — ${choice.reason}`)
       }
 
-      // A seed that `repeats` is asked for twice, in one environment, when `seed write` is the caller (#1875).
-      const repeats = options.twice === undefined ? null : (seeds.find((s) => s.name === seedName)?.repeats ?? null)
-      options.twice?.repeats(repeats)
-
       const work =
         parts.workDir === undefined
           ? yield* Effect.tryPromise({ try: () => mkdtemp(join(tmpdir(), 'lingtai-verify-seed-')), catch: (e) => e })
@@ -716,10 +682,7 @@ export function verifySeed(
               }),
           }
           const stamp = stampOf()
-          // The first line's params, by seed, so the second can be asked for the same except `repeats`.
-          const firstParams = new Map<string, Record<string, string>>()
-          let lineCount = 0
-          const port = seedPortOver({
+          const portDeps: SeedPortDeps = {
             environment,
             root,
             seedsPath: facts.seeds,
@@ -746,9 +709,6 @@ export function verifySeed(
             },
             wrapShell: watchedShell(world),
             report: (event) => {
-              if (event.kind === 'chain') lineCount += 1
-              if (event.kind === 'params' && lineCount === 1) firstParams.set(event.seed, event.params)
-              options.twice?.report(event)
               const p = printOf(world).out
               world.log(
                 p.gutter(
@@ -768,52 +728,52 @@ export function verifySeed(
             ...(parts.seedShell === undefined ? {} : { seedShell: parts.seedShell }),
             ...(parts.sandboxHere === undefined ? {} : { sandboxHere: parts.sandboxHere }),
             ...(parts.seedFiles === undefined ? {} : { seedFiles: parts.seedFiles }),
-          })
-
-          // The second line is the first's sentence and the first's params, but for the one that tells one row from another.
-          let asked = 0
-          const seed: Seed =
-            repeats === null
-              ? port
-              : (name, sentence) => {
-                  asked += 1
-                  if (asked === 1) return port(name, sentence)
-                  world.log(printOf(world).out.gutter(`again, with ${repeats} changed, in the same environment`))
-                  return port(name, `${sentence}\n\n${sameExcept(repeats, seedName, firstParams)}`)
-                }
-
-          const useCase: UseCase = {
-            name: seedName,
-            line: 0,
-            steps: [
-              { kind: 'given', line: 1, seed: seedName, sentence: options.sentence },
-              ...(repeats === null
-                ? []
-                : [{ kind: 'given' as const, line: 2, seed: seedName, sentence: options.sentence }]),
-            ],
           }
-          // Chromium is closed before the wait, not held open for the whole hold.
-          const summary = yield* Effect.scoped(
-            Effect.gen(function* () {
-              const browser = yield* parts.launchBrowser().pipe(Effect.result)
-              if (browser._tag === 'Failure') return browser.failure
-              return yield* parts.runCases([useCase], {
-                browser: browser.success,
-                model: watched,
-                spent: (r) =>
-                  Effect.sync(() => {
-                    if (unmade > 0) unmade -= 1
-                    else tally(r.model, r.costUsd, r.ms)
+
+          // A proof calls the seed's own commands and nothing else: no browser opens and no case runs (#1879).
+          const summary =
+            options.prove === true
+              ? yield* seedProofOver(portDeps)(seedName, options.sentence).pipe(
+                  Effect.map(() => ({ end: 'ran' as const, results: [{ status: 'passed' as const, message: null }] })),
+                  Effect.catch((e) =>
+                    Effect.succeed({
+                      end: 'ran' as const,
+                      results: [
+                        {
+                          status: e._tag === 'SeedNotTaken' ? ('failed' as const) : ('broken' as const),
+                          message: e.message.replace(/^the seed did not take: /, ''),
+                        },
+                      ],
+                    }),
+                  ),
+                )
+              : yield* Effect.scoped(
+                  // Chromium is closed before the wait, not held open for the whole hold.
+                  Effect.gen(function* () {
+                    const useCase: UseCase = {
+                      name: seedName,
+                      line: 0,
+                      steps: [{ kind: 'given', line: 1, seed: seedName, sentence: options.sentence }],
+                    }
+                    const browser = yield* parts.launchBrowser().pipe(Effect.result)
+                    if (browser._tag === 'Failure') return browser.failure
+                    return yield* parts.runCases([useCase], {
+                      browser: browser.success,
+                      model: watched,
+                      spent: (r) =>
+                        Effect.sync(() => {
+                          if (unmade > 0) unmade -= 1
+                          else tally(r.model, r.costUsd, r.ms)
+                        }),
+                      seed: seedPortOver(portDeps),
+                      stash: fsStash(realResults),
+                      write: fsResultWriter(results, 'seed run'),
+                      base: environment.base,
+                      signal: abort.signal,
+                      runStamp: stamp,
+                    })
                   }),
-                seed,
-                stash: fsStash(realResults),
-                write: fsResultWriter(results, 'seed run'),
-                base: environment.base,
-                signal: abort.signal,
-                runStamp: stamp,
-              })
-            }),
-          )
+                )
 
           const reason = (): number | null => {
             const gone = died as EnvironmentFailed | null
@@ -873,7 +833,7 @@ export function verifySeed(
           const po = printOf(world).out
           world.log(
             took
-              ? `${po.pass('took')}${outcome.message === null ? '' : `: ${outcome.message}`}`
+              ? `${po.pass(options.prove === true ? 'proven' : 'took')}${outcome.message === null ? '' : `: ${outcome.message}`}`
               : `${po.fail('did not take')}: ${outcome.message ?? 'no reason given'}`,
           )
           // What waits on the person is said before the closing block on a terminal, so the address, the log and what
