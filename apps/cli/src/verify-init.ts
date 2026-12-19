@@ -579,6 +579,8 @@ export function verifyInit(
         let code = 2
         let failure = 'a step answered wrong'
         let rounds = 0
+        // A step answered wrong on an earlier draft: a later "could not be tried" does not make that seed's fix proven.
+        let wrongBefore = false
         let redrafted: string | null = null
         for (; rounds < MAX_TRIES;) {
           rounds += 1
@@ -588,6 +590,7 @@ export function verifyInit(
             .trySeed(current, tried.draft, facts, name, tally, abort, (l) => void said.push(l))
             .pipe(Effect.catch(() => Effect.succeed(2)))
           if (code !== 1) break
+          wrongBefore = true
           failure = wrongStepOf(said)
           if (abort.signal.aborted) return interrupted()
           if (rounds === MAX_TRIES) break
@@ -618,6 +621,8 @@ export function verifyInit(
           seedLine = `${symbol.pass(po.ink)} seed ${seedName} proven`
         } else if (code === 1) {
           seedLine = `${symbol.fail(po.ink)} seed ${seedName} was not proven after ${rounds} ${rounds === 1 ? 'try' : 'tries'} — ${failure} — it was not written`
+        } else if (wrongBefore) {
+          seedLine = `${symbol.fail(po.ink)} seed ${seedName} could not be tried after a step answered wrong (${failure}) — it was not written`
         } else {
           seedFiles = withNote(current.files, 'it could not be tried')
           seedLine = `${symbol.fail(po.ink)} seed ${seedName} could not be tried — it will be written with a note saying so`

@@ -104,6 +104,8 @@ const harness = (
     /** One entry per start: null starts, a failure fails. */
     starts?: (EnvironmentFailed | null)[]
     seed?: unknown
+    /** The seed the agent answers on each seed ask, the last repeating; `seed` answers every ask when this is absent. */
+    seeds?: unknown[]
     seedCode?: number
     /** One exit per try of the seed, the last repeating; a 1 prints the wrong step as the proof does. */
     seedCodes?: number[]
@@ -220,6 +222,7 @@ const harness = (
   const drafts = [...(over.drafts ?? [DRAFT])]
   const starts = [...(over.starts ?? [null])]
   const answers = [...(over.answers ?? [true])]
+  const seedDrafts = [...(over.seeds ?? [])]
   const codes = [...(over.seedCodes ?? [over.seedCode ?? 0])]
   const parts: InitParts = {
     refusal: () => (over.refusal === undefined ? null : over.refusal),
@@ -231,7 +234,10 @@ const harness = (
       Effect.sync(() => {
         w.asked.push(ask)
         w.order.push(ask.runId.endsWith('-seed') ? 'seed' : 'draft')
-        if (ask.runId.endsWith('-seed')) return answer(over.seed === undefined ? SEED : over.seed)
+        if (ask.runId.endsWith('-seed')) {
+          if (seedDrafts.length > 0) return answer(seedDrafts.length > 1 ? seedDrafts.shift() : seedDrafts[0])
+          return answer(over.seed === undefined ? SEED : over.seed)
+        }
         return answer(drafts.length > 1 ? drafts.shift() : drafts[0])
       }),
     startEnvironment: ((_spec: unknown) =>
@@ -414,12 +420,26 @@ describe('a draft that starts', () => {
     expect(seedAsks[1]!.prompt).toContain('step 4 — taken-if with params no line has made answered {"taken":true}')
   })
 
-  it('a seed proven on the second draft is the one that is written', async () => {
-    const { w, run } = harness({ seedCodes: [1, 0] })
+  const seedWith = (body: string) => ({
+    name: 'empty',
+    files: [{ path: 'SEED.md', text: `---\nname: empty\n---\n${body}\n` }],
+  })
+
+  it('a seed proven on the second draft is the one that is written, not the first', async () => {
+    const { w, run } = harness({ seedCodes: [1, 0], seeds: [seedWith('FIRST DRAFT'), seedWith('SECOND DRAFT')] })
     await run()
     expect(w.out.join('\n')).toContain('✓ seed empty proven')
-    expect(w.files.get(seedPath)).toBeDefined()
+    expect(w.files.get(seedPath)).toContain('SECOND DRAFT')
+    expect(w.files.get(seedPath)).not.toContain('FIRST DRAFT')
     expect(w.files.get(seedPath)).not.toContain('> Note:')
+  })
+
+  it('a seed answered wrong and then not triable is not written, though one never answered wrong would be', async () => {
+    const { w, run } = harness({ seedCodes: [1, 2], seeds: [seedWith('FIRST DRAFT'), seedWith('SECOND DRAFT')] })
+    await run()
+    expect(w.out.join('\n')).toContain('could not be tried after a step answered wrong')
+    expect(w.files.has(seedPath)).toBe(false)
+    expect(adds(w).flatMap((c) => c.args)).not.toContain('e2e/seeds/empty/SEED.md')
   })
 
   it('a seed that could not be tried is still written with the note in its body', async () => {

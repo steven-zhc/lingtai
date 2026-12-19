@@ -35,7 +35,7 @@ One deadline, the environment's `timeout`, bounds the params call, the parents a
 
 ## 4. `verify init`
 
-`verify init` proves the example seed the same way, and a seed lands only once it is proven. `trySeed` gets a callback for the lines the proof printed; the wrong step is read from them and goes back to the agent as a second seed draft (the seed prompt, the seed it wrote, and the step as the proof said it), up to `MAX_TRIES` drafts in all. A seed that is proven on any of them is the one written. A seed that is still not proven on the last, or whose revised draft is refused, **is not written**: no file, no `git add`, and the line says which step. A seed that could not be tried (the environment or the sandbox, exit 2) says so and is written with a note, as before: nothing was learnt about the seed.
+`verify init` proves the example seed the same way, and a seed lands only once it is proven. `trySeed` gets a callback for the lines the proof printed; the wrong step is read from them and goes back to the agent as a second seed draft (the seed prompt, the seed it wrote, and the step as the proof said it), up to `MAX_TRIES` drafts in all. A seed that is proven on any of them is the one written. A seed that is still not proven on the last, or whose revised draft is refused, **is not written**: no file, no `git add`, and the line says which step. A seed that could not be tried (the environment or the sandbox, exit 2) says so and is written with a note, as before: nothing was learnt about the seed. Once a draft has been answered wrong, though, a later draft that could not be tried is not written either: the seed was known faulty and its fix was never proven.
 
 ## 5. Tests
 
