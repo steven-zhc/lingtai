@@ -292,6 +292,8 @@ ${
     : `The project keeps no example at its \`verify.example\`, so this is Lingtai's generic one. Follow its format exactly, and take the routes from the ticket and the design note, not from here:\n\n\`\`\`\n${example.text}\n\`\`\``
 }
 
+The example's own \`# \` title line is not part of the format: do not copy it. Your cases start at their first \`## \` use case.
+
 ## What to write
 
 One use case for each thing the ticket's "Use cases" section describes, or, where it has none, for each thing its
@@ -424,6 +426,24 @@ function partsOf(issue: ReviewIssue, text: (issue: ReviewIssue) => string): Prom
 export function casesTextOf(document: string): string {
   const fenced = /^```[A-Za-z]*[ \t]*\r?\n([\s\S]*?)\r?\n```$/.exec(document.trim())
   return fenced !== null && !fenced[1]!.includes('\n```') ? fenced[1]! : document.trim()
+}
+
+/**
+ * The example's own `# ` title is not part of its format: an answer that copies it as line 1 has it dropped,
+ * with the blank lines after it, before anything is parsed, so every line number is the committed one.
+ */
+export function withoutExampleTitle(cases: string, exampleText: string): string {
+  const title = exampleText
+    .split('\n')
+    .find((l) => l.trim() !== '')
+    ?.trim()
+  if (title === undefined || !title.startsWith('# ')) return cases
+  const lines = cases.split('\n')
+  const at = lines.findIndex((l) => l.trim() !== '')
+  if (at === -1 || lines[at]!.trim() !== title) return cases
+  let next = at + 1
+  while (next < lines.length && lines[next]!.trim() === '') next++
+  return lines.slice(next).join('\n')
 }
 
 /** Why a `no-cases` answer was refused: said of the ticket's own mode, and a `brief` one is told what is missing. */
@@ -1584,7 +1604,7 @@ export function makeAcceptanceAction(
         const first1 = declinedFrom(one.answer.document)
         if (first1 !== null && first1 !== 'refused') return declinedResult(first1, one.spent)
 
-        let cases = casesTextOf(one.answer.document ?? '')
+        let cases = withoutExampleTitle(casesTextOf(one.answer.document ?? ''), example.text)
         let parsed =
           miss1 === ''
             ? ({ ok: false, refusals: [noMissingState] } as const)
@@ -1672,7 +1692,7 @@ export function makeAcceptanceAction(
             if (miss2 !== null && miss2 !== '') return yield* stop(missingResult(miss2, spent))
             const second = declinedFrom(two.answer.document)
             if (second !== null && second !== 'refused') return yield* stop(declinedResult(second, spent))
-            const casesTwo = casesTextOf(two.answer.document ?? '')
+            const casesTwo = withoutExampleTitle(casesTextOf(two.answer.document ?? ''), example.text)
             const parsedTwo =
               miss2 === ''
                 ? ({ ok: false, refusals: [noMissingState] } as const)

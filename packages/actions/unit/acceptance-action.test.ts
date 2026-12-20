@@ -13,6 +13,7 @@ import {
   type AcceptancePortDeps,
   casesAnsweredText,
   casesTextOf,
+  withoutExampleTitle,
   type SeedFilesPort,
   type WhoWrote,
 } from '../src/acceptance-action.ts'
@@ -135,6 +136,62 @@ function build(
   })
   return { action, kept }
 }
+
+const BODY = '## it shows\ndo: open /x\ncheck: the heading = "Hi"\n'
+
+describe("the example's own title is not copied (#1892)", () => {
+  it('drops a matching title and the blank lines after it, and nothing else', () => {
+    expect(withoutExampleTitle('# Example cases\n\n' + BODY, '\n# Example cases\n\n## x\n')).toBe(BODY)
+    expect(withoutExampleTitle('# Mine\n\n' + BODY, '# Example cases\n')).toBe('# Mine\n\n' + BODY)
+    expect(withoutExampleTitle(BODY, '# Example cases\n')).toBe(BODY)
+    expect(withoutExampleTitle('## a\n', '## a\ndo: x\n')).toBe('## a\n')
+    expect(withoutExampleTitle('# Example cases\n' + BODY, '## a\ndo: x\n')).toBe('# Example cases\n' + BODY)
+  })
+
+  it("drops the built-in example's title through the action", async () => {
+    const { action, kept } = build(
+      runtimeReplying(outcome('# Example cases\n\n' + BODY)),
+      [{ _tag: 'nobody' }],
+      undefined,
+      null,
+      noSeeds,
+      null,
+      () => Effect.succeed('# Example cases\n\n## an example\ndo: open /\n'),
+    )
+    expect((await Effect.runPromise(action.run(context))).verdict).toBe('passed')
+    expect(kept[0]!.document).toBe(BODY.trim())
+  })
+
+  it("drops a project's own example's title, and only that one", async () => {
+    const own = '# Our cases\n\n## an example\ndo: open /\n'
+    const a = build(
+      runtimeReplying(outcome('# Our cases\n\n' + BODY)),
+      [{ _tag: 'nobody' }],
+      undefined,
+      null,
+      noSeeds,
+      own,
+    )
+    await Effect.runPromise(a.action.run(context))
+    expect(a.kept[0]!.document).toBe(BODY.trim())
+    const b = build(
+      runtimeReplying(outcome('# Example cases\n\n' + BODY)),
+      [{ _tag: 'nobody' }],
+      undefined,
+      null,
+      noSeeds,
+      own,
+    )
+    await Effect.runPromise(b.action.run(context))
+    expect(b.kept[0]!.document).toBe(('# Example cases\n\n' + BODY).trim())
+  })
+
+  it('says in the prompt that the title is not part of the format', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    await Effect.runPromise(build(runtime).action.run(context))
+    expect(runtime.seen[0]!.prompt).toContain('title line is not part of the format')
+  })
+})
 
 describe('the generic example template (#1770)', () => {
   const noFallback = 'The recipe names no example file'
