@@ -10,6 +10,9 @@ import {
   fileTooling,
   isLingtai,
   isSameFailure,
+  seedAtFault,
+  seedBody,
+  toolingBody,
   LINGTAI_REPOSITORY,
   type ToolingLine,
   toolingKey,
@@ -34,6 +37,7 @@ const line = (over: Partial<ToolingLine> = {}): ToolingLine => ({
   quote: 'taken-if: refused closed="none"',
   read: 'closed="none" as a missing value',
   expected: 'the seed to accept it',
+  seedLog: null,
   ...over,
 })
 
@@ -328,5 +332,76 @@ describe('the title of a filed tooling line (#1841)', () => {
     const l = line({ expected: e1832 })
     await run(fileTooling(options(), l))
     expect(created[0]?.title).toBe(toolingTitle(l.part, l.expected))
+  })
+})
+
+describe("a seed line is the project's own seed (#1883)", () => {
+  const quote = 'no book "Foundation" by Asimov, Isaac is listed at /catalog/books'
+  const log = [
+    '=== given: bookinstance a copy of the book Foundation',
+    '=== chain: author → book → bookinstance',
+    '[author taken-if] $ node taken.mjs 62491',
+    '[author taken-if] answer: {"taken":true}',
+    '[book taken-if] $ node taken.mjs 62492',
+    `[book taken-if] answer: {"taken":false,"message":"${quote}"}`,
+  ].join('\n')
+  const chain = line({
+    sentence: 'given: bookinstance a copy of the book Foundation',
+    quote,
+    seedLog: log,
+    environment: 'web',
+  })
+
+  it("names the seed whose call the quote stands under, and the step's seed in the command", () => {
+    const name = seedAtFault(log, quote)
+    expect(name).toBe('book')
+    const body = seedBody(chain, '1821', 'e2e/seeds', name)
+    expect(body).toContain('`e2e/seeds/book/`')
+    expect(body).toContain("lingtai seed run 'a copy of the book Foundation' --name bookinstance --env web --here")
+    expect(body).toContain('five answers')
+    expect(body).not.toContain('pnpm')
+  })
+
+  it('reads the last call, over collapsed whitespace', () => {
+    const spaced = '[a run] $ x\nthe  quote\n[b run] $ y\nthe\n quote'
+    expect(seedAtFault(spaced, 'the quote')).toBe('b')
+  })
+
+  it("falls back to the step's seed on a cut log, and to a seed of the project's with no given: step", () => {
+    expect(seedAtFault(`output only\n${quote}`, quote)).toBeNull()
+    const cut = seedBody(chain, '1821', 'e2e/seeds', null)
+    expect(cut).toContain('`e2e/seeds/bookinstance/`')
+    const none = seedBody(line({ sentence: 'do: open /', seedLog: null }), '1821', 'e2e/seeds', null)
+    expect(none).toContain("a seed of the project's")
+    expect(none).toContain('`seeds.log`')
+    expect(none).not.toContain('--name')
+  })
+
+  it('tries the local seed with --here, and quotes an environment name with a space', () => {
+    const body = seedBody({ ...chain, environment: 'web local' }, '1', 'e2e/seeds', 'book')
+    expect(body).toContain("--env 'web local' --here")
+  })
+
+  it('quotes a sentence with a single quote', () => {
+    const body = seedBody(line({ sentence: 'given: s it\'s "x" $y' }), '1', 'e2e/seeds', 's')
+    expect(body).toContain(`'it'\\''s "x" $y'`)
+  })
+
+  it('files the seed body, carries the seed on the record, and leaves translation and runner bodies as they were', async () => {
+    const { created, options } = setup()
+    const blocked = await run(fileTooling(options(), chain))
+    expect(blocked.seed).toBe('book')
+    expect(created[0]!.body).toContain('`e2e/seeds/book/`')
+    expect(created[0]!.body).not.toContain('pnpm')
+    const t = setup()
+    const l = line({ part: 'runner', quote: 'runner said no' })
+    await run(fileTooling(t.options({ repository: LINGTAI_REPOSITORY }), l))
+    expect(t.created[0]!.body.startsWith(toolingBody(l, '1821').trimEnd())).toBe(true)
+  })
+
+  it('still finds a ticket opened with the old body', () => {
+    expect(isSameFailure(toolingBody(chain, '9'), chain)).toBe(true)
+    expect(isSameFailure(toolingBody(chain, '9'), { ...chain, part: 'runner' })).toBe(false)
+    expect(isSameFailure(seedBody(chain, '9', 'e2e/seeds', 'book'), chain)).toBe(true)
   })
 })
