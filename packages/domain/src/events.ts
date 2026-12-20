@@ -319,7 +319,11 @@ export const ReleaseCause = z.discriminatedUnion('_tag', [
    * attempt stays the ticket's: the next claim redoes `step` on the saved head, and the redo's brief
    * quotes the `StepRedone.said` of the wait it interrupted.
    */
-  z.object({ _tag: z.literal('StepRedoPending'), runId: z.string(), step: z.enum(['design', 'implement', 'review']) }),
+  z.object({
+    _tag: z.literal('StepRedoPending'),
+    runId: z.string(),
+    step: z.enum(['design', 'implement', 'review', 'build']),
+  }),
 ])
 export type ReleaseCause = z.infer<typeof ReleaseCause>
 

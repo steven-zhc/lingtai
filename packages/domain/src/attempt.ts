@@ -950,12 +950,15 @@ export function cutOffPromptOf(
  */
 export function pendingRedoOf(
   runEvents: readonly Envelope[],
-): { readonly step: 'design' | 'implement' | 'review'; readonly said: string } | null {
+): { readonly step: 'design' | 'implement' | 'review' | 'build'; readonly said: string } | null {
   for (let i = runEvents.length - 1; i >= 0; i--) {
     const event = runEvents[i]!
     if (event.type === 'StepStarted') return null
     if (event.type !== 'StepRedone' && event.type !== 'StepRerunInPlace') continue
     const d = event.data as PayloadOf<'StepRedone'>
+    // #1919: a `build` rerun that names carried checks is pending too, so a stop before its `StepStarted` is continued
+    // and the checks its row recorded reach the next claim rather than being run again.
+    if (d.step === 'build' && d.carried !== undefined && d.carried.length > 0) return { step: 'build', said: d.said }
     if (d.unread !== true) return null
     return d.step === 'design' || d.step === 'implement' || d.step === 'review' ? { step: d.step, said: d.said } : null
   }

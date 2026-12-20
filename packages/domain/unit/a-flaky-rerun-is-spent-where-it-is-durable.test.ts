@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { offerFor, reduceAttempt, type Proposal, type RoutingPolicy } from '../src/index.ts'
+import { offerFor, pendingRedoOf, reduceAttempt, type Proposal, type RoutingPolicy } from '../src/index.ts'
 import { makeStream } from '../test/support.ts'
 
 const policy: RoutingPolicy = { refusalFixes: 2, newAttempts: 1, conflictResolutions: 2 }
@@ -216,5 +216,15 @@ describe('the checks a rerun carries are on its StepRedone, so a stop before the
     expect(reduceAttempt([redone('acceptance-flaky')]).carried).toBeUndefined()
     const started = e('StepStarted', { runId: 'r1', step: 'build', round: 1 })
     expect(reduceAttempt([row(), started]).carried).toBeUndefined()
+  })
+
+  it('is a redo a stop left pending, so the next claim has a continuation to hand them to', () => {
+    expect(pendingRedoOf([row()])).toEqual({ step: 'build', said: 'x' })
+    const started = e('StepStarted', { runId: 'r1', step: 'build', round: 1 })
+    expect(pendingRedoOf([row(), started])).toBeNull()
+  })
+
+  it('a build redo that carries nothing is not pending, as before', () => {
+    expect(pendingRedoOf([redone('acceptance-flaky')])).toBeNull()
   })
 })

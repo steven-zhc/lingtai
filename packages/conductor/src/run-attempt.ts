@@ -2004,7 +2004,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         }
         // Only a redo that quotes an unreadable message has a tail a stop must keep (#1398). A save that did not
         // leave a head to continue from writes no `StepRedone`: a stop during the wait would release with no cause.
-        const saved = redo.unread !== undefined && options.saveHead !== undefined ? yield* options.saveHead() : null
+        // A rerun that carries checks (#1919) has the same need: a stop in its wait is continued on the saved head.
+        const keepsHead = redo.unread !== undefined || (redo.carry !== undefined && redo.carry.length > 0)
+        const saved = keepsHead && options.saveHead !== undefined ? yield* options.saveHead() : null
         if (saved !== null) return cannot(`its head could not be saved before the wait — ${saved.failed}`)
         yield* emitStepRedone(
           redo.step,
