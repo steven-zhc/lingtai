@@ -233,6 +233,25 @@ describe('the checks a rerun carries are on its StepRedone, so a stop before the
     expect(pendingRedoOf([row(), admit, prepared, build])).toBeNull()
   })
 
+  it('a prepared redo (registry 503) during the continuation replaces neither the carried checks nor the pending redo', () => {
+    const admit = e('StepStarted', { runId: 'r1', step: 'admit', round: 1 })
+    const prepared = e('StepStarted', { runId: 'r1', step: 'prepared', round: 1 })
+    const again = e('StepRedone', {
+      runId: 'r1',
+      step: 'prepared',
+      rerun: 2,
+      said: 'registry 503',
+      waitMs: 0,
+      cause: 'registry-5xx',
+    })
+    const events = [row(), admit, prepared, again]
+    expect(reduceAttempt(events).carried).toEqual(carried)
+    expect(pendingRedoOf(events)).toEqual({ step: 'build', said: 'x' })
+    const preparedAgain = e('StepStarted', { runId: 'r1', step: 'prepared', round: 1 })
+    expect(pendingRedoOf([...events, preparedAgain])).toEqual({ step: 'build', said: 'x' })
+    expect(reduceAttempt([...events, preparedAgain]).carried).toEqual(carried)
+  })
+
   it('an unread redo is still spent by the first StepStarted, admit included', () => {
     const unread = e('StepRedone', {
       runId: 'r1',

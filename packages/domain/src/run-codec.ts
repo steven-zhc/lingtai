@@ -231,7 +231,7 @@ export const attemptReducer: Reducer<AttemptState> = {
   // 21: a blocked rerun no longer counts into `stepRedos`, and every `StepRedone` folds the lines it was recorded with into `blockedLines` (#1826); a version-20 snapshot was cut by a reducer that did neither.
   // 22: a route whose proposal is `ImplementerDisagrees` or `CasesDisagrees` and a `StepStarted` whose `lineRound` names `ruled` fold their lines' keys into `reRuled` (#1827); a version-21 snapshot was cut by a reducer that did not keep them.
   // 23: a `StepRedone` of cause `acceptance-landing` folds into `landing` and spends no `stepRedos` (#1859); a version-22 snapshot was cut by a reducer that ignored it.
-  // 24: a `StepRedone` that names `carried` checks folds them into `carried`, and the next `StepStarted` clears them (#1919); a version-23 snapshot was cut by a reducer that ignored them.
+  // 24: a `StepRedone` that names `carried` checks folds them into `carried`, and the `StepStarted` of `build` clears them (a `prepared` redo keeps them) (#1919); a version-23 snapshot was cut by a reducer that ignored them.
   version: 24,
   initial: emptyAttempt,
   reduceEvent: reduceAttemptEvent,
