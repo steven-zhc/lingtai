@@ -207,7 +207,8 @@ export const ticketReducer: Reducer<TicketState> = {
   // 15: a `TicketLanded` after a `TicketClosed` sets `landed` and leaves the lifecycle closed (#1397); a version-14 snapshot kept it null.
   // 16: a wait's resolution carries its at (#1495); a version-15 snapshot lost it.
   // 17: `voided` keeps the findings a person ruled do not stand (#1763); a version-16 snapshot has no such list.
-  version: 17,
+  // 18: a triage answer's `target` is `null`, never absent (#1927); a version-17 snapshot may hold it absent.
+  version: 18,
   initial: emptyTicket,
   reduceEvent: reduceTicketEvent,
   encode: encodeTicket,
