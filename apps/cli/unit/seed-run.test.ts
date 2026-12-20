@@ -37,7 +37,7 @@ const rig = (
     list?: string[]
     fetchFails?: boolean
     hangAdd?: boolean
-    prepare?: 'ok' | 'fail' | 'aborted' | 'none'
+    prepare?: 'ok' | 'fail' | 'aborted' | 'none' | 'chatty'
     held?: string[]
   } = {},
 ) => {
@@ -79,9 +79,13 @@ const rig = (
     ...(over.prepare === 'none'
       ? {}
       : {
-          prepare: () =>
+          prepare: (_root, _signal, log, say) =>
             Effect.sync(() => {
               events.push('prepare')
+              if (over.prepare === 'chatty') {
+                for (const l of ['$ pip install', 'collecting django', 'pip done in 1.0s']) log(l)
+                for (const l of ['$ pip install', 'pip done in 1.0s']) say?.(l)
+              }
               if (over.prepare === 'aborted') abort.abort()
             }).pipe(
               Effect.flatMap(() =>
@@ -180,6 +184,15 @@ describe('seed run in a worktree of its own', () => {
     expect(r.events.indexOf('remove /wt/seed-run.s1')).toBeLessThan(r.events.indexOf('release seed-run.s1'))
     expect(r.out).toContain('worktree: /wt/seed-run.s1')
     expect(r.out).toContain('cut from studio at abcdef123456')
+  })
+
+  it('prints the install command and its duration, and keeps the install output in environment.log only', async () => {
+    const r = rig({ prepare: 'chatty' })
+    expect(await run(r, options())).toBe(0)
+    const said = r.err.join('\n')
+    expect(said).toContain('$ pip install')
+    expect(said).toContain('pip done in 1.0s')
+    expect(said).not.toContain('collecting django')
   })
 
   it('removes it after a refusal, and prepares nothing when no seed fits', async () => {
