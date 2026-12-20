@@ -1297,7 +1297,7 @@ describe('install, checks and the trial', () => {
     expect(ctx.view.get(['steps', 'build'])).toEqual([{ name: 'check', run: 'pnpm check' }])
     expect(ctx.answers.trial).toEqual({ trial: 'failed-kept', command: 'pnpm check', ms: 9 })
     expect(ctx.log).toContain(
-      `kept the list as tried — it goes into ${PATH} when the project is added; nothing is written yet`,
+      `kept the list as tried — it goes into ${PATH} when the project is added; nothing is written yet. Every ticket’s build will start red, and its fix rounds go on a failure that is not the change’s`,
     )
     expect(projectView(draftOf(null), ctx.pending).resolved()).not.toBeNull()
   })

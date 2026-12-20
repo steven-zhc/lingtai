@@ -1691,7 +1691,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
         // What the loop returned replaces what the install and checks entries appended (later changes win).
         if (outcome.trial.trial === 'failed-kept') {
           ctx.log.push(
-            `kept the list as tried — it goes into ${ctx.start.path} when the project is added; nothing is written yet`,
+            `kept the list as tried — it goes into ${ctx.start.path} when the project is added; nothing is written yet. Every ticket’s build will start red, and its fix rounds go on a failure that is not the change’s`,
           )
         }
         return append(ctx, [...installChanges(ctx, outcome.install), ...checkChanges(ctx, outcome.checks)])
