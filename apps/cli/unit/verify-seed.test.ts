@@ -304,7 +304,7 @@ describe('what happens after the seed', () => {
     expect(t.seen.err.join('\n')).toContain('the model did not answer')
   })
 
-  it('a proof whose step 4 answered wrong while seeds.log could not be written still says the step, and exits 1', async () => {
+  it('a proof whose seeds.log could not be written part-way is stopped as any run is: exits 2, with no wrong step said', async () => {
     const withParams = {
       list: () => Effect.succeed(['/repo/seeds/empty-cart']),
       read: () =>
@@ -313,17 +313,19 @@ describe('what happens after the seed', () => {
         ),
     } as unknown as NonNullable<SeedParts['seedFiles']>
     const t = setup({ 'empty-cart': {} }, { seedFiles: withParams })
+    let shellCalls = (): number => -1
     t.parts = {
       ...t.parts,
       seedShell: ((ctx: { logDir: string }) => {
         let made = false
         let calls = 0
+        shellCalls = () => calls
         // A seed that ignores its params: whatever step 4 changes, it answers taken once it ran.
         return Effect.succeed((c: string, o?: { onOutput?: (chunk: string) => void }) =>
           Effect.sync(() => {
             calls += 1
-            // From the fourth call on, a directory where the file is: every append fails, as a full disk's would.
-            if (calls === 4) {
+            // From the second call on, a directory where the file is: every append fails, as a full disk's would.
+            if (calls === 2) {
               rmSync(join(ctx.logDir, 'seeds.log'), { force: true })
               mkdirSync(join(ctx.logDir, 'seeds.log'), { recursive: true })
             }
@@ -344,12 +346,14 @@ describe('what happens after the seed', () => {
     const code = await Effect.runPromise(
       verifySeed(options({ name: 'empty-cart', prove: true, hold: false }), t.world, t.parts),
     )
-    expect(code).toBe(1)
-    expect(t.seen.out.join('\n')).toContain('did not take: step 4 — taken-if with params no line has made')
+    expect(code).toBe(2)
+    expect(t.seen.out.join('\n')).not.toContain('did not take:')
     expect(t.seen.err.join('\n')).toContain('seeds.log could not be written')
+    // The stop reached the proof: no command began after the one whose output could not be logged, though the proof had more to run.
+    expect(shellCalls()).toBe(2)
   })
 
-  it('a proof whose environment ends after step 4 streamed taken: true still says the step, and exits 1', async () => {
+  it('a proof whose environment ends part-way is stopped as any run is: exits 2, with no wrong step said', async () => {
     const withParams = {
       list: () => Effect.succeed(['/repo/seeds/empty-cart']),
       read: () =>
@@ -359,6 +363,7 @@ describe('what happens after the seed', () => {
     } as unknown as NonNullable<SeedParts['seedFiles']>
     const t = setup({ 'empty-cart': {} }, { seedFiles: withParams })
     let onExit: ((f: never) => void) | undefined
+    let shellCalls = (): number => -1
     const inner = t.parts.startEnvironment
     t.parts = {
       ...t.parts,
@@ -369,6 +374,7 @@ describe('what happens after the seed', () => {
       seedShell: (() => {
         let made = false
         let calls = 0
+        shellCalls = () => calls
         // A seed that ignores its params: whatever step 4 changes, it answers taken once it ran.
         return Effect.succeed((c: string, o?: { onOutput?: (chunk: string) => void }) =>
           Effect.sync(() => {
@@ -379,8 +385,8 @@ describe('what happens after the seed', () => {
                 : `${JSON.stringify({ taken: made, message: 'checked' })}\n`
             if (c === 'make') made = true
             o?.onOutput?.(stdout)
-            // The environment ends after step 4 has streamed its answer and before its shell returns.
-            if (calls === 4)
+            // The environment ends after the second command has streamed its answer and before its shell returns.
+            if (calls === 2)
               onExit?.({ step: 'start', message: 'exited with 1', tail: 'boom', interrupted: false } as never)
             return { exitCode: 0, timedOut: false, stdout }
           }),
@@ -390,9 +396,11 @@ describe('what happens after the seed', () => {
     const code = await Effect.runPromise(
       verifySeed(options({ name: 'empty-cart', prove: true, hold: false }), t.world, t.parts),
     )
-    expect(code).toBe(1)
-    expect(t.seen.out.join('\n')).toContain('did not take: step 4 — taken-if with params no line has made')
+    expect(code).toBe(2)
+    expect(t.seen.out.join('\n')).not.toContain('did not take:')
     expect(t.seen.err.join('\n')).toContain('environment failure: start — exited with 1')
+    // The stop reached the proof: no command began after the one the environment ended during, though the proof had more to run.
+    expect(shellCalls()).toBe(2)
   })
 
   it('a proof whose environment ends while the params call is pending aborts that call and exits 2 at once', async () => {
