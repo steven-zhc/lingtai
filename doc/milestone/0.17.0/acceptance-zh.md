@@ -609,6 +609,8 @@ pnpm lingtai now lingtai --issue <n>
 
 ## 第 2 块：任务页重做（#1652–#1656）
 
+> **12-20 重跑** ✅ · express-rerun #1：没有 *Ticket*/*Sandbox* 标签页，有 attempt 步进器；没见过的 #99 说 *Not in Lingtai yet*，不是 404
+
 > **✅ 通过 · 12-18** · 在 lingtai 的 #1852（两次 attempt）、#1861、#1872 上看：两栏；没有标签页；`← Attempt 2 of 2 →` 和按结果着色的小圆片；步骤行、action 小圆片、最后一行记录；Discussion 占位 *ask about attempt 2…*；没进日志的 #1872 说 *not in Lingtai’s log yet*，不是 404。开发版控制台有一个 React 重复 key 的报错
 
 打开一张有两次 attempt 的票的任务页，比如 http://localhost:17820/p/lingtai/ticket/1852（`next dev` 用 localhost，127.0.0.1 拿不到页面的 chunk）。
@@ -649,7 +651,7 @@ CI 一直不出必需的检查时：等到 `pr.ci.required` 的超时，PR 页�
 
 ## 第 4 块：凭据、讨论 agent、doctor（#1612–#1618、#1621、#1638）
 
-> **12-20 重跑** 🟡 · 4.1 ✅ `token --help` 列出 Claude、Copilot、Codex；4.2–4.6 还没做
+> **12-20 重跑** 🟡 · 4.1 ✅ `token --help` 列出 Claude、Copilot、Codex；4.2 凭据都有效（所以看不到修复建议那行），不报价那句是大白话；4.4 ✅ 没写 `discuss.agent` 时 doctor 显示 *first usable of claude-code, codex, copilot*；4.3、4.5 没重做
 >
 > **🟡 大部分通过 · 12-18** · 4.1 通过；4.2 凭据都有效，看不到修复建议那一行，不报价那句是大白话；4.3 那一行在 `/p/<project>/recipe` 的 *Discussions*（`/setup` 现在是 404，本文的位置过时了）；4.4 默认 *first usable of claude-code, codex, copilot*；4.5 能答，但答错了 attempt：它拿到的日志只标运行 id，不知道哪个是 attempt 2 → #1873；4.6 用 `--defaults` 走的，没看到
 
@@ -808,15 +810,16 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 12-19 1B.6 | 待定 | 种子的 `taken-if` 用正则读列表的 HTML（`e2e/seeds/bookinstance/taken.mjs:17` 要 `<a href="…">` 不带别的属性）。design 因此叫实现者“保持种子读得懂的结构”；第 2 轮实现者给 `<a>` 加了 class，`given:` 报 *run made the data, but taken-if: says it is not there*，下一轮把 class 去掉迁就种子。验收工具在约束被测应用的写法。**还没开票** |
 | Studio | 12-19 1B.7 | 通过 | Express #1 的 cases 在 `413e4b9` 上手工跑 2/2 绿，`seeds.log` 里没有 429：fork 的 `RATE_LIMIT=off` 生效，12-18 那条“待定”了结 |
 | | | | |
-| Studio | 12-20 1.2 | 待开票 | `add` 一路接受默认值不跑试构建（*trial not run — the defaults never run it*），#1886 的提示在默认路径上出不来，第一张票的 build 直接红 |
-| Studio | 12-20 1.2 | 待开票 | `add` 把输入的检查顺序写反（先 `collectstatic` 再 `test` → recipe 里先 `test`），名字截成 `collectstati…`；新 worktree 照这个顺序必红 |
-| Studio | 12-20 1.2 | 待开票 | `add` 的小问题：“在沙箱里跑 agent 和 build 命令？”后半句过时（#1843 后 build 在宿主机）；相对路径 `.venv/bin/python` 被说成不在 PATH；输出里有 `ticket snapshot decode failed, reducing from version 1: TicketCodecError` |
-| Studio | 12-20 1.6 | 待开票 | runner 的 `open` 把用例路径接在 `open:` 地址后面（`packages/verify/src/run.ts:434`，`:402` 的 taken-when 同样），`open:` 是 `…/catalog/` 时 `/catalog/books/` 变成 `/catalog/catalog/books/`。`verify init` 给 Django 起草的就是 `…/catalog/`。绝对路径应按站点根解析。改验证路径，brief、单测、落地后重启 |
-| Studio | 12-20 1.6 | 待讨论 | 上一条是灵台 runner 的红，却没判成工具、开 bug 票、票照常走，而是 cases agent 提异议后停下等人 |
-| Studio | 12-20 1B.6 | 待开票 | 判官判工具/偶发后，build 从第一项检查整个重跑；第二遍里一个无关检查偶发红，就把判定推翻了（express-rerun #1 因此停下） |
-| Studio | 12-20 1B.6 | 待开票 | 项目命令在宿主机跑后共用用户的 `~/.cache`：验收应用和 build 的 `npm test` 先后用 mongodb-memory-server，锁撞了。失败那次 build 的输出没存在运行目录里，只能看 agent 的转述 |
-| Studio | 12-20 1B.6 | 待开票 | 修复 agent 里 `lingtai-hook run test` 什么都不打印，连 `exited <code>` 也没有（两轮都这样），agent 退回沙箱里 `npm test`，起不了 mongod |
+| Studio | 12-20 1.2 | 已开票 #1922 | `add` 一路接受默认值不跑试构建（*trial not run — the defaults never run it*），#1886 的提示在默认路径上出不来，第一张票的 build 直接红 |
+| Studio | 12-20 1.2 | 已开票 #1923 | `add` 把输入的检查顺序写反（先 `collectstatic` 再 `test` → recipe 里先 `test`），名字截成 `collectstati…`；新 worktree 照这个顺序必红 |
+| Studio | 12-20 1.2 | 已开票 #1924、#1927 | `add` 的小问题：“在沙箱里跑 agent 和 build 命令？”后半句过时（#1843 后 build 在宿主机）；相对路径 `.venv/bin/python` 被说成不在 PATH；输出里有 `ticket snapshot decode failed, reducing from version 1: TicketCodecError` |
+| Studio | 12-20 1.6 | 已开票 #1918 | runner 的 `open` 把用例路径接在 `open:` 地址后面（`packages/verify/src/run.ts:434`，`:402` 的 taken-when 同样），`open:` 是 `…/catalog/` 时 `/catalog/books/` 变成 `/catalog/catalog/books/`。`verify init` 给 Django 起草的就是 `…/catalog/`。绝对路径应按站点根解析。改验证路径，brief、单测、落地后重启 |
+| Studio | 12-20 1.6 | 待讨论 | 上一条是灵台 runner 的红（路由照判官的判法走，判官判给了 cases；另外 `open` 遇到 404 也算过，红才落到下一步点击上，像是 cases 的错），却没判成工具、开 bug 票、票照常走，而是 cases agent 提异议后停下等人 |
+| Studio | 12-20 1B.6 | 已开票 #1919、#1920 | 判官判工具/偶发后，build 从第一项检查整个重跑；第二遍里一个无关检查偶发红，就把判定推翻了（express-rerun #1 因此停下） |
+| Studio | 12-20 1B.6 | 更正 | 原记的“验收应用和 build 共用 `~/.cache` 撞锁”不成立：验收环境把 mongod 下到自己的 `{run:dir}`；`~/.cache` 里的二进制是那次失败的 `npm test` 运行中写下的，更像同一次 `node --test` 的几个测试文件抢着下载。失败的输出也存了（StepEnded 的 evidence，任务页能看到整段）。真问题是重跑那次 `npm test` 先红后绿，偶发规则只认 vitest 的输出，数不出失败的测试，就判成红 → #1920 |
+| Studio | 12-20 1B.6 | 已开票 #1921 | 修复 agent 里 `lingtai-hook run test` 什么都不打印，连 `exited <code>` 也没有（两轮都这样），agent 退回沙箱里 `npm test`，起不了 mongod |
 | Studio | 12-20 1B.3 | 待讨论 | MDN 原版 Express 有限流（每分钟 20 次），`verify init` 和 write-seed 都没关它，种子撞 429。fork 里是 `RATE_LIMIT=off` |
-| Studio | 12-20 1.6 | 待开票 | `ticket new`、`ticket list` 不从当前目录推断项目（`verify`、`seed` 会），多项目时必须 `--project` |
-| Studio | 12-20 1.4 | 待开票 | Django 的 `seed run` 在环境准备（venv + pip install）的约 4 分钟里一句输出都没有 |
-| Studio | 12-20 | 待开票 | 测试项目越堆越多，没有移除项目的命令 → `lingtai remove <name>`（讨论中） |
+| Studio | 12-20 1.6 | 已开票 #1925 | `ticket new`、`ticket list` 不从当前目录推断项目（`verify`、`seed` 会），多项目时必须 `--project` |
+| Studio | 12-20 1.4 | 已开票 #1926 | Django 的 `seed run` 在环境准备（venv + pip install）的约 4 分钟里一句输出都没有 |
+| Studio | 12-20 | 已开票 #1928–#1934 | 测试项目越堆越多，没有移除项目的命令 → `lingtai remove <name>`（讨论中） |
+| Studio | 12-20 | 已开票 | 文档票 #1890–#1917（0.17 文档：网站的项目选择块、ADR 0132、各章和教程换成 LocalLibrary），都 hold；Express fork 的种子去掉 `NODE_USE_ENV_PROXY=1`（`7f822dc`，整条链在 fork 上跑过） |
