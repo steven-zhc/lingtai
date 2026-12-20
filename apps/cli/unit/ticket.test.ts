@@ -40,6 +40,7 @@ interface EditedForm {
 }
 interface TicketReading {
   projects?: () => Promise<ProjectState[]>
+  here?: (names: readonly string[]) => Promise<readonly string[]>
   recipeFor?: (state: ProjectState) => Promise<ResolvedRecipe>
   ticketsFor?: (project: string) => Promise<DbTickets>
   env?: Record<string, string | undefined>
@@ -71,6 +72,7 @@ const effectsOf = (t: DbTickets): DbTicketsEffects => ({
 
 const adapt = (r: TicketReading): TicketReadingEffect => ({
   ...(r.projects ? { projects: () => Effect.promise(r.projects!) } : {}),
+  ...(r.here ? { here: (names: readonly string[]) => Effect.promise(() => r.here!(names)) } : {}),
   ...(r.recipeFor ? { recipeFor: (state) => typed(() => r.recipeFor!(state)) } : {}),
   ...(r.ticketsFor
     ? { ticketsFor: (project) => Effect.promise(() => r.ticketsFor!(project)).pipe(Effect.map(effectsOf)) }
@@ -332,6 +334,7 @@ describe('lingtai ticket', () => {
   it('refuses when more than one project is registered and none is named', async () => {
     const reading: TicketReading = {
       projects: async () => [project('a'), project('b')],
+      here: async () => [],
       recipeFor: async () => recipeFrom(DB_YAML),
       ticketsFor: async () => dbTickets(freshSql(), 'a'),
     }
@@ -341,6 +344,70 @@ describe('lingtai ticket', () => {
     expect(lines[0]).toContain('a')
     expect(lines[0]).toContain('b')
     expect(lines[0]).toContain('--project')
+  })
+
+  describe('with several registered and nothing named, the checkout decides', () => {
+    const three = async () => [project('a'), project('b'), project('c')]
+
+    it('list and new act on the one project the checkout is', async () => {
+      const asked: (readonly string[])[] = []
+      const tickets = dbTickets(freshSql(), 'b')
+      await tickets.createIssue({ title: 'in b', body: '', labels: ['bug'] })
+      const fake = fakeEdit('made here\nlabels: bug\n\nbody\n')
+      const reading: TicketReading = {
+        projects: async () => [project('a'), project('b')],
+        here: async (names) => {
+          asked.push(names)
+          return ['b']
+        },
+        recipeFor: async () => recipeFrom(DB_YAML),
+        ticketsFor: async (name) => {
+          expect(name).toBe('b')
+          return tickets
+        },
+        env: EDITOR_ENV,
+        edit: fake.edit,
+      }
+      const listed = sink()
+      expect(await ticketList({}, listed.log, reading)).toBe(0)
+      expect(listed.lines.join('\n')).toContain('in b')
+      const made = sink()
+      expect(await ticketNew({}, made.log, reading)).toBe(0)
+      expect(made.lines[0]).toContain('created #2')
+      expect(asked).toEqual([
+        ['a', 'b'],
+        ['a', 'b'],
+      ])
+    })
+
+    it('no match refuses and names every registered project', async () => {
+      const { log, lines } = sink()
+      expect(await ticketList({}, log, { projects: three, here: async () => [] })).toBe(1)
+      expect(lines[0]).toContain('a, b, c')
+      expect(lines[0]).toContain('--project')
+    })
+
+    it('two matches refuse and name only those two', async () => {
+      const { log, lines } = sink()
+      expect(await ticketList({}, log, { projects: three, here: async () => ['a', 'c'] })).toBe(1)
+      expect(lines[0]).toContain('(a, c)')
+      expect(lines[0]).not.toContain('b')
+    })
+
+    it('--project naming an unregistered project is refused by name, and the checkout is never asked', async () => {
+      let asked = false
+      const { log, lines } = sink()
+      const reading: TicketReading = {
+        projects: three,
+        here: async () => {
+          asked = true
+          return ['a']
+        },
+      }
+      expect(await ticketList({ project: 'zzz' }, log, reading)).toBe(1)
+      expect(lines[0]).toContain('no project named "zzz"')
+      expect(asked).toBe(false)
+    })
   })
 })
 
@@ -382,9 +449,12 @@ describe('lingtai ticket list --json (#624)', () => {
     }
     expect(await code({ ...base, projects: async () => [project('a')] }, { project: 'zzz' })).toBe('no-project')
     expect(await code({ ...base, projects: async () => [] }, { project: undefined })).toBe('no-projects')
-    expect(await code({ ...base, projects: async () => [project('a'), project('b')] }, { project: undefined })).toBe(
-      'ambiguous-project',
-    )
+    expect(
+      await code(
+        { ...base, projects: async () => [project('a'), project('b')], here: async () => [] },
+        { project: undefined },
+      ),
+    ).toBe('ambiguous-project')
     expect(
       await code({
         projects: async () => [project('p')],
