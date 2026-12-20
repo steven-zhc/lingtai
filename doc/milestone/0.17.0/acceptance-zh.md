@@ -711,7 +711,7 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 12-09 | 已开票 | launchd 服务名带 Nextloom → #1733（改名 + doctor 提示旧 plist）、#1734（文档），都 hold |
 | Studio | 12-09 | 已做 | `chapter-garden` 在 Studio 上暂停，改由 Foundry 领票 |
 | Studio | 旧 1.2 | 改设计 | `seed write` 那句话 took 了，但 agent 是往 `attempts-past-admit` 的 `SEED.md` 里加了 4 行：一个种子一个场景，项目、票、attempt 全在里面，别的状态复用不了。→ 0132 §12–§13 改成一种数据一个种子、状态是参数、`needs` 串链（PR #1756），票 #1757–#1761。这个种子已经合进 `main`，由 #1759 删掉 |
-| Studio | 旧 1.2 | 待定 | `seed write` 前两轮没 took，屏幕上什么都没说就进了下一轮：没 took 的原因只写进给 agent 的 notes（`apps/cli/src/seed-branch.ts:221`），不打印给人。**还没开票** |
+| Studio | 旧 1.2 | 已修 | `seed write` 前两轮没 took，屏幕上什么都没说就进了下一轮：没 took 的原因只写进给 agent 的 notes，不打印给人。12-15 的 `4d4f4c51d` 已修：每轮先打印试跑的结果，再逐条打印 `sent back: …`（`apps/cli/src/seed-branch.ts:488-490`、`:712`），同样的理由连着出现就停下；12-18、12-19 写种子时都看得到 |
 | Studio | 12-13 | 已开票 | 想看一个种子要什么参数，没有命令 → #1754 `seed show <name>`，已落地 |
 | Studio | 12-13 | 已修 | 看板说 recipe 无效：`acceptance:` 在 `design` 下，新代码只认 `implement`（#1752）。把 `cases` 挪到 `implement:`，备份 `recipe.yml.bak-20261213-cases-to-implement`。但 daemon 还是 #1752 之前起的，反过来拒绝新写法，12:44 起 lingtai 不接活；`lingtai shutdown` 后重启到 `11a752c` 恢复。教训写进了 1.4：先重启，再改 recipe |
 | Studio | 12-15 1A.3 | 已修 | 参数调用让模型“每个参数都给值”，`attempt` 的 `until` 和 `red` 都给了值，检查拒绝 → #1815（PR #1816）。合进去后改成“句子没说的留空”，`project` 也被留空了，`taken.ts --project ''` 失败。本地重写：每个参数都要值，只有说了省略时怎样的、和二选一的另一个可以空 |
