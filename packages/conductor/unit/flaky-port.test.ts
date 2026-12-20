@@ -20,6 +20,13 @@ function reads(over: Partial<FlakyReads> = {}): FlakyReads {
 const answer = (r: FlakyReads, a = ask) => Effect.runPromise(flakyPortOf(r)(a))
 
 describe('flakyPortOf', () => {
+  it("passes the check's cwd to the reader (#1920)", async () => {
+    const node = ['ℹ fail 1', '✖ failing tests:', 'test at file:///w/t/test/a.mjs:1:1', '✖ x (1ms)'].join('\n')
+    const r = await answer(reads(), { ...ask, cwd: '/w/t', first: outcome(node) })
+    expect(r.passed && r.findings.map((f) => f.file)).toEqual(['test/a.mjs'])
+    expect((await answer(reads(), { ...ask, first: outcome(node) })).passed).toBe(false)
+  })
+
   it('a red then green outside the diff passes with no base event and no backlog row (#1696)', async () => {
     const r = await answer(reads())
     expect(r.passed).toBe(true)

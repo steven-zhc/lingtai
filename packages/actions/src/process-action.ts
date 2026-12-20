@@ -35,6 +35,8 @@ export interface FlakyAsk {
   readonly step: Step
   readonly action: string
   readonly command: string
+  /** The directory the command ran in. */
+  readonly cwd?: string
   readonly first: CommandOutcome
   readonly second: CommandOutcome
 }
@@ -137,6 +139,7 @@ export function makeProcessAction(spec: ProcessActionSpec): ActionPort {
             step: spec.step ?? 'build',
             action: spec.name,
             command: spec.run,
+            cwd: context.cwd,
             first: outcome,
             second,
           })
