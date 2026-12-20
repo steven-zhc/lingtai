@@ -87,6 +87,15 @@ describe('node --test report boundaries and fail 0 (#1920)', () => {
     const cancelled = ok.replace('ℹ cancelled 0', 'ℹ cancelled 1')
     expect(failingTestsOf([run(1, block('a.mjs:1:1', 'a')), cancelled].join('\n'))).toBeNull()
   })
+  it('is null when a coverage threshold failed beside a failing-tests header', () => {
+    const cov = `${run(0, block('a.mjs:1:1', 'hook'))}\nError: 66.67% line coverage does not meet threshold of 100%.\n`
+    expect(failingTestsOf([run(1, block('u.mjs:1:1', 'u')), cov].join('\n'))).toBeNull()
+  })
+  it("does not read the next invocation's test title as a coverage complaint", () => {
+    const titled = run(1, block('b.mjs:1:1', 'rejects values below threshold'))
+    const out = [`${ok}`, `✖ rejects values below threshold (1ms)\n${titled}`].join('\n')
+    expect(failingTestsOf(out)).toEqual(['b.mjs > rejects values below threshold'])
+  })
   it("keeps the next invocation's tree out of an earlier finding", () => {
     const out = [run(1, block('first.mjs:1:1', 'one')), run(1, block('second.mjs:1:1', 'two'))].join('\n')
     const v = flakyVerdict({ command: 'x', first: out, diffPaths: ['src/x.ts'] })

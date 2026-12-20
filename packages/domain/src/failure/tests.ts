@@ -93,15 +93,17 @@ export function nodeFailuresOf(output: string, cwd?: string): NodeFailure[] | nu
         }
       }
     }
+    // A coverage threshold fails the invocation whatever its tests did, and no block names it: with a header or without.
+    // Node's own message is matched, not the word, so a test titled "below threshold" in the next invocation's tree is not it.
+    const own = lines.slice(summaryAt, end)
+    if (own.some((l) => /\d(?:\.\d+)?% (?:line|branch|function)s? coverage does not meet threshold/i.test(l)))
+      return null
     const headerAt = lines.findIndex((l, i) => i > summaryAt && i < end && /^\s*✖ failing tests:\s*$/.test(l))
     if (headerAt < 0) {
       if (count > 0) return null
       // `fail 0` is not "the invocation passed": a cancelled test or a coverage threshold fails it with no block.
-      // Only a section that says `cancelled 0` and carries no threshold complaint adds nothing.
-      const own = lines.slice(summaryAt, end)
-      const clean =
-        own.some((l) => /^\s*ℹ cancelled 0\s*$/.test(l)) && !own.some((l) => /does not meet|threshold/i.test(l))
-      if (!clean) return null
+      // Only a section that says `cancelled 0` (and, above, carries no threshold complaint) adds nothing.
+      if (!own.some((l) => /^\s*ℹ cancelled 0\s*$/.test(l))) return null
       continue
     }
     const starts: number[] = []
