@@ -3,7 +3,7 @@
  * parser accepts a sample the schema allows. The record is typed over `ANSWER_SCHEMAS`'s keys, so a schema added to
  * the table with no sample and parser here fails `pnpm typecheck`.
  */
-import { casesReviewOf, parseFindings, translationOf as readTranslation } from '@lingtai/actions'
+import { casesReviewOf, parseFindings, readCoverage, translationOf as readTranslation } from '@lingtai/actions'
 import { ANSWER_SCHEMAS, ReviewAnswer } from '@lingtai/domain'
 import { strictShapeViolations } from '@lingtai/domain/test/strict-shape'
 import { unwrapTriageEnvelope } from '@lingtai/domain/wait'
@@ -106,6 +106,28 @@ const cases = {
       )
       expect(casesReviewOf({ answer: 'change', why: '', edits: [] })).toBeNull()
       expect(casesReviewOf({ answer: 'maybe', why: '', edits: [] })).toBeNull()
+    },
+  },
+  coverage: {
+    schemas: () => [ANSWER_SCHEMAS.coverage()],
+    check: () => {
+      const useCases = [{ title: 'A copy', text: 'A copy that is Available is listed after the copies on loan.' }]
+      const answer = {
+        useCases: [
+          {
+            title: 'A copy',
+            claims: [
+              { claim: 'is listed after the copies on loan', lines: [] },
+              { claim: 'is Available', lines: [3] },
+              { claim: 'a phrase the use case never says', lines: [] },
+            ],
+          },
+        ],
+      }
+      expect(readCoverage(answer, useCases, new Set([3]))).toEqual([
+        { title: 'A copy', claim: 'is listed after the copies on loan' },
+      ])
+      expect(readCoverage({ useCases: 'x' }, useCases, new Set())).toBeNull()
     },
   },
   ticketFile: {
