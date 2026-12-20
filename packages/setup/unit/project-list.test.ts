@@ -1149,9 +1149,7 @@ describe('the sandbox', () => {
     expect(off.entry('sandbox')).toMatchObject({ after: 'off' })
     expect(off.entry('sandbox-hosts')).toMatchObject({ applies: false })
     expect(off.ctx.view.get(['sandbox'])).toEqual({ enabled: false })
-    expect(off.ctx.log.some((l) => l.startsWith('Agents and build commands will reach anything your user can'))).toBe(
-      true,
-    )
+    expect(off.ctx.log.some((l) => l.startsWith('Agents will reach anything your user can'))).toBe(true)
     const bad = await walk(withSandbox(), { flags: { ...DEFAULTS, sandbox: 'maybe' } })
     expect(bad.result.refused).toBe('maybe is not one of on, off')
   })
@@ -1191,6 +1189,34 @@ describe('install, checks and the trial', () => {
     expect(ctx.log).toContain("pnpm is not on this machine's PATH; the conductor runs these commands here")
     const probe = await walk(ports({ onPath: () => Effect.fail(new Error('boom')) }), { flags: DEFAULTS })
     expect(probe.result.refused).toBeUndefined()
+  })
+
+  it('a Django check is looked for as python3, so a clean clone with python3 logs no PATH line (#1924)', async () => {
+    const django = proposal({
+      detected: {
+        known: true,
+        value: {
+          install: { run: 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt', because: 'x' },
+          build: [{ name: 'test', run: '.venv/bin/python manage.py test', tool: 'python3', because: 'x' }],
+          skipped: [],
+          notes: [],
+        },
+      },
+    })
+    const probed: string[] = []
+    const { ctx } = await walk(
+      ports({
+        proposal: django,
+        onPath: (tool) => {
+          probed.push(tool)
+          return Effect.succeed(tool === 'python3')
+        },
+      }),
+      { flags: DEFAULTS },
+    )
+    expect(probed).toContain('python3')
+    expect(probed).not.toContain('.venv/bin/python')
+    expect(ctx.log.filter((l) => l.includes('is not on this machine'))).toEqual([])
   })
 
   it('takes none where nothing is detected', async () => {
