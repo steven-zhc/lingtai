@@ -25,7 +25,7 @@
  */
 import { connect } from 'node:net'
 
-import { codeOf, exitLine, planOf } from './run-plan.ts'
+import { type Ending, answered, codeOf, finish, planOf, refusal } from './run-plan.ts'
 
 const plan = planOf(process.argv, process.env)
 
@@ -35,13 +35,7 @@ const plan = planOf(process.argv, process.env)
  */
 const TIMEOUT_MS = plan.mode === 'hook' ? plan.timeoutMs : 2_000
 
-const DENY = 2
 const ALLOW = 0
-
-function deny(reason: string): never {
-  process.stderr.write(`${reason}\n`)
-  process.exit(DENY)
-}
 
 function readStdin(): Promise<string> {
   return new Promise((resolve) => {
@@ -97,48 +91,54 @@ async function ask(socketPath: string, line: string, timeoutMs = TIMEOUT_MS): Pr
   })
 }
 
-const socketPath = process.env['LINGTAI_HOOK_SOCKET']
-const runId = process.env['LINGTAI_HOOK_RUN_ID']
-if (!socketPath || !runId) {
-  // The conductor renders this configuration itself, outside the worktree, so
-  // its absence means the wiring is wrong rather than that this run is exempt.
-  deny('lingtai-hook: LINGTAI_HOOK_SOCKET and LINGTAI_HOOK_RUN_ID are not set — refusing to allow anything')
-}
+async function main(): Promise<Ending> {
+  const socketPath = process.env['LINGTAI_HOOK_SOCKET']
+  const runId = process.env['LINGTAI_HOOK_RUN_ID']
+  if (!socketPath || !runId) {
+    // The conductor renders this configuration itself, outside the worktree, so
+    // its absence means the wiring is wrong rather than that this run is exempt.
+    return refusal('lingtai-hook: LINGTAI_HOOK_SOCKET and LINGTAI_HOOK_RUN_ID are not set — refusing to allow anything')
+  }
 
-if (plan.mode === 'refuse') deny(plan.reason)
+  if (plan.mode === 'refuse') return refusal(plan.reason)
 
-if (plan.mode === 'run') {
-  // Chosen before stdin is read: the Bash tool's stdin is nothing this mode wants, and reading it would hold the client.
-  let answer: Reply
+  if (plan.mode === 'run') {
+    // Chosen before stdin is read: the Bash tool's stdin is nothing this mode wants, and reading it would hold the client.
+    let answer: Reply
+    try {
+      answer = await ask(socketPath, JSON.stringify({ runId, run: plan.name }), plan.timeoutMs)
+    } catch (err) {
+      return refusal(`lingtai-hook: ${(err as Error).message}`)
+    }
+    // A refusal, or a conductor that did not run it (an older one answers `allow` and nothing else): exit 2, and say why.
+    if (answer.allow !== true || answer.ran !== true) {
+      return refusal(answer.reason ?? 'lingtai-hook: the conductor did not run it')
+    }
+    const code = codeOf({ exitCode: answer.exitCode ?? null, timedOut: answer.timedOut === true })
+    return answered(plan.name, answer.output ?? '', code)
+  }
+
+  const raw = await readStdin()
+  let payload: unknown
   try {
-    answer = await ask(socketPath, JSON.stringify({ runId, run: plan.name }), plan.timeoutMs)
+    payload = JSON.parse(raw || '{}')
+  } catch {
+    return refusal('lingtai-hook: could not parse the hook payload')
+  }
+
+  let reply: Reply
+  try {
+    reply = await ask(socketPath, JSON.stringify({ runId, payload }))
   } catch (err) {
-    deny(`lingtai-hook: ${(err as Error).message}`)
+    return refusal(`lingtai-hook: ${(err as Error).message}`)
   }
-  // A refusal, or a conductor that did not run it (an older one answers `allow` and nothing else): exit 2, and say why.
-  if (answer.allow !== true || answer.ran !== true) {
-    deny(answer.reason ?? 'lingtai-hook: the conductor did not run it')
-  }
-  const code = codeOf({ exitCode: answer.exitCode ?? null, timedOut: answer.timedOut === true })
-  const output = answer.output ?? ''
-  process.stdout.write(`${output}${output === '' || output.endsWith('\n') ? '' : '\n'}${exitLine(plan.name, code)}\n`)
-  process.exit(code)
+
+  if (reply.allow === true) return { to: 'stdout', text: '', code: ALLOW }
+  return refusal(reply.reason ?? 'lingtai-hook: the conductor refused this call and gave no reason')
 }
 
-const raw = await readStdin()
-let payload: unknown
-try {
-  payload = JSON.parse(raw || '{}')
-} catch {
-  deny('lingtai-hook: could not parse the hook payload')
-}
-
-let reply: Reply
-try {
-  reply = await ask(socketPath, JSON.stringify({ runId, payload }))
-} catch (err) {
-  deny(`lingtai-hook: ${(err as Error).message}`)
-}
-
-if (reply.allow === true) process.exit(ALLOW)
-deny(reply.reason ?? 'lingtai-hook: the conductor refused this call and gave no reason')
+const startedAt = Date.now()
+const ending = await main()
+// The hook path keeps its bound across the flush; a run request has none, its callback is the only way out.
+const bound = plan.mode === 'run' ? undefined : Math.max(0, TIMEOUT_MS - (Date.now() - startedAt))
+finish(process[ending.to], ending.text, ending.code, (code) => process.exit(code), bound)

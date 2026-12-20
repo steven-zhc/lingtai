@@ -1,13 +1,20 @@
 import { Deferred, Effect, Fiber } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { type Answer, type RunReply, createHookServer } from '../src/hook-socket.ts'
+import { type Answer, type RunReply, createHookServer, runOutcome } from '../src/hook-socket.ts'
 
 const line = (value: unknown) => JSON.stringify(value)
 
-function serverWith(runDeclared?: (name: string) => Effect.Effect<RunReply>) {
+function serverWith(
+  runDeclared?: (name: string) => Effect.Effect<RunReply>,
+  onRun?: (runId: string, name: string, reply: RunReply, ms: number) => void,
+) {
   const made = createHookServer(
-    { socketPath: '/nowhere', ...(runDeclared === undefined ? {} : { runDeclared }) },
+    {
+      socketPath: '/nowhere',
+      ...(runDeclared === undefined ? {} : { runDeclared }),
+      ...(onRun === undefined ? {} : { onRun }),
+    },
     (effect) => Effect.runPromise(effect),
   )
   made.hook.register('r1', 0)
@@ -77,11 +84,17 @@ describe('a run request on the hook socket (#1848)', () => {
 
   it('refuses a second request while one runs, and lets a third in once it has answered', async () => {
     const release = Effect.runSync(Deferred.make<void>())
-    const { answer } = serverWith(() => Deferred.await(release).pipe(Effect.as(done)))
+    const logged: string[] = []
+    const { answer } = serverWith(
+      () => Deferred.await(release).pipe(Effect.as(done)),
+      (_r, name, reply) => void logged.push(`${name} ${runOutcome(reply)}`),
+    )
     const first = Effect.runFork(answer(line({ runId: 'r1', run: 'test' })))
     await Effect.runPromise(Effect.yieldNow)
     const second = await Effect.runPromise(answer(line({ runId: 'r1', run: 'lint' })))
     expect(second).toMatchObject({ allow: false, reason: expect.stringContaining('test is already running') })
+    // The run log says why, not only that it was refused (#1921).
+    expect(logged).toEqual([expect.stringMatching(/^lint refused: lingtai-hook: test is already running/)])
     Effect.runSync(Deferred.succeed(release, undefined))
     await Effect.runPromise(Fiber.join(first))
     const third = await Effect.runPromise(answer(line({ runId: 'r1', run: 'lint' })))

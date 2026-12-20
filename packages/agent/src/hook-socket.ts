@@ -141,6 +141,11 @@ export type RunReply =
   | { readonly ran: true; readonly exitCode: number | null; readonly timedOut: boolean; readonly output: string }
   | { readonly ran: false; readonly reason: string }
 
+/** How the run log words a run's end (#1921): the exit code, or `refused:` and the reason the agent was given. */
+export function runOutcome(reply: RunReply): string {
+  return reply.ran ? `exit ${reply.exitCode ?? 'none'}` : `refused: ${reply.reason}`
+}
+
 export interface HookServerOptions {
   socketPath: string
   store?: EventStore
@@ -327,18 +332,20 @@ export function createHookServer(options: HookServerOptions, runPromise: RunProm
     Effect.gen(function* () {
       const run = request.runId ? runs.get(request.runId) : undefined
       if (!run) return unknownRun(request)
+      // A refusal the server makes itself is logged too (#1921), so a run request that was refused is never silent.
+      const refuse = (name: string, reason: string) => {
+        options.onRun?.(run.runId, name, { ran: false, reason }, 0)
+        return { allow: false, reason }
+      }
       if (options.runDeclared === undefined) {
-        return { allow: false, reason: 'lingtai-hook: this run cannot ask for a command' }
+        return refuse('', 'lingtai-hook: this run cannot ask for a command')
       }
       if (typeof request.run !== 'string' || request.run === '') {
-        return { allow: false, reason: 'lingtai-hook: a run request carries the name of a declared command' }
+        return refuse('', 'lingtai-hook: a run request carries the name of a declared command')
       }
       const name = request.run
       if (run.running !== null) {
-        return {
-          allow: false,
-          reason: `lingtai-hook: ${run.running} is already running; ask again when it has answered`,
-        }
+        return refuse(name, `lingtai-hook: ${run.running} is already running; ask again when it has answered`)
       }
       run.running = name
       const startedAt = Date.now()
