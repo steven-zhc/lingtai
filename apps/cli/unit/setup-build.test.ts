@@ -992,7 +992,7 @@ describe('what a red trial says under the failure (#1886)', () => {
 
   it('a red check says the list was proposed and where to add the missing step', () => {
     const text = lines({ failedChecks: ['check-a'], canDrop: true }).join('\n')
-    expect(text).toContain('proposed from the project’s files')
+    expect(text).toContain('proposed from its files or entered by hand')
     expect(text).toContain('README or CONTRIBUTING')
     expect(text).toContain('before check-a')
     expect(text).toContain('drop is for a check the project does not need')
