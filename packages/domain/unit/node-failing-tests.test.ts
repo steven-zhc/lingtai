@@ -58,6 +58,27 @@ describe('failingTestsOf on node --test output (#1920)', () => {
   })
 })
 
+describe('node --test paths and invocations (#1920)', () => {
+  it('normalizes relative paths and is null for one that climbs out', () => {
+    expect(failingTestsOf(run(1, block('./test/../test/a.mjs:1:1', 'x')))).toEqual(['test/a.mjs > x'])
+    expect(failingTestsOf(run(1, block('../changed.test.mjs:1:31', 'x')))).toBeNull()
+    expect(failingTestsOf(run(1, block('/w/tree/../x/a.mjs:1:1', 'x')), '/w/tree')).toBeNull()
+  })
+
+  it('reads every invocation, not only the last', () => {
+    const out = [run(1, block('changed.test.mjs:1:1', 'a')), run(1, block('unchanged.test.mjs:1:1', 'b'))].join('\n')
+    expect(failingTestsOf(out)).toEqual(['changed.test.mjs > a', 'unchanged.test.mjs > b'])
+    const v = flakyVerdict({ command: 'x', first: out, diffPaths: ['changed.test.mjs'] })
+    expect(v.passed).toBe(false)
+  })
+
+  it('holds each invocation to its own count, and a passing one adds nothing', () => {
+    const ok = `${tree.replace(/✖/g, '✔')}${summary(0).split('\n').slice(0, -3).join('\n')}\n`
+    expect(failingTestsOf([run(2, block('a.mjs:1:1', 'a')), run(1, block('b.mjs:1:1', 'b'))].join('\n'))).toBeNull()
+    expect(failingTestsOf([ok, run(1, block('b.mjs:1:1', 'b'))].join('\n'))).toEqual(['b.mjs > b'])
+  })
+})
+
 describe('flakyVerdict on node --test output', () => {
   const first = run(1, block('test/a.mjs:3:1', 'Routes'))
   it('lets it through when the file is not in the diff, with the block as the finding body', () => {

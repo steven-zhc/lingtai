@@ -2,7 +2,7 @@ The flaky rule lives in a pure reader, `packages/domain/src/failure/tests.ts`, a
 
 ## What node prints, and where the reader looks
 
-- **Two places name failures, and only one of them counts.** The tree printed while tests run marks every failing node with `✖`. That includes a parent that failed only because a child did. The summary lines (`ℹ tests`, `ℹ suites`, `ℹ pass`, `ℹ fail N`, `ℹ cancelled`, …, `ℹ duration_ms`) come after the tree, and then `✖ failing tests:` and the blocks. The reader starts at the last `ℹ fail N` line and reads only blocks after a `✖ failing tests:` header that follows it. A `✖` line above the summary is never an entry.
+- **Two places name failures, and only one of them counts.** The tree printed while tests run marks every failing node with `✖`. That includes a parent that failed only because a child did. The summary lines (`ℹ tests`, `ℹ suites`, `ℹ pass`, `ℹ fail N`, `ℹ cancelled`, …, `ℹ duration_ms`) come after the tree, and then `✖ failing tests:` and the blocks. A check may run `node --test` more than once, so the reader takes every `ℹ fail N` line (one per invocation) and reads, for each, only the blocks after the `✖ failing tests:` header that follows it and before the next invocation's `ℹ tests` line. Entries are the union; each invocation is held to its own count. A `✖` line above the summary is never an entry.
 - **A block is a `test at <loc>` line with a `✖ <name>` line right after it.** Strip a trailing ` (<n>ms)` from the name. A cancelled test prints no duration (`✖ a`, then `'test did not finish before its parent and was cancelled'`).
 - **The entry is `<file> > <name>`, with no line or column.** Node prints no ancestor chain in this section. The backlog key must not move when unrelated lines move (`flaky.ts:8-9`: *"the same flake on a later attempt must land on the same row"*). Drop duplicate entries, as the vitest reader does (`tests.ts:32`).
 
@@ -29,7 +29,7 @@ The flaky rule lives in a pure reader, `packages/domain/src/failure/tests.ts`, a
 - **What counts as a path.**
   - Turn `file://` into a path with `new URL(...).pathname`, decoded. That is a global, so the domain gains no `node:` import.
   - Strip `cwd + '/'` from an absolute path.
-  - Keep a relative path as printed. Node prints those relative to the process's own cwd, and a `cd sub && node --test` is already covered by `inDiff`'s `endsWith`.
+  - Normalize a relative path (`./`, `a/../b`, `//`). Node prints those relative to the process's own cwd, and a `cd sub && node --test` is already covered by `inDiff`'s `endsWith`. One that still starts with `..` after that leaves the directory it is relative to, which the reader cannot place against the diff, so the whole answer is `null`.
   - An absolute path outside `cwd`, an absolute path with no `cwd` given, or a location that is not a file at all (`[eval]`, `node:…`) makes the whole answer `null`, not just that entry dropped.
 
 ## The finding body

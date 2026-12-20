@@ -53,12 +53,13 @@ export interface NodeFailure {
 }
 
 /**
- * **The failures `node --test`'s spec reporter named** (#1920): the blocks after the last `ℹ fail N` line and its
+ * **The failures `node --test`'s spec reporter named** (#1920): the blocks after each `ℹ fail N` line (one per invocation) and its
  * `✖ failing tests:` header, each a `test at <loc>` line followed by `✖ <name>`. A `✖` in the tree above the summary is
  * never an entry (a parent that failed only through a child is marked there too).
  *
  * Null means *cannot be named*: no `ℹ fail` line, no header after it, an elision line after it (evidence keeps a head and
- * a tail, so the section's end may be gone), fewer blocks than `N`, or a location that is not a file under `cwd`.
+ * a tail, so the section's end may be gone), fewer blocks than `N`, or a location that is not a file under `cwd` (a relative path that climbs out with `..` included).
+ * Every invocation's section is read, never only the last: an earlier run's failures are evidence too.
  *
  * **The count is "at least N", never "equal to N", on purpose.** node's `fail` does not match its blocks one to one: a
  * cancelled test gets a block but is counted under `cancelled`; a suite whose own `before` hook threw gets a block but is
@@ -68,41 +69,68 @@ export interface NodeFailure {
  */
 export function nodeFailuresOf(output: string, cwd?: string): NodeFailure[] | null {
   const lines = output.split('\n')
-  let summaryAt = -1
-  let count = 0
+  // One summary per `node --test` invocation: a check may run several, and each one's failures count.
+  const summaries: { at: number; count: number }[] = []
   for (let i = 0; i < lines.length; i++) {
     const m = /^\s*ℹ fail (\d+)\s*$/.exec(lines[i] as string)
-    if (m !== null) {
-      summaryAt = i
-      count = Number(m[1])
-    }
+    if (m !== null) summaries.push({ at: i, count: Number(m[1]) })
   }
-  if (summaryAt < 0) return null
-  const headerAt = lines.findIndex((l, i) => i > summaryAt && /^\s*✖ failing tests:\s*$/.test(l))
-  if (headerAt < 0) return null
-  if (lines.slice(summaryAt).some((l) => /^…\d+ characters elided here;/.test(l))) return null
+  const first = summaries[0]
+  if (first === undefined) return null
+  if (lines.slice(first.at).some((l) => /^…\d+ characters elided here;/.test(l))) return null
 
-  const starts: number[] = []
-  for (let i = headerAt + 1; i < lines.length; i++) {
-    if (/^\s*test at \S/.test(lines[i] as string)) starts.push(i)
-  }
   const failures: NodeFailure[] = []
-  for (let k = 0; k < starts.length; k++) {
-    const at = starts[k] as number
-    const loc = /^\s*test at (.+?)(?::\d+:\d+)?\s*$/.exec(lines[at] as string)
-    const named = /^\s*✖ (.*?)(?: \(\d+(?:\.\d+)?ms\))?\s*$/.exec(lines[at + 1] ?? '')
-    if (loc === null || named === null) return null
-    const file = fileOfLocation(loc[1] as string, cwd)
-    if (file === null) return null
-    const block = lines
-      .slice(at, (starts[k + 1] as number | undefined) ?? lines.length)
-      .join('\n')
-      .trimEnd()
-    const entry = `${file} > ${named[1] as string}`
-    if (!failures.some((f) => f.entry === entry)) failures.push({ entry, block })
+  for (let s = 0; s < summaries.length; s++) {
+    const { at: summaryAt, count } = summaries[s] as { at: number; count: number }
+    const next = summaries[s + 1]?.at ?? lines.length
+    // The segment ends where the next invocation's own summary begins (its `ℹ tests` line), so its tree is not ours.
+    let end = next
+    if (next < lines.length) {
+      for (let i = next - 1; i > summaryAt; i--) {
+        if (/^\s*ℹ tests \d+\s*$/.test(lines[i] as string)) {
+          end = i
+          break
+        }
+      }
+    }
+    const headerAt = lines.findIndex((l, i) => i > summaryAt && i < end && /^\s*✖ failing tests:\s*$/.test(l))
+    if (headerAt < 0) {
+      if (count > 0) return null
+      continue
+    }
+    const starts: number[] = []
+    for (let i = headerAt + 1; i < end; i++) {
+      if (/^\s*test at \S/.test(lines[i] as string)) starts.push(i)
+    }
+    for (let k = 0; k < starts.length; k++) {
+      const at = starts[k] as number
+      const loc = /^\s*test at (.+?)(?::\d+:\d+)?\s*$/.exec(lines[at] as string)
+      const named = /^\s*✖ (.*?)(?: \(\d+(?:\.\d+)?ms\))?\s*$/.exec(lines[at + 1] ?? '')
+      if (loc === null || named === null) return null
+      const file = fileOfLocation(loc[1] as string, cwd)
+      if (file === null) return null
+      const block = lines
+        .slice(at, (starts[k + 1] as number | undefined) ?? end)
+        .join('\n')
+        .trimEnd()
+      const entry = `${file} > ${named[1] as string}`
+      if (!failures.some((f) => f.entry === entry)) failures.push({ entry, block })
+    }
+    if (starts.length < count) return null
   }
-  if (starts.length < count || failures.length === 0) return null
+  if (failures.length === 0) return null
   return failures
+}
+
+/** `a/./b//c/../d` as `a/b/d`; `..` that climbs past the start is kept, so the caller can tell it left. */
+function normalizeSegments(path: string): string[] {
+  const out: string[] = []
+  for (const seg of path.split('/')) {
+    if (seg === '' || seg === '.') continue
+    if (seg === '..' && out.length > 0 && out[out.length - 1] !== '..') out.pop()
+    else out.push(seg)
+  }
+  return out
 }
 
 /** A `test at` location as a path relative to `cwd`; null when it is not a file under it (`[eval]`, `node:…`, outside, or no `cwd` to say). */
@@ -116,9 +144,15 @@ function fileOfLocation(loc: string, cwd: string | undefined): string | null {
     }
   }
   if (path.startsWith('[') || path.startsWith('node:')) return null
-  if (!path.startsWith('/')) return path === '' ? null : path
+  const parts = normalizeSegments(path)
+  if (!path.startsWith('/')) {
+    // Relative to node's own directory, which may be a subdirectory of `cwd`: a path that climbs out of it cannot be placed.
+    if (parts.length === 0 || parts[0] === '..') return null
+    return parts.join('/')
+  }
   if (cwd === undefined) return null
-  const root = cwd.endsWith('/') ? cwd : `${cwd}/`
-  if (!path.startsWith(root) || path.length === root.length) return null
-  return path.slice(root.length)
+  const root = normalizeSegments(cwd)
+  if (root.includes('..') || parts.length <= root.length) return null
+  if (root.some((seg, i) => parts[i] !== seg) || parts.includes('..')) return null
+  return parts.slice(root.length).join('/')
 }
