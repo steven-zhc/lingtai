@@ -93,6 +93,7 @@ export {
   createHookServer,
   observedCall,
   redact,
+  runOutcome,
   serveHookServer,
   type Answer,
   type HookName,

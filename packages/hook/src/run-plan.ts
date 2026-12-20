@@ -45,3 +45,47 @@ export function codeOf(reply: { exitCode: number | null; timedOut: boolean }): n
   if (reply.exitCode !== null) return reply.exitCode
   return reply.timedOut ? 124 : 1
 }
+
+/** How the client ends: what it prints, where, and the code it leaves with. */
+export type Ending = { readonly to: 'stdout' | 'stderr'; readonly text: string; readonly code: number }
+
+/** A refusal: one reason on stderr, exit 2. */
+export function refusal(reason: string): Ending {
+  return { to: 'stderr', text: `${reason}\n`, code: 2 }
+}
+
+/** An answer: the output, then the `exited` line; a reply with no output is the one line. */
+export function answered(name: string, output: string, code: number): Ending {
+  const joined = output === '' || output.endsWith('\n') ? '' : '\n'
+  return { to: 'stdout', text: `${output}${joined}${exitLine(name, code)}\n`, code }
+}
+
+/**
+ * Write `text`, and leave only once the write has been handed over (#1921). `process.exit` does not wait for a pending
+ * write to a pipe, so an exit right after the write can print nothing. The callback's error (a closed pipe) still exits
+ * with the same code. `boundMs` is the hook path's own bound: whichever of the callback and the bound comes first exits,
+ * once. A run request passes none, because the callback is its only way out.
+ */
+export function finish(
+  stream: { write(text: string, cb: (err?: Error | null) => void): unknown },
+  text: string,
+  code: number,
+  exit: (code: number) => void,
+  boundMs?: number,
+): void {
+  let done = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const leave = () => {
+    if (done) return
+    done = true
+    if (timer !== undefined) clearTimeout(timer)
+    exit(code)
+  }
+  // Not unref'd: it is the thing that ends the process when the write never drains.
+  if (boundMs !== undefined) timer = setTimeout(leave, Math.max(0, boundMs))
+  try {
+    stream.write(text, leave)
+  } catch {
+    leave()
+  }
+}
