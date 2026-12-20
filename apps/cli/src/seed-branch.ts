@@ -124,7 +124,12 @@ export interface SeedSession {
    * Makes a fresh worktree ready to run in: the recipe's own `steps.prepared` `run:` actions, in order, in `root`. `seed run`
    * hands it to `verifySeed`, which calls it once a seed is chosen. Absent where there is nothing to run.
    */
-  prepare?: (root: string, signal: AbortSignal, log: (line: string) => void) => Effect.Effect<void, EnvironmentFailed>
+  prepare?: (
+    root: string,
+    signal: AbortSignal,
+    log: (line: string) => void,
+    say?: (line: string) => void,
+  ) => Effect.Effect<void, EnvironmentFailed>
 }
 
 export interface SeedBranchParts {
