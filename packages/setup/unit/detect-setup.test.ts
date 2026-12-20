@@ -273,7 +273,12 @@ describe('the Python detector', () => {
     const result = await detectSetup(reader({ 'requirements.txt': '', 'manage.py': '' }))
     expect(result.install?.run).toBe('python3 -m venv .venv && .venv/bin/pip install -r requirements.txt')
     expect(result.build).toEqual([
-      { name: 'test', run: '.venv/bin/python manage.py test', because: 'manage.py is at the root' },
+      {
+        name: 'test',
+        run: '.venv/bin/python manage.py test',
+        tool: 'python3',
+        because: 'manage.py is at the root',
+      },
     ])
   })
 
