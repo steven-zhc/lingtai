@@ -472,7 +472,7 @@ const pythonDetector: StackDetector = {
           if (manage === 'unknown') notes.push('could not tell whether manage.py is at the root')
           const build: DetectedSetup['build'] =
             manage === true
-              ? [{ name: 'test', run: PYTHON_VENV_DJANGO_BUILD, because: 'manage.py is at the root' }]
+              ? [{ name: 'test', run: PYTHON_VENV_DJANGO_BUILD, tool: 'python3', because: 'manage.py is at the root' }]
               : []
           return { presence: 'present', install, build, skipped: [], notes }
         }
