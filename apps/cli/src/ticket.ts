@@ -32,6 +32,7 @@ import { queueOf, ticketSourceOf } from '@lingtai/recipe/settings'
 import { Cause, Effect } from 'effect'
 
 import { jsonDocument, jsonErrorDocument, section, symbol, table } from './output.ts'
+import { projectPorts } from './pr.ts'
 
 /**
  * A failure of any kind — typed or defect — settled into the sentence a person
@@ -77,6 +78,8 @@ export interface EditedForm {
  */
 export interface TicketReading {
   projects?: () => Effect.Effect<ProjectState[]>
+  /** Of the registered names, those matching the caller's checkout; `projectPorts.here` by default. A test fakes it so no `git` runs. */
+  here?: (names: readonly string[]) => Effect.Effect<readonly string[]>
   recipeFor?: (state: ProjectState) => Effect.Effect<ResolvedRecipe, Error>
   ticketsFor?: (project: string) => Effect.Effect<DbTicketsEffects>
   env?: Record<string, string | undefined>
@@ -93,6 +96,7 @@ const defaultReadFile = (path: string): Effect.Effect<string, Error> =>
 const defaultTicketsFor = (project: string): Effect.Effect<DbTicketsEffects> =>
   Effect.map(processTicketSqlEffect(), (sql) => makeDbTickets(sql, project))
 
+const defaultHere = (names: readonly string[]): Effect.Effect<readonly string[]> => projectPorts.here(names)
 const defaultProjects = (): Effect.Effect<ProjectState[]> => loadProjectsEffect()
 const defaultRecipeFor = (state: ProjectState): Effect.Effect<ResolvedRecipe, Error> => currentRecipeEffect(state)
 
@@ -152,14 +156,16 @@ export interface TicketRefusal {
 type Picked<T> = { ok: true; value: T } | ({ ok: false } & TicketRefusal)
 
 /**
- * The one project this call is about: `--project` named, or the only one
- * registered. More than one with nothing named is refused rather than
- * guessed — `close <n>` against the wrong project closes a different
- * ticket carrying the same number.
+ * The one project this call is about: `--project` named, else the only one
+ * registered, else the one the caller's checkout is. Anything else is refused
+ * rather than guessed — `close <n>` against the wrong project closes a
+ * different ticket carrying the same number. A checkout match is not a guess;
+ * none, or two, still are.
  */
 const findProject = (
   named: string | undefined,
   projects: () => Effect.Effect<ProjectState[]>,
+  here: (names: readonly string[]) => Effect.Effect<readonly string[]>,
 ): Effect.Effect<Picked<ProjectState>> =>
   Effect.gen(function* () {
     const all = yield* projects()
@@ -181,14 +187,18 @@ const findProject = (
         message: 'no projects registered — run lingtai add <owner>/<repo>',
       }
     }
-    if (all.length > 1) {
-      return {
-        ok: false as const,
-        code: 'ambiguous-project' as const,
-        message: `more than one project is registered (${all.map((p) => p.project).join(', ')}) — say which with --project <p>`,
-      }
+    if (all.length === 1) return { ok: true as const, value: all[0]! }
+    const names = all.flatMap((p) => p.project ?? [])
+    const matched = yield* here(names)
+    if (matched.length === 1) {
+      const found = all.find((p) => p.project === matched[0])
+      if (found) return { ok: true as const, value: found }
     }
-    return { ok: true as const, value: all[0]! }
+    return {
+      ok: false as const,
+      code: 'ambiguous-project' as const,
+      message: `more than one project is registered (${(matched.length > 1 ? matched : names).join(', ')}) — say which with --project <p>`,
+    }
   })
 
 /**
@@ -224,10 +234,11 @@ function refuse(log: (line: string) => void, why: TicketRefusal | string): void 
 const pickProject = (
   named: string | undefined,
   projects: () => Effect.Effect<ProjectState[]>,
+  here: (names: readonly string[]) => Effect.Effect<readonly string[]>,
   log: (line: string) => void,
 ): Effect.Effect<ProjectState | null> =>
   Effect.gen(function* () {
-    const picked = yield* findProject(named, projects)
+    const picked = yield* findProject(named, projects, here)
     if (picked.ok) return picked.value
     refuse(log, picked)
     return null
@@ -282,10 +293,11 @@ export const readTicketListing = (
 ): Effect.Effect<TicketListRead> =>
   Effect.gen(function* () {
     const projects = reading.projects ?? defaultProjects
+    const here = reading.here ?? defaultHere
     const recipeFor = reading.recipeFor ?? defaultRecipeFor
     const ticketsFor = reading.ticketsFor ?? defaultTicketsFor
 
-    const project = yield* findProject(options.project, projects)
+    const project = yield* findProject(options.project, projects, here)
     if (!project.ok) return project
     const name = project.value.project!
 
@@ -388,10 +400,11 @@ export const ticketClose = (
 ): Effect.Effect<number> =>
   Effect.gen(function* () {
     const projects = reading.projects ?? defaultProjects
+    const here = reading.here ?? defaultHere
     const recipeFor = reading.recipeFor ?? defaultRecipeFor
     const ticketsFor = reading.ticketsFor ?? defaultTicketsFor
 
-    const project = yield* pickProject(options.project, projects, log)
+    const project = yield* pickProject(options.project, projects, here, log)
     if (!project) return 1
     const name = project.project!
 
@@ -686,6 +699,7 @@ const newFromFlags = (
 ): Effect.Effect<number> =>
   Effect.gen(function* () {
     const projects = reading.projects ?? defaultProjects
+    const here = reading.here ?? defaultHere
     const recipeFor = reading.recipeFor ?? defaultRecipeFor
     const ticketsFor = reading.ticketsFor ?? defaultTicketsFor
     const stdin = reading.stdin ?? process.stdin
@@ -714,7 +728,7 @@ const newFromFlags = (
       return 1
     }
 
-    const project = yield* pickProject(options.project, projects, log)
+    const project = yield* pickProject(options.project, projects, here, log)
     if (!project) return 1
     const name = project.project!
     const recipe = yield* resolveDbRecipe(project, recipeFor, log)
@@ -787,6 +801,7 @@ const newFromEditor = (
 ): Effect.Effect<number> =>
   Effect.gen(function* () {
     const projects = reading.projects ?? defaultProjects
+    const here = reading.here ?? defaultHere
     const recipeFor = reading.recipeFor ?? defaultRecipeFor
     const ticketsFor = reading.ticketsFor ?? defaultTicketsFor
     const env = reading.env ?? process.env
@@ -798,7 +813,7 @@ const newFromEditor = (
       return 1
     }
 
-    const project = yield* pickProject(options.project, projects, log)
+    const project = yield* pickProject(options.project, projects, here, log)
     if (!project) return 1
     const name = project.project!
 
@@ -890,6 +905,7 @@ const ticketEditFromFlags = (
 ): Effect.Effect<number> =>
   Effect.gen(function* () {
     const projects = reading.projects ?? defaultProjects
+    const here = reading.here ?? defaultHere
     const recipeFor = reading.recipeFor ?? defaultRecipeFor
     const ticketsFor = reading.ticketsFor ?? defaultTicketsFor
     const stdin = reading.stdin ?? process.stdin
@@ -899,7 +915,7 @@ const ticketEditFromFlags = (
       refuse(log, '--append and --body-file both claim the body — give one')
       return 1
     }
-    const project = yield* pickProject(options.project, projects, log)
+    const project = yield* pickProject(options.project, projects, here, log)
     if (!project) return 1
     const name = project.project!
     const recipe = yield* resolveDbRecipe(project, recipeFor, log)
@@ -989,6 +1005,7 @@ export const ticketEdit = (
 ): Effect.Effect<number> =>
   Effect.gen(function* () {
     const projects = reading.projects ?? defaultProjects
+    const here = reading.here ?? defaultHere
     const recipeFor = reading.recipeFor ?? defaultRecipeFor
     const ticketsFor = reading.ticketsFor ?? defaultTicketsFor
     const env = reading.env ?? process.env
@@ -1004,7 +1021,7 @@ export const ticketEdit = (
       return 1
     }
 
-    const project = yield* pickProject(options.project, projects, log)
+    const project = yield* pickProject(options.project, projects, here, log)
     if (!project) return 1
     const name = project.project!
 
