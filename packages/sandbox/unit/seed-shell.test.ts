@@ -120,7 +120,8 @@ describe('the srt invocation', () => {
   it('begins every command with the no_proxy clearing, and then is the model’s command untouched', () => {
     const script = seedShellScript('curl -s http://127.0.0.1:47811/\necho done')
     expect(script).toBe(`${SEED_SHELL_PREFIX}\ncurl -s http://127.0.0.1:47811/\necho done`)
-    expect(script.startsWith('export no_proxy= NO_PROXY=;')).toBe(true)
+    expect(script.startsWith('export no_proxy= NO_PROXY= NODE_USE_ENV_PROXY=1;')).toBe(true)
+    expect(script).toContain('NODE_USE_ENV_PROXY=1')
     expect(script).toContain('unset CLAUDE_CODE_TMPDIR')
   })
 
