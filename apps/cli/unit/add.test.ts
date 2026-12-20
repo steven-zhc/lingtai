@@ -755,7 +755,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
   it('a changed answer is written through the recipe once and registers again (#1497)', async () => {
     const h = await registeredHarness()
     const argv = h.argv.map((a) => (a === 'none' ? a : a))
-    const changed = [...argv.slice(0, argv.indexOf('--build')), '--build', 'pnpm test']
+    const changed = [...argv.slice(0, argv.indexOf('--build')), '--build', 'pnpm test', '--check-build', 'no']
     expect(await addFlow({ ...flagsFromArgv(changed), positional: 'acme/widgets' }, h.world)).toBe(0)
     expect(h.errors).toEqual([])
     expect(h.added).toHaveLength(1)
