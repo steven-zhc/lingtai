@@ -170,7 +170,11 @@ export const DRAFT_SCHEMA: JsonSchema = {
       anyOf: [STRING, { type: 'array', items: STRING, minItems: 1 }],
       description: 'URL(s) that answer when up',
     },
-    open: { ...STRING, description: 'where the browser starts; the origin of ready when absent' },
+    open: {
+      ...STRING,
+      description:
+        "where the browser starts; the origin of ready when absent. A case's `open /path` goes to that path on this URL's origin, not under its path",
+    },
     timeout: { ...STRING, description: 'how long setup and ready may take, like 120s' },
     reset: { ...STRING, description: 'returns the data to what setup left, only when the project has an obvious way' },
     clean: { ...STRING, description: 'run when the environment stops, only when setup made something to remove' },

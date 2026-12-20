@@ -99,7 +99,7 @@ export interface RunDeps {
   /** Puts a `look:`'s screenshot on disk, in the results directory, before the model is asked to read it. */
   stash: Stash
   write: ResultWriter
-  /** The application's address; `do: open /x` goes to `base + /x`. */
+  /** The application's address, which a case's `do: open /x` resolves against (`resolveOpen`): `/x` is on its origin. */
   base: string
   signal: AbortSignal
   /** Makes model call ids unique across runs. */
@@ -242,6 +242,25 @@ type Done = { status: StepStatus; message: string | null; readFrom?: string }
 const ok: Done = { status: 'passed', message: null }
 const fail = (message: string): Done => ({ status: 'failed', message })
 const broken = (message: string): Done => ({ status: 'broken', message })
+
+/**
+ * The URL a case's `open` path names, resolved against the base with `new URL` semantics: a path beginning with `/`
+ * is on the base's origin, whatever path the base carries. A result on another origin is refused, naming both.
+ */
+export function resolveOpen(base: string, path: string): { url: string } | { broken: string } {
+  try {
+    const origin = new URL(base).origin
+    // No path: the base itself, as written.
+    if (path === '') return { url: base }
+    const url = new URL(path, base)
+    if (url.origin !== origin) {
+      return { broken: `open ${path} resolves to ${url.href}, which is not on the application's origin ${base}` }
+    }
+    return { url: url.href }
+  } catch (e) {
+    return { broken: `open ${path} cannot be resolved against ${base}: ${e instanceof Error ? e.message : String(e)}` }
+  }
+}
 
 const inSnapshot = (snapshot: string, ref: string): boolean => snapshot.includes(`[ref=${ref}]`)
 
@@ -400,7 +419,9 @@ function runSteps(
               const notTaken = (why: string) => fail(`the seed did not take: ${why}${where}`)
               if (takenWhen.now() >= takenWhen.deadline) return notTaken(takenWhen.timeoutLabel)
               const open = uc.steps.slice(uc.steps.indexOf(step) + 1).find((x) => x.kind === 'open')
-              const url = deps.base.replace(/\/$/, '') + (open?.kind === 'open' ? open.path : '')
+              const resolved = resolveOpen(deps.base, open?.kind === 'open' ? open.path : '')
+              if ('broken' in resolved) return broken(`taken-when: ${resolved.broken}`)
+              const url = resolved.url
               const went = yield* page.goto(url).pipe(Effect.result)
               if (went._tag === 'Failure') return broken(`taken-when: ${went.failure.message}`)
               state.reached = true
@@ -430,7 +451,9 @@ function runSteps(
             return note === null ? ok : { status: 'passed', message: note }
           }
           case 'open': {
-            const url = deps.base.replace(/\/$/, '') + step.path
+            const resolved = resolveOpen(deps.base, step.path)
+            if ('broken' in resolved) return broken(resolved.broken)
+            const url = resolved.url
             if (step.viewport !== undefined) {
               const sized = yield* page.setViewport(step.viewport.width, step.viewport.height).pipe(Effect.result)
               if (sized._tag === 'Failure') return broken(sized.failure.message)
