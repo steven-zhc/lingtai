@@ -478,14 +478,18 @@ function badTranslation(line: number, text: string, sentence: string | undefined
  */
 export const CASE_WRITING_RULES = `Write each check as a sentence, by these rules:
 - Name the thing being read: an element by its label or heading, quoted ("the heading of the board", never "the screen" or "it").
-- A group of things is counted: say how many rows, cards or lines there are.
+- A group of things is counted: say how many of the case's own rows, cards or lines there are ("the lines containing "Foundation" count = 2"), never how many the whole list holds.
 - "The page" only ever contains or does not contain a quoted text.
-- Prefer a positive sentence. Say that there are none as a count of 0 ("the list has 0 rows").
+- Prefer a positive sentence. Say that there are none as a count of the case's own rows being 0 ("the lines containing "Foundation" count = 0").
 - A negative ("the page does not say ...") comes after a positive sentence about the same page, after the case's last open.
+- The application may already hold data no \`given:\` line made (demo data, an earlier case's rows). Find the case's rows by a
+  value its \`given:\` lines chose (a title, an imprint, a name) and compare them with each other: "the line containing "A"
+  comes before the line containing "B"" (a sentence about order may become a \`look:\`). Never a count of the whole list, nor a
+  row by its position in it, unless the ticket asks for that.
 - One thing per sentence: one subject and one expected value, so two things are two sentences.
 - An expected value is copied word for word from the ticket's own quoted text or use-case wording, with its case and
   punctuation. You never see the page, so never paraphrase ("waiting on a person" for "waiting on you"). Where the ticket gives
-  no exact words, check a fragment it does quote, a count, or ask a question about how it looks.`
+  no exact words, check a fragment it does quote, a count of the case's own rows, or ask a question about how it looks.`
 
 export const RULES = `A step is one of these forms:
 - \`do: open /path\` or \`do: open /path at <W>×<H>\`: navigate to a path on the application.
