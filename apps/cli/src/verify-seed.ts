@@ -615,8 +615,6 @@ export function verifySeed(
               catch: (e) => e,
             }).pipe(Effect.ignore),
           )
-          // Set when the proof's first command is about to run: before it the environment's end stops everything.
-          let commandsBegun = false
           // Owned the moment it exists, so an interruption while the start waits for readiness still stops it.
           let live: Scope.Closeable | null = null
           yield* Effect.addFinalizer(() => (live === null ? Effect.void : Scope.close(live, Exit.void)))
@@ -635,10 +633,7 @@ export function verifySeed(
               },
               onExit: (failure) => {
                 died = failure
-                // A step the environment's end interrupts may already have streamed its answer: a proof's commands are let
-                // finish (the deadline bounds them) so that a wrong step is not discarded as a seed that was never tried.
-                // Until the first command runs there is no answer to keep, and the start and the params call are stopped.
-                if (options.prove !== true || !commandsBegun) abort.abort()
+                abort.abort()
               },
             })
             .pipe(Effect.provideService(Scope.Scope, scope))
@@ -710,18 +705,9 @@ export function verifySeed(
             },
             onLogLost: (message) => {
               logLost ??= message
-              // A proof is five shell calls and no model: the answers it reads are the diagnosis the log would have
-              // kept, so it is let finish. Stopping it here would drop the answer a streamed step had just given, and
-              // a wrong step would be read as a seed that was never tried.
-              if (options.prove !== true) abort.abort()
+              abort.abort()
             },
-            wrapShell: (shell) => {
-              const watched = watchedShell(world)(shell)
-              return (command, o) => {
-                commandsBegun = true
-                return watched(command, o)
-              }
-            },
+            wrapShell: watchedShell(world),
             report: (event) => {
               const p = printOf(world).out
               world.log(
@@ -818,30 +804,6 @@ export function verifySeed(
           if (!('end' in summary)) {
             world.err(summary.message)
             return 2
-          }
-          // A seeds.log that could not be written, or an environment that ended mid-proof, leaves the run broken, not the
-          // answer: a step the proof saw answered wrong is still said, or it is lost with them and nothing goes back to
-          // the agent.
-          const answered = summary.results[0]
-          const lostLog = logLost as string | null
-          const gone = died as EnvironmentFailed | null
-          if (
-            options.prove === true &&
-            (lostLog !== null || gone !== null) &&
-            sandboxDown === null &&
-            unavailable === null &&
-            summary.end !== 'interrupted' &&
-            answered?.status === 'failed'
-          ) {
-            const pe = printOf(world).err
-            if (gone !== null) {
-              world.err(`${pe.fail('environment failure')}: ${gone.step} — ${gone.message}`)
-              if (gone.tail !== '') world.err(pe.gutter(gone.tail))
-            }
-            if (lostLog !== null)
-              world.err(`seeds.log could not be written, so the record of the seed is incomplete: ${lostLog}`)
-            world.log(`${printOf(world).out.fail('did not take')}: ${answered.message ?? 'no reason given'}`)
-            return 1
           }
           const refusal = reason()
           if (refusal !== null) return refusal

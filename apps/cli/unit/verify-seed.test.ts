@@ -304,7 +304,7 @@ describe('what happens after the seed', () => {
     expect(t.seen.err.join('\n')).toContain('the model did not answer')
   })
 
-  it('a proof whose step 4 answered wrong while seeds.log could not be written still says the step, and exits 1', async () => {
+  it('a proof whose step 4 answered wrong while seeds.log could not be written is stopped as any run is: exits 2, with no wrong step said', async () => {
     const withParams = {
       list: () => Effect.succeed(['/repo/seeds/empty-cart']),
       read: () =>
@@ -344,12 +344,12 @@ describe('what happens after the seed', () => {
     const code = await Effect.runPromise(
       verifySeed(options({ name: 'empty-cart', prove: true, hold: false }), t.world, t.parts),
     )
-    expect(code).toBe(1)
-    expect(t.seen.out.join('\n')).toContain('did not take: step 4 — taken-if with params no line has made')
+    expect(code).toBe(2)
+    expect(t.seen.out.join('\n')).not.toContain('did not take:')
     expect(t.seen.err.join('\n')).toContain('seeds.log could not be written')
   })
 
-  it('a proof whose environment ends after step 4 streamed taken: true still says the step, and exits 1', async () => {
+  it('a proof whose environment ends after step 4 is stopped as any run is: exits 2, with no wrong step said', async () => {
     const withParams = {
       list: () => Effect.succeed(['/repo/seeds/empty-cart']),
       read: () =>
@@ -390,8 +390,8 @@ describe('what happens after the seed', () => {
     const code = await Effect.runPromise(
       verifySeed(options({ name: 'empty-cart', prove: true, hold: false }), t.world, t.parts),
     )
-    expect(code).toBe(1)
-    expect(t.seen.out.join('\n')).toContain('did not take: step 4 — taken-if with params no line has made')
+    expect(code).toBe(2)
+    expect(t.seen.out.join('\n')).not.toContain('did not take:')
     expect(t.seen.err.join('\n')).toContain('environment failure: start — exited with 1')
   })
 

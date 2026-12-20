@@ -111,6 +111,8 @@ const harness = (
     seedCodes?: number[]
     /** The wrong step is printed whatever the exit, as a proof does before a later error (a state file that will not write). */
     seedSaysWrong?: boolean
+    /** A line the proof complained of on `err`, as the reason it could not be proven. */
+    seedComplaint?: string
     answers?: boolean[]
     recipe?: string | null
     files?: Record<string, string>
@@ -256,11 +258,12 @@ const harness = (
           reset: null,
         }
       })) as unknown as InitParts['startEnvironment'],
-    trySeed: (_seed, _draft, _facts, _name, _tally, _abort, said) =>
+    trySeed: (_seed, _draft, _facts, _name, _tally, _abort, said, complained) =>
       Effect.sync(() => {
         const code = codes.length > 1 ? codes.shift()! : codes[0]!
         if (code === 1 || over.seedSaysWrong === true)
           said?.('did not take: step 4 — taken-if with params no line has made answered {"taken":true}')
+        if (over.seedComplaint !== undefined) complained?.(over.seedComplaint)
         return code
       }),
     readRecipe: (path) => Effect.succeed(w.files.get(path) ?? null),
@@ -412,12 +415,13 @@ describe('a draft that starts', () => {
     expect(w.out.join('\n')).toContain('the draft above is for copying')
   })
 
-  it('a seed that is never proven is not written, and the agent was sent the wrong step each time', async () => {
+  it('a seed that is never proven is written with a note naming the step, and the agent was sent it each time', async () => {
     const { w, run } = harness({ seedCode: 1 })
     await run()
     expect(w.out.join('\n')).toContain('✗ seed empty was not proven after 3 tries')
-    expect(w.files.has(seedPath)).toBe(false)
-    expect(adds(w).flatMap((c) => c.args)).not.toContain('e2e/seeds/empty/SEED.md')
+    expect(w.files.get(seedPath)).toContain(
+      '> Note: `lingtai verify init` tried this seed and a step answered wrong: step 4 — taken-if with params no line has made answered {"taken":true}.',
+    )
     const seedAsks = w.asked.filter((a) => a.runId.endsWith('-seed'))
     expect(seedAsks).toHaveLength(3)
     expect(seedAsks[1]!.prompt).toContain('step 4 — taken-if with params no line has made answered {"taken":true}')
@@ -437,27 +441,44 @@ describe('a draft that starts', () => {
     expect(w.files.get(seedPath)).not.toContain('> Note:')
   })
 
-  it('a seed answered wrong and then not triable is not written, though one never answered wrong would be', async () => {
+  it('a seed answered wrong and then stopped during the proof is written with could not be proven', async () => {
     const { w, run } = harness({ seedCodes: [1, 2], seeds: [seedWith('FIRST DRAFT'), seedWith('SECOND DRAFT')] })
     await run()
-    expect(w.out.join('\n')).toContain('could not be tried after a step answered wrong')
-    expect(w.files.has(seedPath)).toBe(false)
-    expect(adds(w).flatMap((c) => c.args)).not.toContain('e2e/seeds/empty/SEED.md')
+    expect(w.out.join('\n')).toContain('could not be proven')
+    expect(w.files.get(seedPath)).toContain('SECOND DRAFT')
+    expect(w.files.get(seedPath)).toContain('tried this seed and it could not be proven.')
+    expect(w.files.get(seedPath)).not.toContain('a step answered wrong')
   })
 
-  it('a step answered wrong and then an error (exit 2) is still the wrong step: sent back, and not written', async () => {
+  it('a step answered wrong and then an error (exit 2) is still the wrong step: sent back, and written with its note', async () => {
     const { w, run } = harness({ seedCode: 2, seedSaysWrong: true })
     await run()
-    expect(w.files.has(seedPath)).toBe(false)
+    expect(w.asked.filter((a) => a.runId.endsWith('-seed'))).toHaveLength(3)
     expect(w.out.join('\n')).toContain('was not proven')
-    expect(w.out.join('\n')).not.toContain('will be written with a note')
-    expect(adds(w).flatMap((c) => c.args)).not.toContain('e2e/seeds/empty/SEED.md')
+    expect(w.files.get(seedPath)).toContain('tried this seed and a step answered wrong: step 4')
   })
 
-  it('a seed that could not be tried is still written with the note in its body', async () => {
+  it('a refused redraft writes the draft that was tried, with the note for the step it answered wrong', async () => {
+    const { w, run } = harness({ seedCode: 1, seeds: [seedWith('FIRST DRAFT'), { name: 'empty' }] })
+    await run()
+    expect(w.out.join('\n')).toContain("the agent's next draft was refused")
+    expect(w.files.get(seedPath)).toContain('FIRST DRAFT')
+    expect(w.files.get(seedPath)).toContain('tried this seed and a step answered wrong: step 4')
+  })
+
+  it('a seed that could not be proven is written with the note and the first line of the reason', async () => {
+    const { w, run } = harness({ seedCode: 2, seedComplaint: 'environment failure: start — exited with 1\nboom' })
+    await run()
+    expect(w.files.get(seedPath)).toContain(
+      '> Note: `lingtai verify init` tried this seed and it could not be proven: environment failure: start — exited with 1.',
+    )
+    expect(w.files.get(seedPath)).not.toContain('boom')
+  })
+
+  it('a seed that could not be proven and said nothing is written with the note and no reason', async () => {
     const { w, run } = harness({ seedCode: 2 })
     await run()
-    expect(w.files.get(seedPath)).toContain('> Note: `lingtai verify init` tried this seed and it could not be tried')
+    expect(w.files.get(seedPath)).toContain('tried this seed and it could not be proven.')
   })
 })
 
