@@ -150,6 +150,9 @@ export const seedAtFault = (log: string, quote: string): string | null => {
 /** A shell word in single quotes, so a sentence with `"`, `$` or a backtick pastes whole. */
 const shellQuoted = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`
 
+/** A name as one shell word: bare where it is plainly safe, quoted otherwise, so `web local` stays one argument. */
+const shellWord = (text: string): string => (/^[A-Za-z0-9_./:@%+=-]+$/.test(text) ? text : shellQuoted(text))
+
 /**
  * The body of the held bug ticket for a seed (#1883): the project's own seed, which one, where it lives and how to try it.
  * It keeps `evidenceRows`, so `isSameFailure` reads it as it reads the generic body, and an old body matches a new filing.
@@ -162,8 +165,10 @@ export function seedBody(l: ToolingLine, attempt: string, seedsDir: string, faul
   const command = [
     'lingtai seed run',
     shellQuoted(sentence),
-    ...(stepSeed === null ? [] : ['--name', stepSeed]),
-    ...(l.environment === '' ? [] : ['--env', l.environment]),
+    ...(stepSeed === null ? [] : ['--name', shellWord(stepSeed)]),
+    ...(l.environment === '' ? [] : ['--env', shellWord(l.environment)]),
+    // Without --here the run is cut from the base branch as pushed, which would not carry the repaired local seed.
+    '--here',
   ].join(' ')
   const where =
     name === null

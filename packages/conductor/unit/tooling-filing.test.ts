@@ -357,7 +357,7 @@ describe("a seed line is the project's own seed (#1883)", () => {
     expect(name).toBe('book')
     const body = seedBody(chain, '1821', 'e2e/seeds', name)
     expect(body).toContain('`e2e/seeds/book/`')
-    expect(body).toContain("lingtai seed run 'a copy of the book Foundation' --name bookinstance --env web")
+    expect(body).toContain("lingtai seed run 'a copy of the book Foundation' --name bookinstance --env web --here")
     expect(body).toContain('five answers')
     expect(body).not.toContain('pnpm')
   })
@@ -375,6 +375,11 @@ describe("a seed line is the project's own seed (#1883)", () => {
     expect(none).toContain("a seed of the project's")
     expect(none).toContain('`seeds.log`')
     expect(none).not.toContain('--name')
+  })
+
+  it('tries the local seed with --here, and quotes an environment name with a space', () => {
+    const body = seedBody({ ...chain, environment: 'web local' }, '1', 'e2e/seeds', 'book')
+    expect(body).toContain("--env 'web local' --here")
   })
 
   it('quotes a sentence with a single quote', () => {

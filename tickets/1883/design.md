@@ -34,7 +34,8 @@ Three files carry the change. Nothing in `packages/verify` changes.
 
 ## Decisions the ticket leaves open
 
-- **The try command also takes `--env`.** `lingtai seed run` requires `--env` "when the recipe has more than one environment" (`apps/cli/src/commands.ts:657`). The line already carries `environment`, so the command is `lingtai seed run '<sentence>' --name <step's seed> --env <environment>`, with `--env` left out when `environment` is `''`.
+- **The try command also takes `--env`.** `lingtai seed run` requires `--env` "when the recipe has more than one environment" (`apps/cli/src/commands.ts:657`). The line already carries `environment`, so the command is `lingtai seed run '<sentence>' --name <step's seed> --env <environment> --here`, with `--env` left out when `environment` is `''`.
+  - `--here` is always there: without it `seed run` cuts a worktree from the base branch as pushed and runs the unchanged seed, so a repaired local seed would never be tried. `--name` and `--env` values are single-quoted unless they hold only plain characters, so an environment `web local` stays one argument.
   - Follow the CLI's usage order, sentence first (`commands.ts:656`), rather than the ticket's `--name … "<sentence>"` order.
   - Quote the sentence with single quotes, escaping `'` as `'\''`. A cases sentence can contain `"`, `$` or a backtick, and a double-quoted copy would break when pasted.
   - Put the command in a fenced block, not inline code. Inline backticks break if the sentence contains a backtick.
