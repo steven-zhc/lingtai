@@ -31,7 +31,7 @@ function sourceFiles(dir: string): string[] {
     if (entry.name === 'node_modules') continue
     const path = join(dir, entry.name)
     if (entry.isDirectory()) out.push(...sourceFiles(path))
-    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.d\.ts$/.test(entry.name)) out.push(path)
+    else if (/\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(path)
   }
   return out
 }
