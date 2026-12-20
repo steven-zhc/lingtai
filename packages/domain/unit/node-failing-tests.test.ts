@@ -79,6 +79,25 @@ describe('node --test paths and invocations (#1920)', () => {
   })
 })
 
+describe('node --test report boundaries and fail 0 (#1920)', () => {
+  const ok = `${tree.replace(/✖/g, '✔')}${summary(0).split('\n').slice(0, -3).join('\n')}\n`
+  it('is null when a fail 0 invocation failed on a coverage threshold', () => {
+    const cov = `${ok}\nError: 66.67% line coverage does not meet threshold of 100%\n`
+    expect(failingTestsOf([run(1, block('a.mjs:1:1', 'a')), cov].join('\n'))).toBeNull()
+    const cancelled = ok.replace('ℹ cancelled 0', 'ℹ cancelled 1')
+    expect(failingTestsOf([run(1, block('a.mjs:1:1', 'a')), cancelled].join('\n'))).toBeNull()
+  })
+  it("keeps the next invocation's tree out of an earlier finding", () => {
+    const out = [run(1, block('first.mjs:1:1', 'one')), run(1, block('second.mjs:1:1', 'two'))].join('\n')
+    const v = flakyVerdict({ command: 'x', first: out, diffPaths: ['src/x.ts'] })
+    expect(v.passed).toBe(true)
+    if (v.passed) {
+      expect(v.findings[0]!.failureScenario).toContain('Error: boom')
+      expect(v.findings[0]!.failureScenario).not.toContain('Book Routes')
+    }
+  })
+})
+
 describe('flakyVerdict on node --test output', () => {
   const first = run(1, block('test/a.mjs:3:1', 'Routes'))
   it('lets it through when the file is not in the diff, with the block as the finding body', () => {

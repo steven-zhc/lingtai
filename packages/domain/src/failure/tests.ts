@@ -96,6 +96,12 @@ export function nodeFailuresOf(output: string, cwd?: string): NodeFailure[] | nu
     const headerAt = lines.findIndex((l, i) => i > summaryAt && i < end && /^\s*✖ failing tests:\s*$/.test(l))
     if (headerAt < 0) {
       if (count > 0) return null
+      // `fail 0` is not "the invocation passed": a cancelled test or a coverage threshold fails it with no block.
+      // Only a section that says `cancelled 0` and carries no threshold complaint adds nothing.
+      const own = lines.slice(summaryAt, end)
+      const clean =
+        own.some((l) => /^\s*ℹ cancelled 0\s*$/.test(l)) && !own.some((l) => /does not meet|threshold/i.test(l))
+      if (!clean) return null
       continue
     }
     const starts: number[] = []
@@ -109,10 +115,16 @@ export function nodeFailuresOf(output: string, cwd?: string): NodeFailure[] | nu
       if (loc === null || named === null) return null
       const file = fileOfLocation(loc[1] as string, cwd)
       if (file === null) return null
-      const block = lines
-        .slice(at, (starts[k + 1] as number | undefined) ?? end)
-        .join('\n')
-        .trimEnd()
+      // A block is its `test at` and `✖` lines and what is indented under them; a line at column 0 after that
+      // (the next invocation's tree, a coverage message) is not this test's.
+      let blockEnd = (starts[k + 1] as number | undefined) ?? end
+      for (let i = at + 2; i < blockEnd; i++) {
+        if (/^\S/.test(lines[i] as string)) {
+          blockEnd = i
+          break
+        }
+      }
+      const block = lines.slice(at, blockEnd).join('\n').trimEnd()
       const entry = `${file} > ${named[1] as string}`
       if (!failures.some((f) => f.entry === entry)) failures.push({ entry, block })
     }
