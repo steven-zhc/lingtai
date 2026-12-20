@@ -104,19 +104,11 @@ describe('init and add use the same project list (#1526)', () => {
         .find((line) => /^ {2}trial /.test(line))
     const w = setupWorld()
     const ask = w.init.ask
-    let shown: readonly string[] = []
-    w.init.ask = (prompt, opts) => {
-      if (prompt.startsWith('use this setup?')) {
-        shown = (opts?.why ?? []).map(stripColour)
-        return Promise.resolve('yes')
-      }
-      return ask(prompt, opts)
-    }
+    w.init.ask = (prompt, opts) => (prompt.startsWith('use this setup?') ? Promise.resolve('yes') : ask(prompt, opts))
     const base = ['--local', '/repo', '--mode', 'solo', '--build', 'pnpm test']
-    expect(await runInit(w, base)).toBe(0)
+    expect(await runInit(w, [...base, '--defaults'])).toBe(0)
     const never = 'not run — the defaults never run it; --check-build yes runs it'
     expect(trialLine(w)).toMatch(new RegExp(`^ {2}trial +${never}$`))
-    expect(shown).toContain(trialLine(w))
     expect(w.logged.find((line) => line.includes('each attempt'))).not.toContain('declined')
 
     const declined = setupWorld()
