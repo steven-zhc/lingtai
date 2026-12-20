@@ -134,7 +134,7 @@ export function reservedNameRefusal(name: string): string | null {
   const lower = name.toLowerCase()
   const folder = Object.keys(HOME_FOLDERS).find((f) => f === lower)
   if (folder === undefined) return null
-  return `${name} cannot be a project's name — ${folder} is a folder of the Lingtai home, which holds ${HOME_FOLDERS[folder]}, and a project's recipe lives in a folder of its own name there. Nothing was written`
+  return `${name} cannot be a project's name — ${folder} is a folder of the Lingtai home, which holds ${HOME_FOLDERS[folder]}, and a project's recipe lives in a folder of its own name there`
 }
 
 /** What `lingtai add` says of a project that is already added: where it is edited. */

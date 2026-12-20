@@ -1185,4 +1185,8 @@ describe('a project named after a folder of the home is refused before anything 
     expect(reservedNameRefusal('env-tools')).toBeNull()
     expect(reservedNameRefusal('repos2')).toBeNull()
   })
+
+  it('does not claim nothing was written: init saves machine settings before it reaches a project', () => {
+    expect(reservedNameRefusal('env')).not.toMatch(/nothing was written/i)
+  })
 })
