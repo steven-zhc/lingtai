@@ -51,6 +51,38 @@ export const CASES_CHECK_ANSWER_JSON_SCHEMA = {
 } as const
 
 /**
+ * What the small model answers when asked which steps of the cases check each claim of the ticket's use cases (#1885):
+ * for every use case, its claims as copied from its text, each with the lines of the cases that check it.
+ */
+export const COVERAGE_ANSWER_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    useCases: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          claims: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { claim: { type: 'string' }, lines: { type: 'array', items: { type: 'integer' } } },
+              required: ['claim', 'lines'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['title', 'claims'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['useCases'],
+  additionalProperties: false,
+} as const
+
+/**
  * What the cases agent answers in a fix round after a red `verify:` (#1714): *the cases stand*, or the lines it
  * changes, each quoting the ticket, or the lines whose translation is wrong. One flat object, since a runtime's forced tool call takes an object at the root.
  */
@@ -128,6 +160,7 @@ export const ANSWER_SCHEMAS = {
   linesJudge: (causes: readonly string[]) => linesJudgeJsonSchemaFor(causes),
   casesReview: () => CASES_REVIEW_ANSWER_JSON_SCHEMA,
   casesCheck: () => CASES_CHECK_ANSWER_JSON_SCHEMA,
+  coverage: () => COVERAGE_ANSWER_JSON_SCHEMA,
   ticketFile: () => TICKET_FILE_ANSWER_JSON_SCHEMA,
   review: () => REVIEW_ANSWER_JSON_SCHEMA,
   triage: () => TRIAGE_ANSWER_JSON_SCHEMA,

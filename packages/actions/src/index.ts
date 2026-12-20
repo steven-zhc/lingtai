@@ -68,6 +68,7 @@ export {
   acceptancePortDepsFrom,
   casesTextOf,
   translationOf,
+  readCoverage,
   type AcceptanceActionDeps,
   type AcceptancePortDeps,
   type ListedSeed,

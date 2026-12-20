@@ -120,5 +120,10 @@ export function applyEdits(cases: string, edits: readonly CaseEdit[], body: stri
 export const CASES_CHANGE_TRAILER = 'lingtai-cases-change: '
 
 /** The message of a round's commit: the subject, and the changed lines with the sentences quoted for them. */
-export const roundMessage = (subject: string, edits: readonly CaseEdit[]): string =>
-  `${subject}\n\n${CASES_CHANGE_TRAILER}${JSON.stringify(edits)}\n`
+export const roundMessage = (subject: string, edits: readonly CaseEdit[], coverage?: string | null): string =>
+  `${subject}\n\n${CASES_CHANGE_TRAILER}${JSON.stringify(edits)}\n${
+    coverage == null || coverage === '' ? '' : `${CASES_COVERAGE_TRAILER}${JSON.stringify(coverage)}\n`
+  }`
+
+/** The trailer a round's commit carries what coverage said of it in (#1885), so a recovered commit still says it. */
+export const CASES_COVERAGE_TRAILER = 'lingtai-cases-coverage: '

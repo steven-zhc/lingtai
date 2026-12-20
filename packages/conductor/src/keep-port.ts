@@ -26,7 +26,13 @@ import { randomUUID } from 'node:crypto'
  * add, or a commit whose parent is not that HEAD, is undone and refused — so a commit made after the last read is
  * never the one that is overwritten.
  */
-import { CASES_CHANGE_TRAILER, casesAnsweredSubject, casesRoundSubject, type WhoWrote } from '@lingtai/actions'
+import {
+  CASES_CHANGE_TRAILER,
+  CASES_COVERAGE_TRAILER,
+  casesAnsweredSubject,
+  casesRoundSubject,
+  type WhoWrote,
+} from '@lingtai/actions'
 import { stepsPathBeside, type CaseEdit } from '@lingtai/domain'
 import { Effect, Result } from 'effect'
 
@@ -171,7 +177,10 @@ export function makeKeep(options: KeepPortOptions) {
  * `{ unreadable }` — and so is a round's own commit whose lines are missing or malformed — because answering `null`
  * would review the already-changed cases as the first and leave the change out of the PR.
  */
-export type RoundChange = { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null
+export type RoundChange =
+  | { readonly edits: readonly CaseEdit[]; readonly note?: string }
+  | { readonly unreadable: string }
+  | null
 
 export function makeRoundChange(git: GitHere, issue: string) {
   return (path: string, round: number, answered?: string): Effect.Effect<RoundChange> =>
@@ -207,7 +216,18 @@ export function makeRoundChange(git: GitHere, issue: string) {
       }
       // No head is answered: the commit is the round's, not the branch's tip, and a fixer resumed after it has
       // committed on top.
-      return { edits }
+      // What coverage said of the round's cases, if it said anything: a recovered commit must carry it on (#1885).
+      const said = body.success.split('\n').find((l) => l.startsWith(CASES_COVERAGE_TRAILER))
+      let note: string | undefined
+      if (said !== undefined) {
+        try {
+          const n: unknown = JSON.parse(said.slice(CASES_COVERAGE_TRAILER.length))
+          if (typeof n === 'string' && n !== '') note = n
+        } catch {
+          return { unreadable: "the round's commit does not carry its coverage note readably" }
+        }
+      }
+      return note === undefined ? { edits } : { edits, note }
     })
 }
 

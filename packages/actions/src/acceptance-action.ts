@@ -1,5 +1,13 @@
 import { runtimeVersionOfEffect, type RunOutcome } from '@lingtai/agent'
-import { ANSWER_SCHEMAS, composePrompt, type CaseEdit, type PromptPart, type TranslatedStep } from '@lingtai/domain'
+import {
+  ANSWER_SCHEMAS,
+  composePrompt,
+  useCasesOf,
+  type CaseEdit,
+  type PromptPart,
+  type TranslatedStep,
+  type UseCaseText,
+} from '@lingtai/domain'
 /**
  * The `acceptance:` action: **an agent writes the ticket's acceptance cases from its body, and it is committed
  * alone** (0132 §7, #1646).
@@ -151,7 +159,10 @@ export interface AcceptancePortDeps {
 }
 
 /** What reading a round's already-committed change answers: it, none, or that it could not be read. */
-export type RoundChangeAnswer = { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null
+export type RoundChangeAnswer =
+  | { readonly edits: readonly CaseEdit[]; readonly note?: string }
+  | { readonly unreadable: string }
+  | null
 
 /** `AcceptancePortDeps` with promises, as every other kind's deps are handed to `actionPortDepsFrom`. */
 export interface AcceptanceActionDeps {
@@ -430,6 +441,97 @@ function refusalsText(refusals: readonly { line: number | null; text: string; re
     .join('\n')
 }
 
+/** A claim of a ticket's use case that no step of the cases checks (#1885). */
+export type Uncovered = { readonly title: string; readonly claim: string }
+
+/** The coverage call's result: the claims no step checks, or why the call could not say. */
+export type CoverResult =
+  | { readonly ok: true; readonly uncovered: readonly Uncovered[]; readonly spent: ActionSpent | null }
+  | { readonly ok: false; readonly why: string; readonly spent: ActionSpent | null }
+
+const COVERAGE_REASON =
+  "the use case says this and no step checks it: check it among the case's own rows, or ask it as a look:"
+
+/** What the send-back quotes: the claim, with no line (it is about the file, not one line of it). */
+export const coverageRefusals = (uncovered: readonly Uncovered[]): Refusal[] =>
+  uncovered.map((u) => ({ line: null, text: u.claim, reason: COVERAGE_REASON }))
+
+/** The prompt of the coverage call: which steps check each claim of each use case. */
+export function coveragePrompt(useCases: readonly UseCaseText[], numberedCases: string): string {
+  const entries = useCases.map((u) => `### ${u.title}\n${u.text}`).join('\n\n')
+  return [
+    "You check that a file of acceptance cases still checks everything a ticket's use cases say. You change nothing.",
+    '',
+    "The ticket's use cases:",
+    '',
+    entries,
+    '',
+    'The cases file, each line numbered:',
+    '',
+    numberedCases,
+    '',
+    'For each use case, list its claims: each thing its text says that a page could show or do, as a phrase copied',
+    "word for word from that use case's text. For each claim list the numbers of the lines whose steps check it.",
+    '',
+    '- A `look:` line counts as checking a claim.',
+    '- A `given:` line sets up state and checks nothing: never list it.',
+    '- A claim no line checks has an empty `lines`.',
+    '- Be lenient: a line that is about the claim, even loosely, checks it.',
+    '',
+    'Answer through the schema and nothing else.',
+  ].join('\n')
+}
+
+/**
+ * The claims of the answer that no step checks, or `null` where it cannot be read. **The code reads, not the model**: a
+ * claim counts only if it is found in its own use case's text, and a line counts only if it is the line of a step that
+ * is not a `given:`.
+ */
+export function readCoverage(
+  structured: unknown,
+  useCases: readonly UseCaseText[],
+  checkingLines: ReadonlySet<number>,
+): Uncovered[] | null {
+  if (typeof structured !== 'object' || structured === null) return null
+  const answered = (structured as { useCases?: unknown }).useCases
+  if (!Array.isArray(answered)) return null
+  const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
+  const out: Uncovered[] = []
+  const seen = new Set<string>()
+  // **A use case the answer did not assess is not a use case that is covered**: it counts only once an entry of its own
+  // lists a claim found in its text. An empty answer, or an omitted entry, is an answer the check cannot read.
+  const assessed = new Set<UseCaseText>()
+  for (const entry of answered as unknown[]) {
+    if (typeof entry !== 'object' || entry === null) return null
+    const { title, claims } = entry as { title?: unknown; claims?: unknown }
+    if (typeof title !== 'string' || !Array.isArray(claims)) return null
+    const ticket = useCases.find((u) => norm(u.title) === norm(title))
+    if (ticket === undefined) continue
+    for (const c of claims as unknown[]) {
+      if (typeof c !== 'object' || c === null) return null
+      const { claim, lines } = c as { claim?: unknown; lines?: unknown }
+      if (typeof claim !== 'string' || !Array.isArray(lines)) return null
+      if (!quoteInBody(ticket.text, claim)) continue
+      assessed.add(ticket)
+      if ((lines as unknown[]).some((l) => typeof l === 'number' && checkingLines.has(l))) continue
+      const key = `${ticket.title}\u0000${norm(claim)}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({ title: ticket.title, claim: claim.replace(/\s+/g, ' ').trim() })
+    }
+  }
+  if (useCases.some((u) => !assessed.has(u))) return null
+  return out
+}
+
+/** What the action says of coverage: one line per unchecked claim, or that the check could not run, or nothing. */
+export function coverageNote(result: CoverResult | null): string | null {
+  if (result === null) return null
+  if (!result.ok) return `the coverage check could not run: ${result.why}`
+  if (result.uncovered.length === 0) return null
+  return result.uncovered.map((u) => `use case "${u.title}": "${u.claim}" has no step`).join('\n')
+}
+
 /** Two runs' spend as one. */
 function sumSpent(first: ActionSpent, second: ActionSpent | undefined): ActionSpent {
   if (second === undefined) return first
@@ -651,7 +753,9 @@ export function makeAcceptanceAction(
             }
             return {
               verdict: 'passed',
-              evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them`,
+              evidence: boundedEvidence(
+                `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them${already.note === undefined ? '' : `\n${already.note}`}`,
+              ),
               findings: [],
               reviewed: { round, answer: { _tag: 'change', edits: [...already.edits] } },
               translated: kept.translated,
@@ -684,7 +788,9 @@ export function makeAcceptanceAction(
             }
             return {
               verdict: 'passed',
-              evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} to the answer ${answerKey}, and committed them`,
+              evidence: boundedEvidence(
+                `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} to the answer ${answerKey}, and committed them${already.note === undefined ? '' : `\n${already.note}`}`,
+              ),
               findings: [],
               translated: kept.translated,
             }
@@ -906,6 +1012,70 @@ export function makeAcceptanceAction(
               spent: spentHere as ActionSpent | null,
             }
           })
+        /** The ticket's `## Use cases` as it is now (never `deps.brief`, which a label can set): none means no coverage call. */
+        const ticketUseCases = useCasesOf(issue.body)
+        // One small-model call beside the form check (#1885): which steps check each claim of the ticket's use cases.
+        // It never fails the cases: an interrupt propagates as the form check's does, any other failure is `ok: false`
+        // and is said in the evidence. `null` is no call, where the ticket has no use cases.
+        // **A cancelled run commits nothing** (#1885): a runtime reports an abort as an outcome and not as an interrupt,
+        // so where the caller's signal has fired the step is interrupted here, as a pause or a drain is.
+        const stopIfAborted = Effect.suspend(() => (context.signal?.aborted === true ? Effect.interrupt : Effect.void))
+        const coverCases = (id: string, text: string, useCases: readonly SentenceUseCase[]) =>
+          Effect.gen(function* () {
+            if (ticketUseCases === null) return null
+            const numbered = text
+              .split(/\r?\n/)
+              .map((l, i) => `${i + 1}: ${l}`)
+              .join('\n')
+            const outcome = yield* agent.runtime
+              .run({
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+                runId: id,
+                cwd,
+                prompt: coveragePrompt(ticketUseCases, numbered),
+                model: deps.checkModel,
+                settingsPath: agent.settingsPath,
+                ...(agent.sandboxFor === undefined
+                  ? {}
+                  : yield* agent.sandboxFor(id, cwd, {
+                      step: STEP,
+                      action: spec.name,
+                      runtime: agent.runtime.capabilities.id,
+                    })),
+                log: context.log,
+                env: context.env,
+                outputSchema: ANSWER_SCHEMAS.coverage(),
+                limits: { wallMs: 120_000, usd: 0.5 },
+              })
+              .pipe(
+                Effect.catchCause((cause): Effect.Effect<RunOutcome> => {
+                  if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause as Cause.Cause<never>)
+                  return Effect.succeed(noRun(messageOfCause(cause)))
+                }),
+              )
+            const spentHere = spentOf(outcome, agent.runtime)
+            if (outcome.failure?.kind === 'aborted') return yield* Effect.interrupt
+            yield* stopIfAborted
+            if (outcome.failure !== null) {
+              return {
+                ok: false as const,
+                why: `${outcome.failure.kind}: ${outcome.failure.detail}`,
+                spent: spentHere as ActionSpent | null,
+              }
+            }
+            const checking = new Set(
+              useCases.flatMap((u) => u.steps.flatMap((st) => (st.kind === 'sentence' ? [st.line] : []))),
+            )
+            const uncovered = readCoverage(outcome.structured, ticketUseCases, checking)
+            if (uncovered === null) {
+              return {
+                ok: false as const,
+                why: 'the answer was not one the check reads, or did not assess every use case',
+                spent: spentHere as ActionSpent | null,
+              }
+            }
+            return { ok: true as const, uncovered, spent: spentHere as ActionSpent | null }
+          })
         /** Every sentence line of the cases: what a first writing asks the check to translate. */
         const allSentenceLines = (useCases: readonly SentenceUseCase[]): number[] =>
           useCases.flatMap((u) => u.steps.flatMap((st) => (st.kind === 'sentence' ? [st.line] : [])))
@@ -1002,9 +1172,12 @@ export function makeAcceptanceAction(
             head: string | undefined,
             entries: readonly StepEntry[],
             spentHere?: ActionSpent,
+            note?: string | null,
           ): ActionResult => ({
             verdict: 'passed',
-            evidence: `changed ${edits.length} line${edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} ${answeredCases ? `to the answer ${answerKey}` : `in round ${round}, each quoting the ticket`}, and committed them`,
+            evidence: boundedEvidence(
+              `changed ${edits.length} line${edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} ${answeredCases ? `to the answer ${answerKey}` : `in round ${round}, each quoting the ticket`}, and committed them${note == null ? '' : `\n${note}`}`,
+            ),
             findings: [],
             ...(answeredCases ? {} : { reviewed: { round, answer: { _tag: 'change' as const, edits: [...edits] } } }),
             translated: translatedOf(entries),
@@ -1017,6 +1190,7 @@ export function makeAcceptanceAction(
             edits: readonly CaseEdit[],
             spentHere: ActionSpent,
             entries: readonly StepEntry[],
+            note: string | null = null,
           ) =>
             Effect.gen(function* () {
               const after = yield* deps.whoWrote(path)
@@ -1038,6 +1212,7 @@ export function makeAcceptanceAction(
                 message: roundMessage(
                   answeredCases ? casesAnsweredSubject(issue.ref, answerKey) : casesRoundSubject(issue.ref, round),
                   edits,
+                  note,
                 ),
               })
               if ('notKept' in kept) {
@@ -1048,7 +1223,7 @@ export function makeAcceptanceAction(
                   spent: spentHere,
                 } satisfies ActionResult
               }
-              return changed(edits, kept.head, entries, spentHere)
+              return changed(edits, kept.head, entries, spentHere, note)
             })
           const current = yield* deps.read(path)
           if (current === null) {
@@ -1212,6 +1387,9 @@ export function makeAcceptanceAction(
           const parsedNow = parseAgainst(applied.text, seedsRead.names)
           let refusedNow: readonly Refusal[] | null = parsedNow.ok ? null : parsedNow.refusals
           let entriesNow: StepEntry[] = []
+          // Claims of the ticket's use cases no step checks (#1885): sent back only where the form check passed and a
+          // person's answer is not what is being applied (an edit restoring a claim must quote the answer).
+          let coverNow: CoverResult | null = null
           if (parsedNow.ok) {
             const existing = yield* existingSteps
             const c = yield* checkCases(
@@ -1226,18 +1404,26 @@ export function makeAcceptanceAction(
             if (!c.ok) return notFinished(c.why, spentHere)
             refusedNow = c.refused
             entriesNow = mergeEntries(parsedNow.useCases, existing, c.added, true)
+            if (refusedNow === null) {
+              coverNow = yield* coverCases(rerunId(`${reviewId}:cover`, context), applied.text, parsedNow.useCases)
+              if (coverNow !== null) spentHere = addSpent(spentHere, coverNow.spent)
+            }
           }
-          if (refusedNow !== null) {
+          const coverSendBack =
+            refusedNow === null && !answeredCases && coverNow !== null && coverNow.ok && coverNow.uncovered.length > 0
+              ? coverNow.uncovered
+              : null
+          if (refusedNow !== null || coverSendBack !== null) {
             // One send-back with the refusals quoted, as the first writing has: the edits are the agent's to redo.
-            const retryPrompt = composePrompt([
-              ...partsOf(issue, (i) => promptOf(i, current, translatedNow)),
-              `\n## Your last answer was refused\n\nApplied to the cases it gave:\n\n${applied.text
-                .split('\n')
-                .map((l) => `    ${l}`)
-                .join(
-                  '\n',
-                )}\n\nWhich is refused:\n\n${refusalsText(refusedNow)}\n\nAnswer again, with the edits fixed.\n`,
-            ])
+            const appliedBlock = applied.text
+              .split('\n')
+              .map((l) => `    ${l}`)
+              .join('\n')
+            const sentText =
+              coverSendBack !== null
+                ? `\n## Your last answer left claims unchecked\n\nApplied to the cases it gave:\n\n${appliedBlock}\n\nThe edits pass the checks. The ticket's use cases say these, and no step checks them:\n\n${refusalsText(coverageRefusals(coverSendBack))}\n\nAnswer with edits that also check them, or \`stand\` to keep the edits as given.\n`
+                : `\n## Your last answer was refused\n\nApplied to the cases it gave:\n\n${appliedBlock}\n\nWhich is refused:\n\n${refusalsText(refusedNow ?? [])}\n\nAnswer again, with the edits fixed.\n`
+            const retryPrompt = composePrompt([...partsOf(issue, (i) => promptOf(i, current, translatedNow)), sentText])
             const retryId = rerunId(`${reviewId}:again`, context)
             const retried = yield* agent.runtime.run({
               ...(context.signal === undefined ? {} : { signal: context.signal }),
@@ -1274,9 +1460,22 @@ export function makeAcceptanceAction(
               },
               spent: spentHere,
             })
-            if (again === null) return refusedTwice(refusalsText(refusedNow))
-            if (again._tag === 'retranslate') return yield* retranslate(again.lines, spentHere, retryId)
-            if (again._tag === 'stand')
+            // **After a coverage-only send-back the first edits passed**, and anything but a passing change commits them
+            // with the note rather than dropping them (#1885): the unchecked claim is said, never a reason to lose a pass.
+            const coverageOnly = coverSendBack !== null
+            const keepFirst = () =>
+              Effect.gen(function* () {
+                // A second answer cut short by a cancel is not a second answer that failed: nothing is committed.
+                yield* stopIfAborted
+                return yield* keepEdits(applied.text, review.edits, spentHere, entriesNow, coverageNote(coverNow))
+              })
+            if (again === null) return coverageOnly ? yield* keepFirst() : refusedTwice(refusalsText(refusedNow ?? []))
+            if (again._tag === 'retranslate') {
+              if (coverageOnly) return yield* keepFirst()
+              return yield* retranslate(again.lines, spentHere, retryId)
+            }
+            if (again._tag === 'stand') {
+              if (coverageOnly) return yield* keepFirst()
               return stands(
                 answeredCases
                   ? `the cases agent answered stand, which is not a reply to a person's answer${again.why === '' ? '' : `: ${again.why}`}`
@@ -1286,11 +1485,21 @@ export function makeAcceptanceAction(
                 spentHere,
                 true,
               )
+            }
             const appliedAgain = applyEdits(current, again.edits, quoted)
-            if (!appliedAgain.ok) return stands(`the change was refused, ${appliedAgain.refused}`, spentHere)
-            if (leavesAsIs(appliedAgain.text)) return stands('the change left the cases as they were', spentHere)
+            if (!appliedAgain.ok) {
+              if (coverageOnly) return yield* keepFirst()
+              return stands(`the change was refused, ${appliedAgain.refused}`, spentHere)
+            }
+            if (leavesAsIs(appliedAgain.text)) {
+              if (coverageOnly) return yield* keepFirst()
+              return stands('the change left the cases as they were', spentHere)
+            }
             const parsedAgain = parseAgainst(appliedAgain.text, seedsRead.names)
-            if (!parsedAgain.ok) return refusedTwice(refusalsText(parsedAgain.refusals))
+            if (!parsedAgain.ok) {
+              if (coverageOnly) return yield* keepFirst()
+              return refusedTwice(refusalsText(parsedAgain.refusals))
+            }
             const existingAgain = yield* existingSteps
             const checkedAgain = yield* checkCases(
               rerunId(`${retryId}:check`, context),
@@ -1301,16 +1510,30 @@ export function makeAcceptanceAction(
               existingAgain,
             )
             spentHere = addSpent(spentHere, checkedAgain.spent)
-            if (!checkedAgain.ok) return notFinished(checkedAgain.why, spentHere)
-            if (checkedAgain.refused !== null) return refusedTwice(refusalsText(checkedAgain.refused))
+            if (!checkedAgain.ok) {
+              if (coverageOnly) return yield* keepFirst()
+              return notFinished(checkedAgain.why, spentHere)
+            }
+            if (checkedAgain.refused !== null) {
+              if (coverageOnly) return yield* keepFirst()
+              return refusedTwice(refusalsText(checkedAgain.refused))
+            }
+            // The second answer is committed, and coverage reports on it: there is no third answer.
+            const coverAgain = yield* coverCases(
+              rerunId(`${retryId}:cover`, context),
+              appliedAgain.text,
+              parsedAgain.useCases,
+            )
+            if (coverAgain !== null) spentHere = addSpent(spentHere, coverAgain.spent)
             return yield* keepEdits(
               appliedAgain.text,
               again.edits,
               spentHere,
               mergeEntries(parsedAgain.useCases, existingAgain, checkedAgain.added, true),
+              coverageNote(coverAgain),
             )
           }
-          return yield* keepEdits(applied.text, review.edits, spentHere, entriesNow)
+          return yield* keepEdits(applied.text, review.edits, spentHere, entriesNow, coverageNote(coverNow))
         }
 
         const first = composePrompt([
@@ -1375,7 +1598,7 @@ export function makeAcceptanceAction(
         // writing asks about every sentence, so its translation of one replaces the entry the branch holds for it.
         const existingFirst = yield* existingSteps
 
-        let problem: { kind: 'parse' | 'check'; refusals: readonly Refusal[] } | null = parsed.ok
+        let problem: { kind: 'parse' | 'check' | 'coverage'; refusals: readonly Refusal[] } | null = parsed.ok
           ? null
           : { kind: 'parse', refusals: parsed.refusals }
         if (parsed.ok) {
@@ -1392,8 +1615,27 @@ export function makeAcceptanceAction(
           if (c.refused !== null) problem = { kind: 'check', refusals: c.refused }
           else entries = mergeEntries(parsed.useCases, existingFirst, c.added, true)
         }
+        // **Coverage (#1885)**: where the form check passed, which claims of the ticket's use cases does no step check?
+        // It never fails the cases: what is unchecked is sent back once, and is said in the evidence either way.
+        let cover: CoverResult | null = null
+        let firstKept: { cases: string; entries: StepEntry[]; useCaseCount: number } | null = null
+        if (parsed.ok && problem === null) {
+          cover = yield* coverCases(
+            rerunId(`${context.runId}:${STEP}:${spec.name}:cover`, context),
+            cases,
+            parsed.useCases,
+          )
+          if (cover !== null) spent = addSpent(spent, cover.spent)
+          if (cover !== null && cover.ok && cover.uncovered.length > 0) {
+            firstKept = { cases, entries, useCaseCount }
+            problem = { kind: 'coverage', refusals: coverageRefusals(cover.uncovered) }
+          }
+        }
         let sentBack: readonly Refusal[] = []
+        let coverSentBack = 0
         if (problem !== null) {
+          const kind = problem.kind
+          const sentRefusals = problem.refusals
           const again = composePrompt([
             ...partsOf(issue, text),
             `\n## Your last answer was refused\n\nYou answered:\n\n${
@@ -1403,61 +1645,88 @@ export function makeAcceptanceAction(
                     .split('\n')
                     .map((l) => `    ${l}`)
                     .join('\n')
-            }\n\n${problem.kind === 'check' ? 'The runner cannot do these steps:' : 'It does not parse:'}\n\n${refusalsText(problem.refusals)}\n\nReply with the whole cases file again, fixed, and nothing else.\n`,
+            }\n\n${kind === 'check' ? 'The runner cannot do these steps:' : kind === 'coverage' ? "It passes the checks, but the ticket's use cases say these and no step checks them:" : 'It does not parse:'}\n\n${refusalsText(sentRefusals)}\n\nReply with the whole cases file again${kind === 'coverage' ? ', with these claims checked' : ', fixed'}, and nothing else.\n`,
           ])
-          const two = yield* runOnce(
-            rerunId(`${context.runId}:${STEP}:${spec.name}:again`, context),
-            again,
-            'acceptance',
-          )
-          spent = sumSpent(spent, two.spent)
-          if (two.answer.verdict !== 'passed') return { ...two.answer, spent }
-          const miss2 = missingFrom(two.answer.document)
-          if (miss2 !== null && miss2 !== '') return missingResult(miss2, spent)
-          const second = declinedFrom(two.answer.document)
-          if (second !== null && second !== 'refused') return declinedResult(second, spent)
-          cases = casesTextOf(two.answer.document ?? '')
-          parsed =
-            miss2 === ''
-              ? ({ ok: false, refusals: [noMissingState] } as const)
-              : second === 'refused'
-                ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
-                : parseAgainst(cases, names)
-          if (!parsed.ok) {
-            return {
-              verdict: 'failed',
-              evidence: boundedEvidence(
-                `the acceptance agent twice wrote cases that do not parse, so none was committed:\n${refusalsText(parsed.refusals)}`,
-              ),
-              findings: [],
-              unreadable: true,
-              spent,
+          // **After a coverage send-back the first answer passed**: any second answer but a passing one commits the first
+          // with the note, whatever it is (#1885), and an interrupt alone commits nothing.
+          const second2 = yield* Effect.gen(function* () {
+            const stop = (result: ActionResult): Effect.Effect<ActionResult | null> => {
+              if (kind !== 'coverage' || firstKept === null) return Effect.succeed(result)
+              return Effect.map(stopIfAborted, () => keepFirstAnswer())
             }
-          }
-          useCaseCount = parsed.useCases.length
-          const c = yield* checkCases(
-            rerunId(`${context.runId}:${STEP}:${spec.name}:check:again`, context),
-            cases,
-            parsed.useCases,
-            allSentenceLines(parsed.useCases),
-            undefined,
-            existingFirst,
-          )
-          spent = addSpent(spent, c.spent)
-          if (!c.ok) return notFinished(c.why, spent)
-          if (c.refused !== null) {
-            return {
-              verdict: 'failed',
-              evidence: boundedEvidence(
-                `the acceptance agent twice wrote cases with steps the runner cannot do, so none was committed:\n${refusalsText(c.refused)}`,
-              ),
-              findings: [],
-              unreadable: true,
-              spent,
+            const keepFirstAnswer = (): null => {
+              if (firstKept === null) return null
+              cases = firstKept.cases
+              entries = firstKept.entries
+              useCaseCount = firstKept.useCaseCount
+              return null
             }
-          }
-          entries = mergeEntries(parsed.useCases, existingFirst, c.added, true)
-          if (problem.kind === 'check') sentBack = problem.refusals
+            const two = yield* runOnce(
+              rerunId(`${context.runId}:${STEP}:${spec.name}:again`, context),
+              again,
+              'acceptance',
+            )
+            spent = sumSpent(spent, two.spent)
+            if (two.answer.verdict !== 'passed') return yield* stop({ ...two.answer, spent })
+            const miss2 = missingFrom(two.answer.document)
+            if (miss2 !== null && miss2 !== '') return yield* stop(missingResult(miss2, spent))
+            const second = declinedFrom(two.answer.document)
+            if (second !== null && second !== 'refused') return yield* stop(declinedResult(second, spent))
+            const casesTwo = casesTextOf(two.answer.document ?? '')
+            const parsedTwo =
+              miss2 === ''
+                ? ({ ok: false, refusals: [noMissingState] } as const)
+                : second === 'refused'
+                  ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
+                  : parseAgainst(casesTwo, names)
+            if (!parsedTwo.ok) {
+              return yield* stop({
+                verdict: 'failed',
+                evidence: boundedEvidence(
+                  `the acceptance agent twice wrote cases that do not parse, so none was committed:\n${refusalsText(parsedTwo.refusals)}`,
+                ),
+                findings: [],
+                unreadable: true,
+                spent,
+              })
+            }
+            const c = yield* checkCases(
+              rerunId(`${context.runId}:${STEP}:${spec.name}:check:again`, context),
+              casesTwo,
+              parsedTwo.useCases,
+              allSentenceLines(parsedTwo.useCases),
+              undefined,
+              existingFirst,
+            )
+            spent = addSpent(spent, c.spent)
+            if (!c.ok) return yield* stop(notFinished(c.why, spent))
+            if (c.refused !== null) {
+              return yield* stop({
+                verdict: 'failed',
+                evidence: boundedEvidence(
+                  `the acceptance agent twice wrote cases with steps the runner cannot do, so none was committed:\n${refusalsText(c.refused)}`,
+                ),
+                findings: [],
+                unreadable: true,
+                spent,
+              })
+            }
+            cases = casesTwo
+            parsed = parsedTwo
+            useCaseCount = parsedTwo.useCases.length
+            entries = mergeEntries(parsedTwo.useCases, existingFirst, c.added, true)
+            if (kind === 'check') sentBack = sentRefusals
+            if (kind === 'coverage') coverSentBack = sentRefusals.length
+            // The second answer passed, and coverage reports on it: there is no third answer.
+            cover = yield* coverCases(
+              rerunId(`${context.runId}:${STEP}:${spec.name}:cover:again`, context),
+              casesTwo,
+              parsedTwo.useCases,
+            )
+            if (cover !== null) spent = addSpent(spent, cover.spent)
+            return null
+          })
+          if (second2 !== null) return second2
         }
 
         // **The cases are committed after the implementer's last commit, and only when it passed** (#1752): wait for
@@ -1508,13 +1777,16 @@ export function makeAcceptanceAction(
             spent,
           }
         }
+        const coverLine = coverageNote(cover)
         return {
           verdict: 'passed',
-          evidence: `wrote the cases for #${issue.ref} to \`${kept.at}\` (${useCaseCount} use case${useCaseCount === 1 ? '' : 's'}), committed to the branch${
-            sentBack.length === 0
-              ? ''
-              : `; the check sent back line${sentBack.length === 1 ? '' : 's'} ${sentBack.map((r) => r.line).join(', ')} and the agent rewrote them`
-          }`,
+          evidence: boundedEvidence(
+            `wrote the cases for #${issue.ref} to \`${kept.at}\` (${useCaseCount} use case${useCaseCount === 1 ? '' : 's'}), committed to the branch${
+              sentBack.length === 0
+                ? ''
+                : `; the check sent back line${sentBack.length === 1 ? '' : 's'} ${sentBack.map((r) => r.line).join(', ')} and the agent rewrote them`
+            }${coverSentBack === 0 ? '' : `; coverage sent back ${coverSentBack} claim${coverSentBack === 1 ? '' : 's'}`}${coverLine === null ? '' : `\n${coverLine}`}`,
+          ),
           findings: [],
           spent,
           translated: translatedOf(entries),
