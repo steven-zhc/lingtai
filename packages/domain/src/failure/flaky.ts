@@ -10,7 +10,7 @@
  * The sha and the output are in `failureScenario`.
  */
 import type { Finding } from '../vocabulary.ts'
-import { failingTestsOf } from './tests.ts'
+import { failingTestsOf, nodeFailuresOf } from './tests.ts'
 
 /** What every flaky finding's claim begins with. */
 export const FLAKY_CLAIM_PREFIX = 'flaky: '
@@ -42,6 +42,8 @@ export interface FlakyInput {
   readonly diffWhy?: string
   /** The head sha, for the findings' scenario. Absent when it could not be read; not a reason for red. */
   readonly head?: string
+  /** The directory the check ran in; `node --test` prints paths a diff path is compared against relative to it. */
+  readonly cwd?: string
 }
 
 export type FlakyVerdict =
@@ -60,7 +62,7 @@ export function flakyVerdict(input: FlakyInput): FlakyVerdict {
     evidence: `red then green; not let through because ${why}\n${input.first}`,
   })
 
-  const names = failingTestsOf(input.first)
+  const names = failingTestsOf(input.first, input.cwd)
   if (names === null) return red('the failing tests could not be named')
 
   // Condition 2: no failing test's file is in this diff.
@@ -72,7 +74,11 @@ export function flakyVerdict(input: FlakyInput): FlakyVerdict {
   const lines = input.first.split('\n')
   const isFail = (l: string): boolean => /^\s*FAIL\s/.test(l)
   const isSummary = (l: string): boolean => /^\s*(Test Files|Tests)\s/.test(l)
+  // Without vitest's summary the names came from `node --test`: each finding reads its own block.
+  const vitest = /^\s*Test Files\s+(\d+) failed/m.test(input.first)
+  const nodeBlocks = vitest ? [] : (nodeFailuresOf(input.first, input.cwd) ?? [])
   const findings: Finding[] = names.map((entry) => {
+    const nodeBlock = nodeBlocks.find((f) => f.entry === entry)?.block
     // From this test's FAIL line to the next one: the assertion, expected/actual and stack come with it.
     const own: string[] = []
     for (let i = 0; i < lines.length; i++) {
@@ -88,7 +94,10 @@ export function flakyVerdict(input: FlakyInput): FlakyVerdict {
       file: fileOf(entry),
       line: null,
       claim: flakyClaim(entry, input.command),
-      failureScenario: [input.head === undefined ? null : `head ${input.head}`, ...(own.length === 0 ? [entry] : own)]
+      failureScenario: [
+        input.head === undefined ? null : `head ${input.head}`,
+        ...(nodeBlock !== undefined ? [nodeBlock] : own.length === 0 ? [entry] : own),
+      ]
         .filter((l): l is string => l !== null)
         .join('\n')
         .slice(0, 4000),
