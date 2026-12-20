@@ -405,3 +405,24 @@ describe("a seed line is the project's own seed (#1883)", () => {
     expect(isSameFailure(seedBody(chain, '9', 'e2e/seeds', 'book'), chain)).toBe(true)
   })
 })
+
+describe('a given: line says it runs its seed, not that its translation could not be read (#1887)', () => {
+  const given = line({ sentence: 'given: users two users exist', translation: null })
+
+  it('says so in the generic body and in the seed body', () => {
+    for (const body of [toolingBody(given, '1821'), seedBody(given, '1821', 'e2e/seeds', null)]) {
+      expect(body).toContain('not translated: a `given:` step runs its seed, `users`')
+      expect(body).not.toContain('could not be read')
+    }
+  })
+
+  it('does not show a leftover translation for a given: step', () => {
+    const body = toolingBody({ ...given, translation: 'do: LEFTOVER-ENTRY' }, '1821')
+    expect(body).toContain('not translated')
+    expect(body).not.toContain('LEFTOVER-ENTRY')
+  })
+
+  it('keeps `could not be read` for a translated step with no translation', () => {
+    expect(toolingBody(line({ translation: null }), '1821')).toContain('(the translation could not be read)')
+  })
+})

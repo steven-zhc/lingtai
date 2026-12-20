@@ -94,6 +94,17 @@ describe('the prompt at acceptance-red (#1825)', () => {
     expect(judgePrompt(judging(['implement', 'waiting']))).toContain('could not be read')
   })
 
+  it('says a given: line runs its seed and is not translated, even with a leftover translation', () => {
+    const given = {
+      ...material.lines[0]!,
+      step: 'given: users users exist',
+      translation: 'do: LEFTOVER-ENTRY',
+    }
+    const p = judgePrompt(judging(['implement', 'waiting'], { ...material, lines: [given] }))
+    expect(p).toContain('not translated: a `given:` step runs its seed, `users`')
+    expect(p).not.toContain('LEFTOVER-ENTRY')
+  })
+
   it('is the generic prompt where nothing was gathered, since there is no line to name', () => {
     expect(judgePrompt({ ...judging(['implement', 'waiting']), acceptance: undefined })).not.toContain(
       'THE-TICKET-BODY',

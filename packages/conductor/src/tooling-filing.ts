@@ -71,9 +71,16 @@ export interface ToolingLine {
   readonly seedLog: string | null
 }
 
+const translatedRow = (l: ToolingLine): string => {
+  const seed = seedOfStep(l.sentence)
+  return seed === null
+    ? `- Translated to: ${l.translation ?? '(the translation could not be read)'}`
+    : `- Translated to: (not translated: a \`given:\` step runs its seed, \`${seed}\`)`
+}
+
 const evidenceRows = (l: ToolingLine, attempt: string): string[] => [
   `- Sentence (line ${l.line} of use case "${l.useCase}"): ${l.sentence}`,
-  `- Translated to: ${l.translation ?? '(the translation could not be read)'}`,
+  translatedRow(l),
   `- Tooling part: \`${l.part}\``,
   `- The tooling said: \`${l.quote}\``,
   `- What it read: ${l.read}`,
