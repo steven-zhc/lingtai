@@ -726,9 +726,11 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
       // #1827: and the lines a second ruling was about (`ruled`), for the same reason, so the count survives a lost route.
       const filed = (d.lineRound?.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
       const ruledHere = d.lineRound?.ruled ?? []
+      // #1919: only the `build` the rerun goes back to spends them: a continuation walks `admit` and `prepared` first, and a
+      // stop there must still find the checks its `StepRedone` recorded.
       const { carried: _spent, ...started } = state
       return {
-        ...started,
+        ...(d.step === 'build' ? started : state),
         ...at,
         ...(filed.length === 0 ? {} : { blockedLines: mergeBlocked(state.blockedLines ?? [], filed) }),
         ...(ruledHere.length === 0 ? {} : { reRuled: [...new Set([...(state.reRuled ?? []), ...ruledHere])] }),
@@ -951,14 +953,23 @@ export function cutOffPromptOf(
 export function pendingRedoOf(
   runEvents: readonly Envelope[],
 ): { readonly step: 'design' | 'implement' | 'review' | 'build'; readonly said: string } | null {
+  // #1919: the `admit` and `prepared` a continuation walks before the step it goes back to are read past, but only for a
+  // `build` rerun that carries checks; every other redo is spent by the first `StepStarted`, as before.
+  let preparing = false
   for (let i = runEvents.length - 1; i >= 0; i--) {
     const event = runEvents[i]!
-    if (event.type === 'StepStarted') return null
+    if (event.type === 'StepStarted') {
+      const step = (event.data as PayloadOf<'StepStarted'>).step
+      if (step !== 'admit' && step !== 'prepared') return null
+      preparing = true
+      continue
+    }
     if (event.type !== 'StepRedone' && event.type !== 'StepRerunInPlace') continue
     const d = event.data as PayloadOf<'StepRedone'>
     // #1919: a `build` rerun that names carried checks is pending too, so a stop before its `StepStarted` is continued
     // and the checks its row recorded reach the next claim rather than being run again.
     if (d.step === 'build' && d.carried !== undefined && d.carried.length > 0) return { step: 'build', said: d.said }
+    if (preparing) return null
     if (d.unread !== true) return null
     return d.step === 'design' || d.step === 'implement' || d.step === 'review' ? { step: d.step, said: d.said } : null
   }

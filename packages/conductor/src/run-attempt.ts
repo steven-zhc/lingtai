@@ -2703,6 +2703,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       acceptanceOnceNext = resumedLines.lines.some((l) => l.cause === 'flaky')
     }
     if (options.from?.flakyOwed === true) acceptanceOnceNext = true
+    // #1919: a `build` continuation that holds carried checks is a recovered `acceptance-flaky` / `acceptance-blocked` rerun
+    // (no other cause carries), so its `verify` is owed the one run that rerun was bought as, as the live redo's context sets.
+    if (options.from?.step === 'build' && (options.from.carried?.length ?? 0) > 0) acceptanceOnceNext = true
     let afterCases = false
     let grantedConflictMerged = false
     let baseFirstAsked = false

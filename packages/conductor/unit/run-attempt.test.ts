@@ -5085,6 +5085,46 @@ describe('a rerun a judge bought carries the run checks that passed on the same 
     expect(builds[1]![0]!.evidence).not.toContain('carried')
   })
 
+  it('a recovered rerun carries test and hands verify the one run it was bought as (acceptanceOnce)', async () => {
+    const ran: string[] = []
+    let once: boolean | undefined
+    const test: Action = {
+      name: 'test',
+      kind: 'run',
+      yields: 'verdict',
+      run: async () => (ran.push('test'), PASSED),
+    }
+    const acceptance: Action = {
+      name: 'acceptance',
+      kind: 'verify',
+      yields: 'verdict',
+      run: async (ctx) => (ran.push('acceptance'), (once = ctx.acceptanceOnce), PASSED),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit, seen } = events()
+    await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'build' ? [test, acceptance] : base(step, actions),
+      headNow: async () => S,
+      from: {
+        step: 'build',
+        waive: [],
+        roundsSpent: 1,
+        roundLimit: 1,
+        carried: [{ name: 'test', evidence: 'npm test exited 0', fromSha: context.onSha }],
+      },
+      ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    expect(ran).toEqual(['acceptance'])
+    expect(once).toBe(true)
+    expect(seen.length).toBeGreaterThan(0)
+  })
+
   it('a fix round for a code line is a new build, and every check runs again', async () => {
     const { ran, builds } = await walk('code', S)
     expect(ran.filter((r) => r === 'test').length).toBeGreaterThanOrEqual(2)

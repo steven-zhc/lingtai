@@ -224,6 +224,30 @@ describe('the checks a rerun carries are on its StepRedone, so a stop before the
     expect(pendingRedoOf([row(), started])).toBeNull()
   })
 
+  it('survives the admit and prepared a continuation walks before the build, in the fold and in the pending redo', () => {
+    const admit = e('StepStarted', { runId: 'r1', step: 'admit', round: 1 })
+    const prepared = e('StepStarted', { runId: 'r1', step: 'prepared', round: 1 })
+    expect(reduceAttempt([row(), admit, prepared]).carried).toEqual(carried)
+    expect(pendingRedoOf([row(), admit, prepared])).toEqual({ step: 'build', said: 'x' })
+    const build = e('StepStarted', { runId: 'r1', step: 'build', round: 1 })
+    expect(pendingRedoOf([row(), admit, prepared, build])).toBeNull()
+  })
+
+  it('an unread redo is still spent by the first StepStarted, admit included', () => {
+    const unread = e('StepRedone', {
+      runId: 'r1',
+      step: 'implement',
+      rerun: 1,
+      said: 'y',
+      waitMs: 0,
+      cause: 'answer-unreadable',
+      unread: true,
+    })
+    const admit = e('StepStarted', { runId: 'r1', step: 'admit', round: 1 })
+    expect(pendingRedoOf([unread])).toEqual({ step: 'implement', said: 'y' })
+    expect(pendingRedoOf([unread, admit])).toBeNull()
+  })
+
   it('a build redo that carries nothing is not pending, as before', () => {
     expect(pendingRedoOf([redone('acceptance-flaky')])).toBeNull()
   })
