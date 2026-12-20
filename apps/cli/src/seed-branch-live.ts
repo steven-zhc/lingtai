@@ -30,7 +30,7 @@ import {
 } from '@lingtai/repo'
 import { standInExcludes } from '@lingtai/sandbox'
 import { SeedFiles, readSeeds } from '@lingtai/verify'
-import { EnvironmentFailed } from '@lingtai/verify/environment'
+import { EnvironmentFailed, announced } from '@lingtai/verify/environment'
 import { Effect } from 'effect'
 
 import { chooseProject, projectPorts } from './pr.ts'
@@ -215,7 +215,7 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
           }
         }),
       verify: (request) => tryIn(name, request),
-      prepare: (root, signal, log) =>
+      prepare: (root, signal, log, say) =>
         Effect.gen(function* () {
           const actions = runActions(recipe.steps.prepared)
           if (actions.length === 0) return
@@ -240,23 +240,34 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
                 runnableEnv(extensionEnv(resolved.merged, a.env, productionPatterns(recipe.env.refuseHosts)).values),
               catch: (e) => failed(`${label} was refused: ${asError(e).message}`, ''),
             })
-            log(`$ ${a.run}`)
+            const line = `$ ${a.run}`
+            const say1 = (l: string): void => {
+              log(l)
+              say?.(l)
+            }
             let partial = ''
-            const out = yield* commandEffect({
-              run: a.run,
-              timeoutMs: parseDuration(a.timeout ?? PREPARE_TIMEOUT),
-              timeoutLabel: a.timeout ?? PREPARE_TIMEOUT,
-              cwd: root,
-              env,
-              signal,
-              // The shell is a group of its own, so a timeout or an abort takes what it started too.
-              ownGroup: true,
-              onOutput: (chunk) => {
-                const lines = (partial + chunk).split('\n')
-                partial = lines.pop() ?? ''
-                for (const line of lines) log(line)
-              },
-            })
+            const out = yield* announced(
+              line,
+              label,
+              commandEffect({
+                run: a.run,
+                timeoutMs: parseDuration(a.timeout ?? PREPARE_TIMEOUT),
+                timeoutLabel: a.timeout ?? PREPARE_TIMEOUT,
+                cwd: root,
+                env,
+                signal,
+                // The shell is a group of its own, so a timeout or an abort takes what it started too.
+                ownGroup: true,
+                onOutput: (chunk) => {
+                  const lines = (partial + chunk).split('\n')
+                  partial = lines.pop() ?? ''
+                  for (const l of lines) log(l)
+                },
+              }),
+              say1,
+              () => Date.now(),
+              (result) => result.ok,
+            )
             if (partial !== '') log(partial)
             if (!out.ok) {
               log(out.evidence)
