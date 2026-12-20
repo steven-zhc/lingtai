@@ -227,7 +227,9 @@ describe('runSetupList', () => {
       })
       const { out } = await run([sw, later], input({ interactive: true, askers: { sw: answering('yes'), b: die } }))
       expect(out.entries[1]).toMatchObject({ id: 'b', after: 'dflt', asked: false })
-      expect(mode).toEqual({ defaults: true, interactive: true })
+      expect(mode).toEqual({ defaults: true, flag: false, interactive: true })
+      await run([sw, later], input({ interactive: true, defaults: true, askers: { sw: die, b: die } }))
+      expect(mode).toEqual({ defaults: true, flag: true, interactive: true })
     })
     it('answered no leaves later entries asked', async () => {
       const { out } = await run(

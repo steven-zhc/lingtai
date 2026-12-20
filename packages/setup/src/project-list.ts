@@ -1641,9 +1641,9 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     flag: '--check-build yes, or --check-build no',
     applies: (ctx) => ports.trial !== undefined && (ctx.answers.checks?.length ?? 0) > 0,
     fromFlags: (flags) => flags['check-build'] ?? null,
-    // The trial spends minutes of somebody's build: never a default, whether the defaults came from the flag or from a
-    // typed yes (#436), and never without a terminal.
-    systemDefault: (_ctx, mode) => Effect.succeed(mode.defaults || !mode.interactive ? 'no' : 'yes'),
+    // The trial spends minutes of somebody's build: `--defaults` never starts it (#436) and no terminal never does;
+    // a person at a terminal who took the defaults switch gets it (#1922).
+    systemDefault: (_ctx, mode) => Effect.succeed(mode.flag || !mode.interactive ? 'no' : 'yes'),
     validate: choice('yes', 'no'),
     presentation: {
       label: 'trial',
