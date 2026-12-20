@@ -135,6 +135,8 @@ export interface InitParts {
     abort: AbortController,
     /** Each line the proof printed, so the step that answered wrong can go back to the agent verbatim. */
     said?: (line: string) => void,
+    /** Each line the proof complained of, which is where the reason a seed could not be proven is. */
+    complained?: (line: string) => void,
   ) => Effect.Effect<number, unknown>
   /** The recipe text, or null when there is no file. */
   readonly readRecipe: (path: string) => Effect.Effect<string | null, unknown>
@@ -281,6 +283,22 @@ const printedWrongStep = (lines: readonly string[]): string | null => {
     const text = line.replace(plain, '')
     const at = text.indexOf('did not take: ')
     if (at >= 0) return text.slice(at + 'did not take: '.length)
+  }
+  return null
+}
+
+/** What a proof's verdict lines begin with, as `verifySeed` prints them on `err`; its other `err` lines are diagnostics. */
+const FAILURE_LINE =
+  /^(environment failure|the seed could not be run|seeds\.log could not be written|the model did not answer|the application was not reachable|the seed was not run)\b/
+
+/** The first line the proof gave as the reason it failed, colour taken off, skipping its diagnostics (a port that was held and replaced); null if none. */
+const firstComplaint = (lines: readonly string[]): string | null => {
+  const plain = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
+  for (const l of lines) {
+    for (const part of l.replace(plain, '').split('\n')) {
+      const line = part.trim()
+      if (FAILURE_LINE.test(line)) return line
+    }
   }
   return null
 }
@@ -576,26 +594,38 @@ export function verifyInit(
       if ('refused' in seed) {
         seedLine = `no example seed was drafted: ${seed.refused}`
       } else {
-        // A seed lands only once it is proven: the first wrong step goes back to the agent, up to MAX_TRIES drafts.
+        // A wrong step goes back to the agent, up to MAX_TRIES drafts; the last draft lands however the proof ended,
+        // with a note unless it was proven (0132 §12).
         let current: { name: string; files: SeedFile[] } = seed
         let code = 2
         let failure = 'a step answered wrong'
         let rounds = 0
-        // A step answered wrong on an earlier draft: a later "could not be tried" does not make that seed's fix proven.
-        let wrongBefore = false
         let redrafted: string | null = null
+        let said: string[] = []
+        let complaints: string[] = []
         for (; rounds < MAX_TRIES;) {
           rounds += 1
           seedName = current.name
-          const said: string[] = []
+          const heard: string[] = []
+          const complained: string[] = []
+          said = heard
+          complaints = complained
           code = yield* parts
-            .trySeed(current, tried.draft, facts, name, tally, abort, (l) => void said.push(l))
+            .trySeed(
+              current,
+              tried.draft,
+              facts,
+              name,
+              tally,
+              abort,
+              (l) => void heard.push(l),
+              (l) => void complained.push(l),
+            )
             .pipe(Effect.catch(() => Effect.succeed(2)))
           // The wrong step was printed before any later error (a state file that would not write) made the exit 2: what
           // was printed is the answer, and an error after it does not make the seed one that "could not be tried".
           if (code !== 0 && printedWrongStep(said) !== null) code = 1
           if (code !== 1) break
-          wrongBefore = true
           failure = wrongStepOf(said)
           if (abort.signal.aborted) return interrupted()
           if (rounds === MAX_TRIES) break
@@ -619,18 +649,23 @@ export function verifyInit(
           }
           current = next
         }
-        if (redrafted !== null) {
-          seedLine = `${symbol.fail(po.ink)} seed ${seedName} was not proven (${failure}), and the agent's next draft was refused: ${redrafted} — it was not written`
-        } else if (code === 0) {
-          seedFiles = current.files
+        seedFiles = current.files
+        if (code === 0) {
           seedLine = `${symbol.pass(po.ink)} seed ${seedName} proven`
-        } else if (code === 1) {
-          seedLine = `${symbol.fail(po.ink)} seed ${seedName} was not proven after ${rounds} ${rounds === 1 ? 'try' : 'tries'} — ${failure} — it was not written`
-        } else if (wrongBefore) {
-          seedLine = `${symbol.fail(po.ink)} seed ${seedName} could not be tried after a step answered wrong (${failure}) — it was not written`
+        } else if (code === 1 || printedWrongStep(said) !== null) {
+          const step = wrongStepOf(said)
+          seedFiles = withNote(current.files, `a step answered wrong: ${step}`)
+          seedLine =
+            redrafted !== null
+              ? `${symbol.fail(po.ink)} seed ${seedName} was not proven (${step}), and the agent's next draft was refused: ${redrafted} — it will be written with a note: a step answered wrong`
+              : `${symbol.fail(po.ink)} seed ${seedName} was not proven after ${rounds} ${rounds === 1 ? 'try' : 'tries'} — ${step} — it will be written with a note: a step answered wrong`
         } else {
-          seedFiles = withNote(current.files, 'it could not be tried')
-          seedLine = `${symbol.fail(po.ink)} seed ${seedName} could not be tried — it will be written with a note saying so`
+          const reason = firstComplaint(complaints)
+          seedFiles = withNote(
+            current.files,
+            reason === null ? 'it could not be proven' : `it could not be proven: ${reason}`,
+          )
+          seedLine = `${symbol.fail(po.ink)} seed ${seedName} could not be proven — it will be written with a note saying so`
         }
       }
 
@@ -991,9 +1026,12 @@ export const tryStaged = (
 
 export const trySeedWith =
   (staging: Staging, verify: typeof verifySeed): InitParts['trySeed'] =>
-  (seed, draft, facts, envName, tally, abort, said) => {
-    const world =
-      said === undefined ? seedLiveWorld : { ...seedLiveWorld, log: (l: string) => (said(l), seedLiveWorld.log(l)) }
+  (seed, draft, facts, envName, tally, abort, said, complained) => {
+    const world = {
+      ...seedLiveWorld,
+      ...(said === undefined ? {} : { log: (l: string) => (said(l), seedLiveWorld.log(l)) }),
+      ...(complained === undefined ? {} : { err: (l: string) => (complained(l), seedLiveWorld.err(l)) }),
+    }
     // The seed is tried where `seed run` runs it: `<worktree>/<seeds>/<name>`, in Lingtai's own init worktree.
     const seedsAt = join(facts.root, facts.seeds)
     return tryStaged(staging, seedsAt, seed, () =>
