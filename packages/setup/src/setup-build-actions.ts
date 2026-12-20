@@ -67,9 +67,9 @@ const PASSTHROUGH_SUBCOMMAND = /^(?:exec|dlx|x)$/
 function nameForCommand(command: string, used: Set<string>): string {
   const m = /^(pnpm|yarn|npm|bun)\s+(?:run(?:-script)?\s+)?(.*)$/.exec(command.trim())
   // A typed command that is no `<manager> <script>` is named by itself: whitespace
-  // collapsed, cut to 40 characters with `…`.
+  // collapsed, never cut.
   const whole = command.trim().replace(/\s+/g, ' ')
-  let base = whole.length > 40 ? `${whole.slice(0, 39)}…` : whole
+  let base = whole
   if (m) {
     const manager = m[1]
     const tokens = m[2]!.split(/\s+/).filter((t) => t !== '')
@@ -121,27 +121,36 @@ export function namedFromTyped(commands: readonly string[], original: unknown[])
 }
 
 /**
- * `original` with its `run:` entries replaced by `wanted`, in place — every
- * other action keeps its position. A `wanted` entry is matched against
- * `original` by its `run:` text, not by where either sits in its list — an
- * action removed or reordered ahead of it must not make it look unchanged.
- * A match keeps the original's other fields (`timeout`, `env`) too, rather
- * than being rebuilt bare; an entry with no match in `original` is new and
- * gets none.
+ * `original` with its `run:` entries replaced by `wanted`, in `wanted`'s order.
+ * Every non-`run:` action keeps its index; the `run:` slots are refilled with
+ * `wanted[0]`, `wanted[1]`, … so the output order is the order the person gave.
+ * Each `wanted` entry is matched against the first not-yet-taken `run:` entry
+ * of `original` by its `run:` text, not by where either sits in its list, and a
+ * match brings its other fields (`timeout`, `env`) to the new position; an
+ * entry with no match is new and gets none. Wanted entries beyond the number of
+ * slots follow the last slot (the end when the step had none); slots left
+ * over are dropped.
  */
 export function mergeRunActions(original: unknown[], wanted: NamedRun[]): unknown[] {
-  const remaining = [...wanted]
+  const slots: number[] = []
+  original.forEach((item, i) => {
+    if (isRunAction(item)) slots.push(i)
+  })
+  const available = slots.map((i) => original[i] as NamedRun & Record<string, unknown>)
+  const filled = wanted.map((w) => {
+    const at = available.findIndex((o) => o !== undefined && o.run === w.run)
+    if (at === -1) return w as unknown
+    const [matched] = available.splice(at, 1, undefined as never)
+    return { ...matched!, run: w.run } as unknown
+  })
   const merged: unknown[] = []
-  for (const item of original) {
-    if (isRunAction(item)) {
-      const i = remaining.findIndex((w) => w.run === item.run)
-      if (i === -1) continue
-      const [next] = remaining.splice(i, 1)
-      merged.push({ ...item, run: next!.run })
-    } else {
-      merged.push(item)
-    }
-  }
-  merged.push(...remaining)
+  const lastSlot = slots.length > 0 ? slots[Math.min(slots.length, wanted.length) - 1]! : -1
+  original.forEach((item, i) => {
+    const k = slots.indexOf(i)
+    if (k === -1) merged.push(item)
+    else if (k < filled.length) merged.push(filled[k])
+    if (i === lastSlot) merged.push(...filled.slice(slots.length))
+  })
+  if (lastSlot === -1) merged.push(...filled)
   return merged
 }
