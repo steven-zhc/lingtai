@@ -1,6 +1,6 @@
 # 0132 — A ticket is accepted by cases written from it at `implement` by an agent beside the implementer, run in a real browser at `build`, and judged by code
 
-**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13, optional params 2026-12-16, a seed the design names is the implementer's to change 2026-12-16 · partly built (0.17.0; `name?:` and `one-of:` built 2026-12-17). The discussion is
+**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13, optional params 2026-12-16, a seed the design names is the implementer's to change 2026-12-16, a red acceptance judged line by line 2026-12-20 · partly built (0.17.0; `name?:` and `one-of:` built 2026-12-17, the design's `seeds:` list built 2026-12-16). The discussion is
 [design/zh/e2e-acceptance.md](../design/zh/e2e-acceptance.md), §十二 and §十三
 for the environment, the seeds and one ticket end to end; the measurements are
 [experiment 018](../experiments/018-would-an-acceptance-agent-have-caught-it.md)
@@ -237,10 +237,12 @@ supplies it as **seeds** (§12).
      one, a path that escapes) the diff is whole and the prompt says nothing. The
      fixer is still given the whole diff.
    - **`build`:** the `verify: <environment>` plugin runs the ticket's cases after
-     the `run:` checks. Red is `red`, answered by `fixRefusal` like any check; the
-     fixer is given the failing step, its screenshot's path and the model's
-     reason, or for a seed that did not take, the seed's log and the rule that
-     the seed cannot change. It is not run on the base (0108 §13): cases written
+     the `run:` checks. A red is `acceptance-red`, judged line by line where the
+     recipe declares a judge for it and answered as `red` by `fixRefusal` where it
+     declares none ([0108](0108-a-refusal-buys-a-round.md) §25). Where there is no
+     judge the fixer is given the failing step, its screenshot's path and the
+     model's reason, or for a seed that did not take, the seed's log and the rule
+     that a seed the design does not name cannot change. It is not run on the base (0108 §13): cases written
      for a ticket are red there by design.
    - **Red: both agents run again, each on its own files.** A red `verify:` is
      `acceptance-red`, and where the recipe declares a judge for it, the judge
@@ -448,9 +450,14 @@ supplies it as **seeds** (§12).
     - **Taking.** A seed has a `taken-if:`. The lowest seed of a chain may add
       `taken-when: <what a page shows>`, which Lingtai checks in the browser once
       the cookies are loaded, the model answering YES or NO, after `taken-if:`
-      has answered. A seed that does not take is red
-      and buys a fix round, not an environment failure: the seed was tried on the
-      branch it came from, and on this branch only the code has changed.
+      has answered. A seed that does not take is a red
+      line, not an `environment` failure; the exception is 0108 §25's own, a seed
+      whose log shows the environment itself down, which is `environment` (§18).
+      Where a judge is declared it may rule the line `tooling`, which needs the
+      seed's refusal in its own words as evidence; Lingtai then files it as a
+      held `bug` in the project, naming the seed, and the attempt goes on (0108
+      §25 has the four causes and the filing). Where none is declared it is
+      answered as `red`, as in §7.
 
 13. **Commands that make seeds easy to write.**
     - `lingtai verify init` reads the project (`package.json`, compose files,
@@ -515,6 +522,5 @@ once a project's page needs one; refusing to claim a `spec` ticket that has no u
 needs 0.18's drafting page); the cases agent writing a missing seed itself;
 snapshot seeds; replaying `seeds.log` without a model; steps for a CLI; phones.
 Built: `name?:` and `one-of:` in a seed's params (§12), which the params call reads
-instead of the descriptions' wording. Decided
-2026-12-16 and not built: the design note's `seeds:` list and the check that
-lets the implementer change the seeds it names (§7).
+instead of the descriptions' wording; the design note's `seeds:` list and the
+check that lets the implementer change the seeds it names (§7).
