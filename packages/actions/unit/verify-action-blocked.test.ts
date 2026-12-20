@@ -80,7 +80,7 @@ describe('a blocked line (#1826)', () => {
       environment: 'web',
       useCases: [{ name: 'a', blocked: [{ line: 4, ticket: '1830' }] }],
     })
-    expect(result.evidence).toContain('line 4 blocked by tooling — #1830')
+    expect(result.evidence).toContain("line 4 blocked by a seed of the project's — #1830")
   })
 
   it("matches a seed's step by its sentence, and a blocked sentence for a project that is not Lingtai's by its words", async () => {

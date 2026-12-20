@@ -31,6 +31,8 @@ export const BlockedLine = z.object({
   ticket: z.string().nullable(),
   url: z.string().nullable(),
   lingtaiIssue: z.boolean(),
+  /** The project's seed at fault, where the part is a seed and the filing found a name; events before it carry none. */
+  seed: z.string().optional(),
 })
 export type BlockedLine = z.infer<typeof BlockedLine>
 
@@ -38,6 +40,12 @@ export type BlockedLine = z.infer<typeof BlockedLine>
 export const sentenceOfStep = (step: string): readonly string[] => {
   const given = /^given: \S+ (.*)$/s.exec(step)
   return given === null ? [step] : [step, given[1]!]
+}
+
+/** The seed a failed step names: `given: <seed> <sentence>`, or null for any other step. */
+export const seedOfStep = (step: string): string | null => {
+  const given = /^given: (\S+) (.*)$/s.exec(step)
+  return given === null ? null : given[1]!
 }
 
 /** What makes two blocked lines one: the environment, the use case, the case's own words and the sentence. Never a position, never the sentence alone. */
@@ -80,7 +88,12 @@ export const isBlocked = (
   )
 
 /** The sentence a blocked line is written as in the PR and on the page. */
-export const blockedWords = (b: BlockedLine): string =>
-  b.lingtaiIssue
-    ? `a Lingtai issue: ${b.part}, "${b.quote}"`
-    : `line ${b.line} blocked by tooling${b.ticket === null ? '' : ` — #${b.ticket}`}`
+export const blockedWords = (b: BlockedLine): string => {
+  if (b.lingtaiIssue) return `a Lingtai issue: ${b.part}, "${b.quote}"`
+  const ticket = b.ticket === null ? '' : ` — #${b.ticket}`
+  if (b.part === 'seed') {
+    const who = b.seed === undefined || b.seed === '' ? "a seed of the project's" : `the project's seed \`${b.seed}\``
+    return `line ${b.line} blocked by ${who}${ticket}`
+  }
+  return `line ${b.line} blocked by tooling${ticket}`
+}
