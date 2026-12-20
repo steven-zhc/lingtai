@@ -7,7 +7,7 @@ import { ANSWER_SCHEMAS, useCasesOf } from '@lingtai/domain'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { makeAcceptanceAction, type WhoWrote } from '../src/acceptance-action.ts'
+import { makeAcceptanceAction, readCoverage, type AcceptancePortDeps, type WhoWrote } from '../src/acceptance-action.ts'
 import type { ActionContext } from '../src/action.ts'
 import type { AgentPortDeps } from '../src/agent-action.ts'
 import type { KeptAnswer } from '../src/file-action.ts'
@@ -81,8 +81,13 @@ function fake(agentReplies: readonly (RunOutcome | unknown)[], coverReplies: rea
   return { runtime, agentSeen, covers, checks }
 }
 
-function over(runtime: Runtime, body: string, who: WhoWrote = { _tag: 'nobody' }) {
-  const kept: { path: string; document: string }[] = []
+function over(
+  runtime: Runtime,
+  body: string,
+  who: WhoWrote = { _tag: 'nobody' },
+  roundChange?: AcceptancePortDeps['roundChange'],
+) {
+  const kept: { path: string; document: string; message?: string }[] = []
   const agent: AgentPortDeps = {
     runtime,
     issue: () => Effect.succeed({ ref: '58', title: 'a title', body }),
@@ -95,6 +100,7 @@ function over(runtime: Runtime, body: string, who: WhoWrote = { _tag: 'nobody' }
     keep: (spec) => Effect.sync((): KeptAnswer => (kept.push(spec), { at: spec.path, head: HEAD })),
     whoWrote: () => Effect.succeed(who),
     read: (path) => Effect.succeed(path.endsWith('.steps.json') ? '[]\n' : GOOD),
+    ...(roundChange === undefined ? {} : { roundChange }),
     brief: null,
     seeds: 'e2e/seeds',
     seedFiles: { list: () => Effect.succeed(null), read: () => Effect.succeed(null) },
@@ -219,5 +225,72 @@ describe('coverage on a first writing (#1885)', () => {
     const result = await Effect.runPromise(action.run(context))
     expect(covers).toHaveLength(0)
     expect(result.verdict).toBe('passed')
+  })
+})
+
+describe('what coverage did not assess is not covered (#1885)', () => {
+  const useCases = [{ title: 'An available copy', text: `A copy that is Available ${CLAIM}.` }]
+  it('an empty answer, an omitted use case or a use case with no readable claim cannot be read', () => {
+    expect(readCoverage({ useCases: [] }, useCases, new Set())).toBeNull()
+    expect(readCoverage({ useCases: [{ title: 'Another', claims: [] }] }, useCases, new Set())).toBeNull()
+    expect(readCoverage({ useCases: [{ title: 'An available copy', claims: [] }] }, useCases, new Set())).toBeNull()
+  })
+
+  it('an empty answer is said in the evidence, and the cases are still committed', async () => {
+    const { runtime } = fake([change], [structured({ useCases: [] })])
+    const { action, kept } = over(runtime, BODY)
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(result.verdict).toBe('passed')
+    expect(kept).toHaveLength(1)
+    expect(result.evidence).toContain('the coverage check could not run')
+  })
+})
+
+describe('a coverage note outlives the commit (#1885)', () => {
+  it('is written into the round commit, and a recovered commit says it again', async () => {
+    const { runtime } = fake([change, stand], [structured(uncoveredAnswer)])
+    const { action, kept } = over(runtime, BODY)
+    await Effect.runPromise(action.run(reviewing))
+    expect(kept[0]!.message).toContain('lingtai-cases-coverage: ')
+    expect(kept[0]!.message).toContain('has no step')
+
+    const note = `use case "An available copy": "${CLAIM}" has no step`
+    const again = fake([], [])
+    const recovered = over(again.runtime, BODY, { _tag: 'nobody' }, () =>
+      Effect.succeed({ edits: [{ line: 5, now: 'x', quote: 'y' }], note }),
+    )
+    const result = await Effect.runPromise(recovered.action.run(reviewing))
+    expect(result.verdict).toBe('passed')
+    expect(result.evidence).toContain(note)
+  })
+})
+
+describe('a cancelled run commits nothing (#1885)', () => {
+  it('an aborted coverage outcome is an interrupt, not an advisory failure', async () => {
+    const aborted = { ...plain(null), failure: { kind: 'aborted', detail: 'the conductor aborted the run' } }
+    const { runtime } = fake([change], [aborted as RunOutcome])
+    const { action, kept } = over(runtime, BODY)
+    const exit = await Effect.runPromiseExit(action.run(reviewing))
+    expect(exit._tag).toBe('Failure')
+    expect(kept).toHaveLength(0)
+  })
+
+  it('a signal that fired during the second answer commits nothing, though the first passed', async () => {
+    const controller = new AbortController()
+    const { runtime } = fake([change, stand], [structured(uncoveredAnswer)])
+    let answers = 0
+    const wrapped: Runtime = {
+      ...runtime,
+      run: (request) =>
+        Effect.tap(runtime.run(request), () =>
+          Effect.sync(() => {
+            if (request.outputSchema === ANSWER_SCHEMAS.casesReview() && ++answers === 2) controller.abort()
+          }),
+        ),
+    }
+    const { action, kept } = over(wrapped, BODY)
+    const exit = await Effect.runPromiseExit(action.run({ ...reviewing, signal: controller.signal } as ActionContext))
+    expect(exit._tag).toBe('Failure')
+    expect(kept).toHaveLength(0)
   })
 })

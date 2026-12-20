@@ -159,7 +159,10 @@ export interface AcceptancePortDeps {
 }
 
 /** What reading a round's already-committed change answers: it, none, or that it could not be read. */
-export type RoundChangeAnswer = { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null
+export type RoundChangeAnswer =
+  | { readonly edits: readonly CaseEdit[]; readonly note?: string }
+  | { readonly unreadable: string }
+  | null
 
 /** `AcceptancePortDeps` with promises, as every other kind's deps are handed to `actionPortDepsFrom`. */
 export interface AcceptanceActionDeps {
@@ -495,6 +498,9 @@ export function readCoverage(
   const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
   const out: Uncovered[] = []
   const seen = new Set<string>()
+  // **A use case the answer did not assess is not a use case that is covered**: it counts only once an entry of its own
+  // lists a claim found in its text. An empty answer, or an omitted entry, is an answer the check cannot read.
+  const assessed = new Set<UseCaseText>()
   for (const entry of answered as unknown[]) {
     if (typeof entry !== 'object' || entry === null) return null
     const { title, claims } = entry as { title?: unknown; claims?: unknown }
@@ -506,6 +512,7 @@ export function readCoverage(
       const { claim, lines } = c as { claim?: unknown; lines?: unknown }
       if (typeof claim !== 'string' || !Array.isArray(lines)) return null
       if (!quoteInBody(ticket.text, claim)) continue
+      assessed.add(ticket)
       if ((lines as unknown[]).some((l) => typeof l === 'number' && checkingLines.has(l))) continue
       const key = `${ticket.title}\u0000${norm(claim)}`
       if (seen.has(key)) continue
@@ -513,6 +520,7 @@ export function readCoverage(
       out.push({ title: ticket.title, claim: claim.replace(/\s+/g, ' ').trim() })
     }
   }
+  if (useCases.some((u) => !assessed.has(u))) return null
   return out
 }
 
@@ -745,7 +753,9 @@ export function makeAcceptanceAction(
             }
             return {
               verdict: 'passed',
-              evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them`,
+              evidence: boundedEvidence(
+                `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them${already.note === undefined ? '' : `\n${already.note}`}`,
+              ),
               findings: [],
               reviewed: { round, answer: { _tag: 'change', edits: [...already.edits] } },
               translated: kept.translated,
@@ -778,7 +788,9 @@ export function makeAcceptanceAction(
             }
             return {
               verdict: 'passed',
-              evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} to the answer ${answerKey}, and committed them`,
+              evidence: boundedEvidence(
+                `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} to the answer ${answerKey}, and committed them${already.note === undefined ? '' : `\n${already.note}`}`,
+              ),
               findings: [],
               translated: kept.translated,
             }
@@ -1005,6 +1017,9 @@ export function makeAcceptanceAction(
         // One small-model call beside the form check (#1885): which steps check each claim of the ticket's use cases.
         // It never fails the cases: an interrupt propagates as the form check's does, any other failure is `ok: false`
         // and is said in the evidence. `null` is no call, where the ticket has no use cases.
+        // **A cancelled run commits nothing** (#1885): a runtime reports an abort as an outcome and not as an interrupt,
+        // so where the caller's signal has fired the step is interrupted here, as a pause or a drain is.
+        const stopIfAborted = Effect.suspend(() => (context.signal?.aborted === true ? Effect.interrupt : Effect.void))
         const coverCases = (id: string, text: string, useCases: readonly SentenceUseCase[]) =>
           Effect.gen(function* () {
             if (ticketUseCases === null) return null
@@ -1039,6 +1054,8 @@ export function makeAcceptanceAction(
                 }),
               )
             const spentHere = spentOf(outcome, agent.runtime)
+            if (outcome.failure?.kind === 'aborted') return yield* Effect.interrupt
+            yield* stopIfAborted
             if (outcome.failure !== null) {
               return {
                 ok: false as const,
@@ -1053,7 +1070,7 @@ export function makeAcceptanceAction(
             if (uncovered === null) {
               return {
                 ok: false as const,
-                why: 'the answer was not one the check reads',
+                why: 'the answer was not one the check reads, or did not assess every use case',
                 spent: spentHere as ActionSpent | null,
               }
             }
@@ -1195,6 +1212,7 @@ export function makeAcceptanceAction(
                 message: roundMessage(
                   answeredCases ? casesAnsweredSubject(issue.ref, answerKey) : casesRoundSubject(issue.ref, round),
                   edits,
+                  note,
                 ),
               })
               if ('notKept' in kept) {
@@ -1445,10 +1463,12 @@ export function makeAcceptanceAction(
             // **After a coverage-only send-back the first edits passed**, and anything but a passing change commits them
             // with the note rather than dropping them (#1885): the unchecked claim is said, never a reason to lose a pass.
             const coverageOnly = coverSendBack !== null
-            const keepFirst = () => {
-              const note = coverageNote(coverNow)
-              return keepEdits(applied.text, review.edits, spentHere, entriesNow, note)
-            }
+            const keepFirst = () =>
+              Effect.gen(function* () {
+                // A second answer cut short by a cancel is not a second answer that failed: nothing is committed.
+                yield* stopIfAborted
+                return yield* keepEdits(applied.text, review.edits, spentHere, entriesNow, coverageNote(coverNow))
+              })
             if (again === null) return coverageOnly ? yield* keepFirst() : refusedTwice(refusalsText(refusedNow ?? []))
             if (again._tag === 'retranslate') {
               if (coverageOnly) return yield* keepFirst()
@@ -1630,8 +1650,12 @@ export function makeAcceptanceAction(
           // **After a coverage send-back the first answer passed**: any second answer but a passing one commits the first
           // with the note, whatever it is (#1885), and an interrupt alone commits nothing.
           const second2 = yield* Effect.gen(function* () {
-            const stop = (result: ActionResult): ActionResult | null => {
-              if (kind !== 'coverage' || firstKept === null) return result
+            const stop = (result: ActionResult): Effect.Effect<ActionResult | null> => {
+              if (kind !== 'coverage' || firstKept === null) return Effect.succeed(result)
+              return Effect.map(stopIfAborted, () => keepFirstAnswer())
+            }
+            const keepFirstAnswer = (): null => {
+              if (firstKept === null) return null
               cases = firstKept.cases
               entries = firstKept.entries
               useCaseCount = firstKept.useCaseCount
@@ -1643,11 +1667,11 @@ export function makeAcceptanceAction(
               'acceptance',
             )
             spent = sumSpent(spent, two.spent)
-            if (two.answer.verdict !== 'passed') return stop({ ...two.answer, spent })
+            if (two.answer.verdict !== 'passed') return yield* stop({ ...two.answer, spent })
             const miss2 = missingFrom(two.answer.document)
-            if (miss2 !== null && miss2 !== '') return stop(missingResult(miss2, spent))
+            if (miss2 !== null && miss2 !== '') return yield* stop(missingResult(miss2, spent))
             const second = declinedFrom(two.answer.document)
-            if (second !== null && second !== 'refused') return stop(declinedResult(second, spent))
+            if (second !== null && second !== 'refused') return yield* stop(declinedResult(second, spent))
             const casesTwo = casesTextOf(two.answer.document ?? '')
             const parsedTwo =
               miss2 === ''
@@ -1656,7 +1680,7 @@ export function makeAcceptanceAction(
                   ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
                   : parseAgainst(casesTwo, names)
             if (!parsedTwo.ok) {
-              return stop({
+              return yield* stop({
                 verdict: 'failed',
                 evidence: boundedEvidence(
                   `the acceptance agent twice wrote cases that do not parse, so none was committed:\n${refusalsText(parsedTwo.refusals)}`,
@@ -1675,9 +1699,9 @@ export function makeAcceptanceAction(
               existingFirst,
             )
             spent = addSpent(spent, c.spent)
-            if (!c.ok) return stop(notFinished(c.why, spent))
+            if (!c.ok) return yield* stop(notFinished(c.why, spent))
             if (c.refused !== null) {
-              return stop({
+              return yield* stop({
                 verdict: 'failed',
                 evidence: boundedEvidence(
                   `the acceptance agent twice wrote cases with steps the runner cannot do, so none was committed:\n${refusalsText(c.refused)}`,
