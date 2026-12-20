@@ -16,6 +16,7 @@ import {
   type Answers,
   applySetup,
   keptSentence,
+  reservedNameRefusal,
   type RepositoryList,
   SetupWriteError,
 } from '@lingtai/setup'
@@ -377,6 +378,12 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
   // An owner never recorded (`filter.ts`'s "re-run lingtai add <owner>/<repo>") asks nothing, writes no recipe and only registers again.
   const repo = slugRepo(slug)
   const found = repo === null ? undefined : alreadyAdded(yield* world.project.projects(), repo)
+  // A new project named after a folder of the home is refused before anything is asked or written (#1929); a registered one is not refused retroactively.
+  const reserved = repo === null || found !== undefined ? null : reservedNameRefusal(repo)
+  if (reserved !== null) {
+    world.error(reserved)
+    return { exit: 1 }
+  }
   const ownerRepair = found !== undefined && found.owner === null && found.configHash !== null
   const rerun = found !== undefined && !ownerRepair
   let repaired: string | null = null
@@ -672,7 +679,7 @@ function addWithSetup(
           ),
     ),
     Effect.flatMap((projects) =>
-      rerun || alreadyAdded(projects, answers.project) === undefined
+      rerun || (alreadyAdded(projects, answers.project) === undefined && reservedNameRefusal(answers.project) === null)
         ? applySetup(
             { by: world.by, store: world.store },
             answers,
@@ -681,7 +688,9 @@ function addWithSetup(
               Effect.flatMap((result) => (result.ok ? Effect.succeed(result) : Effect.fail(new Declined(result)))),
             ),
           )
-        : Effect.fail(new SetupWriteError(alreadyAddedSentence(answers.project))),
+        : Effect.fail(
+            new SetupWriteError(reservedNameRefusal(answers.project) ?? alreadyAddedSentence(answers.project)),
+          ),
     ),
   )
   return exclusiveAdd(answers.project, guarded, world.locker).pipe(

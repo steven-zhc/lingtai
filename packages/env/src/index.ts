@@ -1286,6 +1286,29 @@ export function stateDir(from: NodeJS.ProcessEnv = process.env): string {
 }
 
 /**
+ * The folders Lingtai itself makes directly under `stateDir()`, each with what it holds.
+ *
+ * A project's recipe lives at `<home>/<name>/recipe.yml`, beside these, so a
+ * project named after one would write its recipe into a folder Lingtai already
+ * uses (#1929). `reservedNameRefusal` in `@lingtai/setup` reads this list, and
+ * `unit/home-folders.test.ts` holds it to the folder names the code builds: a
+ * folder added under the home must join it. `removed` has no builder yet (#1933).
+ */
+export const HOME_FOLDERS: Readonly<Record<string, string>> = {
+  browsers: 'the browsers the verifier downloads',
+  cache: "the sandbox's package caches",
+  chats: 'the saved discussions',
+  env: "every project's env file",
+  locks: 'the lock files that keep one conductor at a time',
+  logs: "the service's logs",
+  removed: 'the archives of removed projects',
+  repos: "the mirrors of every project's repository",
+  runs: "every run's log",
+  versions: 'the installed versions of Lingtai',
+  worktrees: "every run's worktree",
+}
+
+/**
  * `stateDir()` as a person reads it: a leading `$HOME` shown as `~` (#767).
  *
  * Only on a path boundary — `/Users/xy` is not `~y` under `HOME=/Users/x` — and
