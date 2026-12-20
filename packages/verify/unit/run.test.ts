@@ -21,7 +21,7 @@ import {
   parseCases,
   runCases,
 } from '../src/index.ts'
-import { ACT_SYSTEM, EXTRACT_SYSTEM } from '../src/run.ts'
+import { ACT_SYSTEM, EXTRACT_SYSTEM, resolveOpen } from '../src/run.ts'
 
 const SNAP = '- heading "Merged" [ref=e1]\n- link "PR 2" [ref=e2]\n- link "PR 1" [ref=e3]'
 
@@ -117,6 +117,8 @@ function run(
     abortOnAsk?: boolean
     /** Use cases already resolved, in place of parsing `cases`. */
     resolved?: UseCase[]
+    /** The application's address; default `http://x`. */
+    base?: string
   },
 ) {
   const written: UseCaseOutcome[] = []
@@ -132,7 +134,7 @@ function run(
     spent: (r: unknown) => Effect.sync(() => void receipts.push(r)),
     stash: o.stash ?? okStash,
     write: (r: UseCaseOutcome) => Effect.sync(() => void written.push(r)),
-    base: 'http://x',
+    base: o.base ?? 'http://x',
     signal: ctl.signal,
     runStamp: 't',
   }
@@ -1074,5 +1076,58 @@ describe('check: on a form field', () => {
   })
   it('the extract prompt names a checkbox or radio button as checked or not checked', () => {
     expect(EXTRACT_SYSTEM).toContain('`checked` or `not checked` for a checkbox or radio button')
+  })
+})
+
+describe('a case path resolves against the base with URL rules (#1918)', () => {
+  const CATALOG = 'http://h:1/catalog/'
+  it('resolveOpen: a /path is on the origin, a relative path is under the base path', () => {
+    expect(resolveOpen(CATALOG, '/catalog/books/')).toEqual({ url: 'http://h:1/catalog/books/' })
+    expect(resolveOpen(CATALOG, 'books/')).toEqual({ url: 'http://h:1/catalog/books/' })
+    expect(resolveOpen('http://h:1/catalog', 'books/')).toEqual({ url: 'http://h:1/books/' })
+    expect(resolveOpen(CATALOG, '/x?y=1#z')).toEqual({ url: 'http://h:1/x?y=1#z' })
+    expect(resolveOpen('http://x', '')).toEqual({ url: 'http://x' })
+  })
+  it('resolveOpen: another origin is refused, naming both URLs', () => {
+    const r = resolveOpen(CATALOG, 'http://other:2/x')
+    expect(r).toMatchObject({ broken: expect.stringContaining('http://other:2/x') })
+    expect(r).toMatchObject({ broken: expect.stringContaining(CATALOG) })
+  })
+  it('resolveOpen: a base that is not a URL is broken, not thrown', () => {
+    expect(resolveOpen('nope', '/x')).toHaveProperty('broken')
+  })
+  it('open /catalog/books/ under a base with a path goes to that path once', async () => {
+    const r = await run('## a\n- do: open /catalog/books/', { base: CATALOG })
+    expect(r.log[0]).toBe('goto http://h:1/catalog/books/')
+  })
+  it('open //h:2/x is broken, names both URLs, and never navigates', async () => {
+    const r = await run('## a\n- do: open //h:2/x', { base: CATALOG })
+    const step = r.summary.results[0]!.steps[0]!
+    expect(step.status).toBe('broken')
+    expect(step.message).toContain(CATALOG)
+    expect(step.message).toContain('http://h:2/x')
+    expect(r.log).toEqual([])
+  })
+  it('taken-when with no later open goes to the base itself', async () => {
+    const r = await run('## a\n- given: prHistory —— a project demo', {
+      base: CATALOG,
+      seed: () =>
+        Effect.succeed({
+          note: null,
+          cookies: [],
+          takenWhen: {
+            description: 'the page shows Ann',
+            deadline: 1e12,
+            now: () => 0,
+            timeoutLabel: '1s',
+            usd: 0,
+            maxUsd: 1,
+            logPath: null,
+            invocation: '',
+          },
+        } as never),
+      answers: [answer({ verdict: 'YES', reason: 'ok' })],
+    })
+    expect(r.log[0]).toBe(`goto ${CATALOG}`)
   })
 })

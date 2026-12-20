@@ -84,7 +84,10 @@ export interface StartOptions {
 }
 
 export interface RunningEnvironment {
-  /** `open` when given, else the origin of the first expanded `ready` URL. */
+  /**
+   * `open` when given, else the origin of the first expanded `ready` URL. It is the address a case's `open` path
+   * resolves against: `/x` is on its origin, `x` relative to it.
+   */
   base: string
   /** `{run:dir}`. */
   dir: string
