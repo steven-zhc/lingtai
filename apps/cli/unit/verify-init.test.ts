@@ -112,7 +112,7 @@ const harness = (
     /** The wrong step is printed whatever the exit, as a proof does before a later error (a state file that will not write). */
     seedSaysWrong?: boolean
     /** A line the proof complained of on `err`, as the reason it could not be proven. */
-    seedComplaint?: string
+    seedComplaint?: string | string[]
     answers?: boolean[]
     recipe?: string | null
     files?: Record<string, string>
@@ -263,7 +263,7 @@ const harness = (
         const code = codes.length > 1 ? codes.shift()! : codes[0]!
         if (code === 1 || over.seedSaysWrong === true)
           said?.('did not take: step 4 — taken-if with params no line has made answered {"taken":true}')
-        if (over.seedComplaint !== undefined) complained?.(over.seedComplaint)
+        for (const c of [over.seedComplaint ?? []].flat()) complained?.(c)
         return code
       }),
     readRecipe: (path) => Effect.succeed(w.files.get(path) ?? null),
@@ -473,6 +473,23 @@ describe('a draft that starts', () => {
       '> Note: `lingtai verify init` tried this seed and it could not be proven: environment failure: start — exited with 1.',
     )
     expect(w.files.get(seedPath)).not.toContain('boom')
+  })
+
+  it('a port that was held and replaced is not the reason the proof failed', async () => {
+    const { w, run } = harness({
+      seedCode: 2,
+      seedComplaint: ['port 3000 is held by another process, using 3001', 'environment failure: start — exited with 1'],
+    })
+    await run()
+    const note = w.files.get(seedPath)
+    expect(note).toContain('it could not be proven: environment failure: start — exited with 1.')
+    expect(note).not.toContain('port 3000')
+  })
+
+  it('a seed that could not be proven and only diagnostics were printed is written with no reason', async () => {
+    const { w, run } = harness({ seedCode: 2, seedComplaint: 'port 3000 is held by another process, using 3001' })
+    await run()
+    expect(w.files.get(seedPath)).toContain('tried this seed and it could not be proven.')
   })
 
   it('a seed that could not be proven and said nothing is written with the note and no reason', async () => {

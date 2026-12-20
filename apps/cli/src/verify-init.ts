@@ -287,11 +287,20 @@ const printedWrongStep = (lines: readonly string[]): string | null => {
   return null
 }
 
-/** The first line the proof complained of, colour taken off; null if it printed none. */
+/** What a proof's verdict lines begin with, as `verifySeed` prints them on `err`; its other `err` lines are diagnostics. */
+const FAILURE_LINE =
+  /^(environment failure|the seed could not be run|seeds\.log could not be written|the model did not answer|the application was not reachable|the seed was not run)\b/
+
+/** The first line the proof gave as the reason it failed, colour taken off, skipping its diagnostics (a port that was held and replaced); null if none. */
 const firstComplaint = (lines: readonly string[]): string | null => {
   const plain = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
-  const first = lines.find((l) => l.trim() !== '')
-  return first === undefined ? null : (first.replace(plain, '').split('\n')[0] ?? '').trim() || null
+  for (const l of lines) {
+    for (const part of l.replace(plain, '').split('\n')) {
+      const line = part.trim()
+      if (FAILURE_LINE.test(line)) return line
+    }
+  }
+  return null
 }
 
 export const wrongStepOf = (lines: readonly string[]): string => printedWrongStep(lines) ?? 'a step answered wrong'
