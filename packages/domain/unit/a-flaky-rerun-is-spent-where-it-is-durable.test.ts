@@ -196,3 +196,25 @@ describe("a landing is the attempt's from its StepRedone, and spends nothing (#1
     expect(reduceAttempt([row, ended]).landing).toBe('the implementer disputed: x')
   })
 })
+
+describe('the checks a rerun carries are on its StepRedone, so a stop before the rerun keeps them (#1919)', () => {
+  const carried = [{ name: 'test', evidence: 'npm test exited 0', fromSha: 'be79642' }]
+  const e = makeStream('attempt-r1')
+  const row = () =>
+    e('StepRedone', {
+      runId: 'r1',
+      step: 'build',
+      rerun: 1,
+      said: 'x',
+      waitMs: 0,
+      cause: 'acceptance-flaky',
+      carried,
+    })
+
+  it('folds them from the row alone, and the next StepStarted spends them', () => {
+    expect(reduceAttempt([row()]).carried).toEqual(carried)
+    expect(reduceAttempt([redone('acceptance-flaky')]).carried).toBeUndefined()
+    const started = e('StepStarted', { runId: 'r1', step: 'build', round: 1 })
+    expect(reduceAttempt([row(), started]).carried).toBeUndefined()
+  })
+})

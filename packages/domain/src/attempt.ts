@@ -275,6 +275,8 @@ export interface AttemptState {
    * *acceptance not passed*, and the end of a build whose every `verify` ran clears it (a build stopped before one keeps it). The string is what the PR says under the red heading ('' where nothing was said).
    */
   landing?: string
+  /** The `run:` checks the last `StepRedone` offered a `build` rerun to carry (#1919), until the next `StepStarted`: a continuation after a stop reads them from here. */
+  carried?: { name: string; evidence: string; fromSha: string }[]
   /** The keys of the lines a judge ruled on a second time (a route whose proposal is an agent disputing its line, or a `StepStarted` of a visit that ruling split, #1827); absent is none. */
   reRuled?: readonly string[]
 
@@ -689,8 +691,11 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
     case 'StepRerunInPlace': {
       const d = event.data as PayloadOf<'StepRedone'>
       // The cut-off's failure is not the attempt's: the rerun is the run now, so a recovery reads as one.
+      const { carried: _earlier, ...rest } = state
       return {
-        ...state,
+        ...rest,
+        // #1919: this row's candidates replace any earlier row's.
+        ...(d.carried === undefined || d.carried.length === 0 ? {} : { carried: d.carried }),
         ...at,
         failure: null,
         // A blocked rerun's `rerun` is its own ordinal and spends no step redo (#1826).
@@ -721,8 +726,9 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
       // #1827: and the lines a second ruling was about (`ruled`), for the same reason, so the count survives a lost route.
       const filed = (d.lineRound?.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
       const ruledHere = d.lineRound?.ruled ?? []
+      const { carried: _spent, ...started } = state
       return {
-        ...state,
+        ...started,
         ...at,
         ...(filed.length === 0 ? {} : { blockedLines: mergeBlocked(state.blockedLines ?? [], filed) }),
         ...(ruledHere.length === 0 ? {} : { reRuled: [...new Set([...(state.reRuled ?? []), ...ruledHere])] }),

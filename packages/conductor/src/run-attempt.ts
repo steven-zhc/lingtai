@@ -1081,6 +1081,8 @@ export interface AttemptOptions {
     readonly blockedLines?: readonly BlockedLine[]
     /** Set once a `land-not-passed` rerun is on the stream (#1859): the one `build` whose `verify` runs after it lands a `brief` ticket's red, and a continuation passes it until then; the words go to the PR. */
     readonly landing?: string
+    /** The `run:` checks the stream's last `StepRedone` offered a `build` rerun to carry (#1919): a continuation at `build` carries those that passed on the head it starts on. */
+    readonly carried?: readonly { readonly name: string; readonly evidence: string; readonly fromSha: string }[]
     /** The keys of the lines a judge has ruled on a second time (#1827): once per line per attempt, so a continuation keeps them. */
     readonly reRuledSpent?: readonly string[]
     /** The landings again the stream already holds (#1221, #1239): apart from `stepRedosSpent`, and never in a dispatch id. */
@@ -1616,6 +1618,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * not passed*, and the record of a build whose every `verify` ran clears it (one stopped before a `verify` keeps it), so a later red with a fix round on offer is routed to it as ever.
      */
     let landing: string | undefined = options.from?.landing
+    /** The checks a recovered `build` rerun may carry (#1919), read from the log's last `StepRedone`; spent by the first visit. */
+    let recoveredCarry = options.from?.step === 'build' ? options.from.carried : undefined
     let landingRetriesSpent = options.from?.landingRetriesSpent ?? 0
     // What this pass's rule landed again, for the sentence a hold says once the retries are spent (#1221).
     const landedAgainThisPass = { times: 0, minutes: 0 }
@@ -1651,6 +1655,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       unread = false,
       blocked?: number,
       landed?: string,
+      carried?: readonly { readonly name: string; readonly evidence: string; readonly fromSha: string }[],
     ) =>
       options.emit({
         type: 'StepRedone',
@@ -1663,6 +1668,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           ...(unread ? { unread: true } : {}),
           ...(blocked === undefined ? {} : { blocked }),
           ...(landed === undefined ? {} : { landing: landed }),
+          ...(carried === undefined || carried.length === 0 ? {} : { carried: [...carried] }),
           // Every redo carries the lines held (#1826): a flaky rerun's row is as durable as a blocked one's, and a stop before the route batch must not lose them.
           ...(blockedLines.length === 0 ? {} : { blockedLines: [...blockedLines] }),
           cause,
@@ -2010,6 +2016,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           redo.unread !== undefined,
           redo.blocked,
           redo.landing,
+          // #1919: durable on the row, so a stop before the rerun's `StepStarted` recovers them from the log.
+          redo.carry?.map((c) => ({ name: c.name, evidence: c.evidence, fromSha: c.onSha })),
         )
         if (Duration.toMillis(Duration.fromInputUnsafe(redo.wait)) > 0) yield* Effect.sleep(redo.wait)
         const reset =
@@ -2961,7 +2969,15 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               lineRound: lineVisit,
             }
       const visitedBefore: readonly StepReached[] = rerun === null ? [...steps] : rerun.reached
-      const carriedNow = rerun?.carried
+      // A recovered rerun carries what its `StepRedone` named, but only those that passed on the head this visit starts on.
+      const recovered =
+        recoveredCarry !== undefined && at === 'build'
+          ? recoveredCarry.every((c) => c.fromSha === visitContext.onSha)
+            ? recoveredCarry
+            : undefined
+          : undefined
+      if (at === 'build') recoveredCarry = undefined
+      const carriedNow = rerun?.carried ?? recovered
       rerun = null
       /**
        * **Once per spine visit, before the pipeline runs** (0120 §1,
