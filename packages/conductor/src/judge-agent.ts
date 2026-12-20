@@ -35,6 +35,7 @@ import {
   askedText,
   type BlockedLine,
   cutProse,
+  seedOfStep,
   type JudgeWhen,
   STEPS,
   TRIAGE_TEXT_MAX,
@@ -307,13 +308,20 @@ ${cut(dispute.objection, BODY_CUT)}
 \`\`\``
 }
 
+/** A `given:` step is never translated, it runs its seed; only a translated step with none "could not be read". */
+function translationOf(l: AcceptanceLine): string {
+  const seed = seedOfStep(l.step)
+  if (seed !== null) return `(not translated: a \`given:\` step runs its seed, \`${seed}\`)`
+  return l.translation === null ? '(the translation could not be read for this sentence)' : l.translation
+}
+
 /** The prompt at `acceptance-red` (0108 §25): the failed lines only, the body and the diff, and a cause for each line. */
 function linesText(on: Judging, material: AcceptanceMaterial): string {
   const causes = lineCausesOffered(on.offering)
   const lines = material.lines
     .map(
       (l) =>
-        `### Line ${l.line}\n\nUse case: ${l.useCase}\n\nSentence: ${l.step}\n\nTranslated to: ${l.translation === null ? '(the translation could not be read for this sentence)' : l.translation}\n\nEvidence: ${l.message}${seedLogOf(l)}${l.screenshot === null ? '' : `\nScreenshot (an image, not shown to you; what the model saw in it is in the evidence): ${l.screenshot}`}`,
+        `### Line ${l.line}\n\nUse case: ${l.useCase}\n\nSentence: ${l.step}\n\nTranslated to: ${translationOf(l)}\n\nEvidence: ${l.message}${seedLogOf(l)}${l.screenshot === null ? '' : `\nScreenshot (an image, not shown to you; what the model saw in it is in the evidence): ${l.screenshot}`}`,
     )
     .join('\n\n')
   return `# Why the acceptance did not pass
