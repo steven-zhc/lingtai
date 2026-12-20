@@ -39,6 +39,7 @@ import {
   taggedTrace,
   type RunSandbox,
   type SmokeWhere,
+  runOutcome,
 } from '@lingtai/agent'
 import { extensionEnv, productionPatterns, runnableEnv } from '@lingtai/agent-env'
 import {
@@ -6021,11 +6022,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     runLog.note(call.tool === '' ? hook : call.tool, `${verdict.padEnd(6)}${call.target}`),
                   onLifecycle: (_r, hook) => runLog.note('hook', hook),
                   runDeclared: askedRun({ cwd: tree.path, build: recipe.steps.build, envFor: envForExtension }),
-                  onRun: (_r, name, reply, ms) =>
-                    runLog.note(
-                      'run',
-                      `${name} ${reply.ran ? `exit ${reply.exitCode ?? 'none'}` : 'refused'} in ${ms}ms`,
-                    ),
+                  onRun: (_r, name, reply, ms) => runLog.note('run', `${name} ${runOutcome(reply)} in ${ms}ms`),
                 })
 
                 yield* appendNow(runId, [
@@ -6584,10 +6581,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   onLifecycle: (_r, hook) => runLog.note('hook', `fix:${round} ${hook}`),
                   runDeclared: askedRun({ cwd: tree.path, build: recipe.steps.build, envFor: envForExtension }),
                   onRun: (_r, name, reply, ms) =>
-                    runLog.note(
-                      'run',
-                      `fix:${round} ${name} ${reply.ran ? `exit ${reply.exitCode ?? 'none'}` : 'refused'} in ${ms}ms`,
-                    ),
+                    runLog.note('run', `fix:${round} ${name} ${runOutcome(reply)} in ${ms}ms`),
                 })
                 // After `recordPrompt`: `register` reads the stream's length (#928).
                 yield* Effect.acquireRelease(

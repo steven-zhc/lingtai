@@ -24,7 +24,7 @@ export function flakyPortOf(reads: FlakyReads): FlakyPort {
     Effect.gen(function* () {
       const first = ask.first.evidence
       // The tests are named first: when they cannot be, nothing else is read.
-      const named = failingTestsOf(first) !== null
+      const named = failingTestsOf(first, ask.cwd) !== null
       const diffPaths = named ? yield* orNull(reads.diffPaths()) : null
       const head = named ? ((yield* orNull(reads.head())) ?? undefined) : undefined
       const verdict = flakyVerdict({
@@ -33,6 +33,7 @@ export function flakyPortOf(reads: FlakyReads): FlakyPort {
         diffPaths,
         diffWhy: diffPaths === null ? 'git diff failed or the pass has no base commit' : undefined,
         head,
+        cwd: ask.cwd,
       })
       return verdict
     })
