@@ -505,7 +505,9 @@ export const elapsedText = (ms: number): string => {
 
 /**
  * Says `before`, runs `run`, and on success says `<what> done in <t>`. A failure or an interruption says nothing more:
- * the caller's own failure line is the one word on it. Touches no process and no clock of its own.
+ * the caller's own failure line is the one word on it. `succeeded` is for a `run` that reports its own failure as a
+ * value rather than in the failure channel: when it answers false no done line is said. Touches no process and no
+ * clock of its own.
  */
 export const announced = <A, E, R>(
   before: string,
@@ -513,11 +515,18 @@ export const announced = <A, E, R>(
   run: Effect.Effect<A, E, R>,
   say: (line: string) => void,
   now: () => number,
+  succeeded: (result: A) => boolean = () => true,
 ): Effect.Effect<A, E, R> =>
   Effect.suspend(() => {
     say(before)
     const started = now()
-    return run.pipe(Effect.tap(() => Effect.sync(() => say(`${what} done in ${elapsedText(now() - started)}`))))
+    return run.pipe(
+      Effect.tap((result) =>
+        Effect.sync(() => {
+          if (succeeded(result)) say(`${what} done in ${elapsedText(now() - started)}`)
+        }),
+      ),
+    )
   })
 
 /**

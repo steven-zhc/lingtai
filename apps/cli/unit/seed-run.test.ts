@@ -2,7 +2,7 @@
  * `seed run` in a worktree of its own (#1808) over a fake session and fake `SeedParts`: nothing here reaches git, pnpm
  * or the machine's checkout.
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -193,6 +193,10 @@ describe('seed run in a worktree of its own', () => {
     expect(said).toContain('$ pip install')
     expect(said).toContain('pip done in 1.0s')
     expect(said).not.toContain('collecting django')
+    expect(r.out.join('\n')).not.toContain('collecting django')
+    const file = readFileSync(join(logs, `l${logN}`, 'environment.log'), 'utf8')
+    expect(file).toContain('collecting django')
+    expect(file).toContain('$ pip install')
   })
 
   it('removes it after a refusal, and prepares nothing when no seed fits', async () => {

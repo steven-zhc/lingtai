@@ -266,6 +266,7 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
               }),
               say1,
               () => Date.now(),
+              (result) => result.ok,
             )
             if (partial !== '') log(partial)
             if (!out.ok) {

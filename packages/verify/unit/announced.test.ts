@@ -33,6 +33,22 @@ describe('announced', () => {
     expect(Exit.isFailure(exit)).toBe(true)
   })
 
+  it('says no done line when the step returns a failure as a value', async () => {
+    const said: string[] = []
+    const out = await Effect.runPromise(
+      announced(
+        '$ exit 7',
+        'install',
+        Effect.succeed({ ok: false }),
+        (l) => said.push(l),
+        stepping(0, 5),
+        (r) => r.ok,
+      ),
+    )
+    expect(out).toEqual({ ok: false })
+    expect(said).toEqual(['$ exit 7'])
+  })
+
   it('formats under a minute with a decimal', () => {
     expect(elapsedText(12_340)).toBe('12.3s')
     expect(elapsedText(60_000)).toBe('1m 00s')
