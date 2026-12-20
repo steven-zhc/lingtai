@@ -1010,6 +1010,23 @@ describe('what a red trial says under the failure (#1886)', () => {
     expect(text).not.toContain('before check-a')
   })
 
+  it('a red env or git says editing the list cannot clear it, and never sends the person to the install', () => {
+    for (const other of ['env', 'git']) {
+      const text = lines({ failedOther: [other] }).join('\n')
+      expect(text).toContain('before any command ran')
+      expect(text).not.toMatch(/--install|Edit goes back|add it there/)
+    }
+  })
+
+  it('does not say the list was detected: an absent flag may be a typed list', () => {
+    const text = [
+      ...lines({ failedChecks: ['check-a'], given: { install: 'i', build: null } }),
+      ...lines({ failedOther: ['install'], given: { install: null, build: ['x'] } }),
+    ].join('\n')
+    expect(text).toContain('or entered by hand')
+    expect(text).not.toContain('install and checks were proposed')
+  })
+
   it('a red only in cleanup prints nothing', () => {
     expect(lines({})).toEqual([])
   })

@@ -288,17 +288,25 @@ export function redTrialLines(input: {
 }): string[] {
   const { failedChecks, failedOther, canDrop, given } = input
   const lines: string[] = []
+  // `env` and `git` fail before any command runs, so no edit to the list can reach them.
+  const beforeCommands = failedOther.some((c) => c === 'env' || c === 'git')
+  if (beforeCommands) {
+    lines.push(
+      'the environment failed before any command ran, so changing the install or the checks will not clear it — fix what the failure above names (a variable, the checkout), then try again.',
+    )
+    return lines
+  }
   if (failedOther.length > 0) {
     lines.push(
       given.install === null
-        ? 'the install and checks were proposed from the project’s files. A red install or environment usually means a step the project needs first — its README or CONTRIBUTING says which. Edit goes back to the install: add it there.'
-        : 'the install was given with --install. A red install or environment usually means a step the project needs first — its README or CONTRIBUTING says which. Rerun with --install including it.',
+        ? 'the install is a guess at what the project needs, proposed from its files or entered by hand. A red install usually means a step the project needs first — its README or CONTRIBUTING says which. Edit goes back to the install: add it there.'
+        : 'the install was given with --install. A red install usually means a step the project needs first — its README or CONTRIBUTING says which. Rerun with --install including it.',
     )
   } else if (failedChecks.length > 0) {
     const first = failedChecks[0]
     lines.push(
       given.build === null
-        ? `the install and checks were proposed from the project’s files. A red usually means a step the project needs before its checks — its README or CONTRIBUTING says which. Edit is where to add it, before ${first}.`
+        ? `the checks are a guess at what the project needs, proposed from its files or entered by hand. A red usually means a step the project needs before its checks — its README or CONTRIBUTING says which. Edit is where to add it, before ${first}.`
         : `the checks were given with --build. A red usually means a step the project needs before its checks — its README or CONTRIBUTING says which. Rerun with --build including it, before ${first}.`,
     )
   } else {

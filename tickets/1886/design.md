@@ -12,8 +12,9 @@ Export one pure function from `setup-build.ts`, for example `redTrialLines({ fai
 
 The paragraph follows the same rule that sends *edit* somewhere: `to = failedChecks.length > 0 && failedOther.length === 0 ? 'build' : 'install'` (`:358`).
 
-- **Some `failedOther`**, whether or not a check also failed: talk about the install or the environment (`env`, `git`). Say nothing about a step before a check, because *edit* goes to the install in this case.
-- **Only `failedChecks`**: the check paragraph. The checks were proposed from the project's files. A red usually means the project needs a step before its checks, and its README or CONTRIBUTING says which. *Edit* is where to add it, before `<first failed check>`.
+- **`env` or `git` failed**: these fail before any command runs, so no edit to the install or the checks clears them. Say the environment failed first and to fix what the failure names; do not send the person to the install or `--install`.
+- **Only the install failed (`failedOther` without `env`/`git`)**: talk about the install. Say nothing about a step before a check, because *edit* goes to the install in this case.
+- **Only `failedChecks`**: the check paragraph. The checks are a guess, proposed from the project's files or entered by hand. A red usually means the project needs a step before its checks, and its README or CONTRIBUTING says which. *Edit* is where to add it, before `<first failed check>`.
 - **Both empty, so the only red is `cleanup`**: `cleanup` is filtered out of both lists (`:346`). Print no paragraph, because a cleanup that failed is not a step the project is missing. The cost in the question still applies.
 - **When `canDrop`**: add one clause saying *drop* is for a check the project does not need, not a way to fix a red one. Never put *drop* forward as the fix.
 
@@ -21,7 +22,7 @@ The paragraph follows the same rule that sends *edit* somewhere: `to = failedChe
 
 `at.given.build` and `at.given.install` say whether the list came from a flag. That is the same input `:362-371` uses to refuse *edit*. Use the one for the side the paragraph is about:
 
-- **Not given**: "proposed from the project's files", then "edit it to add …".
+- **Not given**: no flag does not mean detected — it may have been typed, so say "a guess, proposed from its files or entered by hand", then "edit it to add …".
 - **Given**: "given with `--build`" (or `--install`), then "rerun with `--build` (or `--install`) including it".
 
 Do not tell the person to *edit* when choosing it is refused.
