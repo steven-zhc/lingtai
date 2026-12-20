@@ -4960,6 +4960,138 @@ describe('an implementer that found the work already on the base (#1251, 0108 §
   })
 })
 
+// ------------------------------------------------- a rerun that carries its green checks (#1919) ----
+
+describe('a rerun a judge bought carries the run checks that passed on the same head (#1919)', () => {
+  const RED = evidenceOfRed(
+    'cases/1.md',
+    [
+      {
+        name: 'A closed PR',
+        line: 10,
+        message: null,
+        steps: [
+          {
+            line: 12,
+            name: 'check: the column is Merged',
+            status: 'failed',
+            message: 'it said Open',
+            screenshot: null,
+          },
+        ],
+      },
+    ],
+    true,
+  )
+  /** The head `implement` leaves, which is the one every `build` visit is on. */
+  const S = COMMITTED
+  const answer = (cause: 'flaky' | 'code' | 'tooling') =>
+    ({
+      line: 12,
+      cause,
+      why: 'why 12',
+      ...(cause === 'tooling'
+        ? {
+            blocked: {
+              line: 12,
+              sentence: 'sentence 12',
+              useCase: 'uc',
+              caseKey: 'kuc',
+              stepIndex: 0,
+              environment: 'web',
+              part: 'seed',
+              quote: 'refused',
+              ticket: '1830',
+              url: null,
+              lingtaiIssue: false,
+            },
+          }
+        : {}),
+    }) as const
+
+  /** `build: [test, acceptance]`: `test` always green, `acceptance` red once; the reset leaves `resetHead`. */
+  async function walk(cause: 'flaky' | 'code' | 'tooling', resetHead: string) {
+    const ran: string[] = []
+    const test: Action = {
+      name: 'test',
+      kind: 'run',
+      yields: 'verdict',
+      run: async () => (ran.push('test'), { verdict: 'passed', evidence: 'npm test exited 0', findings: [] }),
+    }
+    const fixer: Action = {
+      name: 'write the change',
+      kind: 'agent',
+      yields: 'commit',
+      run: async () => ({ ...PASSED, head: COMMITTED }),
+    }
+    let reds = 0
+    const acceptance: Action = {
+      name: 'acceptance',
+      kind: 'verify',
+      yields: 'verdict',
+      run: async () => (
+        ran.push('acceptance'),
+        reds++ < 1 ? { verdict: 'failed', evidence: RED, findings: [] } : PASSED
+      ),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit, seen } = events()
+    await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'implement' ? [fixer] : step === 'build' ? [test, acceptance] : base(step, actions),
+      headNow: async () => S,
+      resetToHead: async () => ({ head: resetHead }),
+      stepRedoWaits: ['0 millis', '0 millis', '0 millis'],
+      judge: async () => ({ lines: [answer(cause)], named: 'test', why: 'judged' }),
+      ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    const builds = seen
+      .filter((e) => e.type === 'StepEnded')
+      .map(
+        (e) =>
+          e.data as {
+            outcome: {
+              step: string
+              actions: { name: string; onSha: string; evidence: string; result: { _tag: string } }[]
+            }
+          },
+      )
+      .filter((d) => d.outcome.step === 'build')
+      .map((d) => d.outcome.actions)
+    return { ran, builds, seen }
+  }
+
+  it.each(['flaky', 'tooling'] as const)(
+    'a %s ruling reruns only the verify: action; test is recorded as passed, carried from its sha',
+    async (cause) => {
+      const { ran, builds } = await walk(cause, S)
+      expect(ran).toEqual(['test', 'acceptance', 'acceptance'])
+      expect(builds).toHaveLength(2)
+      expect(builds[1]!.map((a) => a.name)).toEqual(['test', 'acceptance'])
+      expect(builds[1]![0]).toMatchObject({ onSha: S, result: { _tag: 'Completed' } })
+      expect(builds[1]![0]!.evidence).toMatch(new RegExp(`^carried from ${S} — `))
+      expect(builds[0]![0]!.evidence).not.toContain('carried')
+    },
+  )
+
+  it('a head that moved after the reset carries nothing: test runs again', async () => {
+    const { ran, builds } = await walk('flaky', 'somewhere-else')
+    expect(ran).toEqual(['test', 'acceptance', 'test', 'acceptance'])
+    expect(builds[1]![0]!.evidence).not.toContain('carried')
+  })
+
+  it('a fix round for a code line is a new build, and every check runs again', async () => {
+    const { ran, builds } = await walk('code', S)
+    expect(ran.filter((r) => r === 'test').length).toBeGreaterThanOrEqual(2)
+    expect(builds.flat().some((a) => a.evidence.startsWith('carried from'))).toBe(false)
+  })
+})
+
 // ------------------------------------------------- a red acceptance a judge read by line (#1825) ----
 
 describe('a red acceptance a judge read by line goes to its owners (#1825)', () => {
