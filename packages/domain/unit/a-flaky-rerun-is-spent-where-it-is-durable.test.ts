@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { offerFor, reduceAttempt, type Proposal, type RoutingPolicy } from '../src/index.ts'
+import { offerFor, pendingRedoOf, reduceAttempt, type Proposal, type RoutingPolicy } from '../src/index.ts'
 import { makeStream } from '../test/support.ts'
 
 const policy: RoutingPolicy = { refusalFixes: 2, newAttempts: 1, conflictResolutions: 2 }
@@ -194,5 +194,80 @@ describe("a landing is the attempt's from its StepRedone, and spends nothing (#1
       outcome: { step: 'build', round: 0, actions: [action('verify', 'accepted'), action('run', 'refused')] },
     })
     expect(reduceAttempt([row, ended]).landing).toBe('the implementer disputed: x')
+  })
+})
+
+describe('the checks a rerun carries are on its StepRedone, so a stop before the rerun keeps them (#1919)', () => {
+  const carried = [{ name: 'test', evidence: 'npm test exited 0', fromSha: 'be79642' }]
+  const e = makeStream('attempt-r1')
+  const row = () =>
+    e('StepRedone', {
+      runId: 'r1',
+      step: 'build',
+      rerun: 1,
+      said: 'x',
+      waitMs: 0,
+      cause: 'acceptance-flaky',
+      carried,
+    })
+
+  it('folds them from the row alone, and the next StepStarted spends them', () => {
+    expect(reduceAttempt([row()]).carried).toEqual(carried)
+    expect(reduceAttempt([redone('acceptance-flaky')]).carried).toBeUndefined()
+    const started = e('StepStarted', { runId: 'r1', step: 'build', round: 1 })
+    expect(reduceAttempt([row(), started]).carried).toBeUndefined()
+  })
+
+  it('is a redo a stop left pending, so the next claim has a continuation to hand them to', () => {
+    expect(pendingRedoOf([row()])).toEqual({ step: 'build', said: 'x' })
+    const started = e('StepStarted', { runId: 'r1', step: 'build', round: 1 })
+    expect(pendingRedoOf([row(), started])).toBeNull()
+  })
+
+  it('survives the admit and prepared a continuation walks before the build, in the fold and in the pending redo', () => {
+    const admit = e('StepStarted', { runId: 'r1', step: 'admit', round: 1 })
+    const prepared = e('StepStarted', { runId: 'r1', step: 'prepared', round: 1 })
+    expect(reduceAttempt([row(), admit, prepared]).carried).toEqual(carried)
+    expect(pendingRedoOf([row(), admit, prepared])).toEqual({ step: 'build', said: 'x' })
+    const build = e('StepStarted', { runId: 'r1', step: 'build', round: 1 })
+    expect(pendingRedoOf([row(), admit, prepared, build])).toBeNull()
+  })
+
+  it('a prepared redo (registry 503) during the continuation replaces neither the carried checks nor the pending redo', () => {
+    const admit = e('StepStarted', { runId: 'r1', step: 'admit', round: 1 })
+    const prepared = e('StepStarted', { runId: 'r1', step: 'prepared', round: 1 })
+    const again = e('StepRedone', {
+      runId: 'r1',
+      step: 'prepared',
+      rerun: 2,
+      said: 'registry 503',
+      waitMs: 0,
+      cause: 'registry-5xx',
+    })
+    const events = [row(), admit, prepared, again]
+    expect(reduceAttempt(events).carried).toEqual(carried)
+    expect(pendingRedoOf(events)).toEqual({ step: 'build', said: 'x' })
+    const preparedAgain = e('StepStarted', { runId: 'r1', step: 'prepared', round: 1 })
+    expect(pendingRedoOf([...events, preparedAgain])).toEqual({ step: 'build', said: 'x' })
+    expect(reduceAttempt([...events, preparedAgain]).carried).toEqual(carried)
+  })
+
+  it('an unread redo is still spent by the first StepStarted, admit included', () => {
+    const unread = e('StepRedone', {
+      runId: 'r1',
+      step: 'implement',
+      rerun: 1,
+      said: 'y',
+      waitMs: 0,
+      cause: 'answer-unreadable',
+      unread: true,
+    })
+    const admit = e('StepStarted', { runId: 'r1', step: 'admit', round: 1 })
+    expect(pendingRedoOf([unread])).toEqual({ step: 'implement', said: 'y' })
+    expect(pendingRedoOf([unread, admit])).toBeNull()
+  })
+
+  it('a build redo that carries nothing is not pending, as before', () => {
+    expect(pendingRedoOf([redone('acceptance-flaky')])).toBeNull()
   })
 })

@@ -1063,6 +1063,18 @@ export interface PipelineOptions {
     readonly evidence: string
     readonly clipped: { readonly read: number; readonly of: number }
   }[]
+  /**
+   * `run:` checks that already passed on this very head in the visit being redone, **carried rather than run
+   * again** (#1919): a `build` rerun an acceptance judge's `flaky` or `tooling` ruling bought runs the `verify:`
+   * action, not the checks ahead of it. The first action with each name consumes the entry, as `kept` does, and
+   * its result sits at the action's own index. Not `kept`: that carries a required `clipped`, which would read
+   * as a clipped review.
+   */
+  carried?: readonly {
+    readonly name: string
+    readonly evidence: string
+    readonly fromSha: string
+  }[]
 }
 
 /**
@@ -1168,6 +1180,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
     // (`PipelineOptions.waived`'s own doc).
     const waiversSpent = new Set<string>()
     const keptSpent = new Set<string>()
+    const carriedSpent = new Set<string>()
 
     type ResultEntry = PipelineResult['results'][number]
 
@@ -1184,6 +1197,20 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           findings: [...kept.findings],
           ...(kept.summary === undefined ? {} : { summary: kept.summary }),
           clipped: kept.clipped,
+        }
+      }
+      const carried = options.carried?.find((c) => c.name === action.name && !carriedSpent.has(c.name))
+      if (carried !== undefined && !options.waived?.some((w) => w.name === action.name)) {
+        carriedSpent.add(carried.name)
+        context.log?.note(`${step}:${action.name}`, `carried — it passed on ${carried.fromSha}`)
+        return {
+          action: action.name,
+          verdict: 'passed',
+          // A check carried twice (a blocked rerun after a flaky one) keeps its first sentence rather than nesting.
+          evidence: carried.evidence.startsWith('carried from ')
+            ? carried.evidence
+            : `carried from ${carried.fromSha} — it passed on this head before the judge's rerun: ${carried.evidence}`,
+          findings: [],
         }
       }
       const waiver = options.waived?.find((w) => w.name === action.name && !waiversSpent.has(w.name))

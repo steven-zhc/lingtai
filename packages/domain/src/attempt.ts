@@ -275,6 +275,8 @@ export interface AttemptState {
    * *acceptance not passed*, and the end of a build whose every `verify` ran clears it (a build stopped before one keeps it). The string is what the PR says under the red heading ('' where nothing was said).
    */
   landing?: string
+  /** The `run:` checks the last `StepRedone` offered a `build` rerun to carry (#1919), until the `StepStarted` of `build` spends them (the `admit` and `prepared` before it, and a `prepared` redo, keep them): a continuation after a stop reads them from here. */
+  carried?: { name: string; evidence: string; fromSha: string }[]
   /** The keys of the lines a judge ruled on a second time (a route whose proposal is an agent disputing its line, or a `StepStarted` of a visit that ruling split, #1827); absent is none. */
   reRuled?: readonly string[]
 
@@ -689,8 +691,16 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
     case 'StepRerunInPlace': {
       const d = event.data as PayloadOf<'StepRedone'>
       // The cut-off's failure is not the attempt's: the rerun is the run now, so a recovery reads as one.
+      // #1919: a `prepared` redo (a registry 503 while a continuation prepares) is not the rerun the checks were offered
+      // to, so it keeps them; any other row's candidates replace the earlier row's.
+      const { carried: _earlier, ...rest } = state
       return {
-        ...state,
+        ...rest,
+        ...(d.carried === undefined || d.carried.length === 0
+          ? d.step === 'prepared' && state.carried !== undefined
+            ? { carried: state.carried }
+            : {}
+          : { carried: d.carried }),
         ...at,
         failure: null,
         // A blocked rerun's `rerun` is its own ordinal and spends no step redo (#1826).
@@ -721,8 +731,11 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
       // #1827: and the lines a second ruling was about (`ruled`), for the same reason, so the count survives a lost route.
       const filed = (d.lineRound?.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
       const ruledHere = d.lineRound?.ruled ?? []
+      // #1919: only the `build` the rerun goes back to spends them: a continuation walks `admit` and `prepared` first, and a
+      // stop there must still find the checks its `StepRedone` recorded.
+      const { carried: _spent, ...started } = state
       return {
-        ...state,
+        ...(d.step === 'build' ? started : state),
         ...at,
         ...(filed.length === 0 ? {} : { blockedLines: mergeBlocked(state.blockedLines ?? [], filed) }),
         ...(ruledHere.length === 0 ? {} : { reRuled: [...new Set([...(state.reRuled ?? []), ...ruledHere])] }),
@@ -940,16 +953,30 @@ export function cutOffPromptOf(
 
 /**
  * **A redo that was waiting when the run stopped** (#1398): the last `StepRedone` of the run, when no `StepStarted`
- * came after it. `said` is what that row recorded, the tail of the message that could not be read. Null otherwise.
+ * came after it (#1919: bar the `admit` and `prepared` a continuation walks, and a `prepared` redo, for a `build` rerun that carries checks). `said` is what that row recorded, the tail of the message that could not be read. Null otherwise.
  */
 export function pendingRedoOf(
   runEvents: readonly Envelope[],
-): { readonly step: 'design' | 'implement' | 'review'; readonly said: string } | null {
+): { readonly step: 'design' | 'implement' | 'review' | 'build'; readonly said: string } | null {
+  // #1919: the `admit` and `prepared` a continuation walks before the step it goes back to are read past, but only for a
+  // `build` rerun that carries checks; every other redo is spent by the first `StepStarted`, as before.
+  let preparing = false
   for (let i = runEvents.length - 1; i >= 0; i--) {
     const event = runEvents[i]!
-    if (event.type === 'StepStarted') return null
+    if (event.type === 'StepStarted') {
+      const step = (event.data as PayloadOf<'StepStarted'>).step
+      if (step !== 'admit' && step !== 'prepared') return null
+      preparing = true
+      continue
+    }
     if (event.type !== 'StepRedone' && event.type !== 'StepRerunInPlace') continue
     const d = event.data as PayloadOf<'StepRedone'>
+    // #1919: a `prepared` redo (registry 503) does not replace the `build` rerun pending behind it: read past it.
+    if (d.step === 'prepared' && (d.carried === undefined || d.carried.length === 0)) continue
+    // #1919: a `build` rerun that names carried checks is pending too, so a stop before its `StepStarted` is continued
+    // and the checks its row recorded reach the next claim rather than being run again.
+    if (d.step === 'build' && d.carried !== undefined && d.carried.length > 0) return { step: 'build', said: d.said }
+    if (preparing) return null
     if (d.unread !== true) return null
     return d.step === 'design' || d.step === 'implement' || d.step === 'review' ? { step: d.step, said: d.said } : null
   }

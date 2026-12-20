@@ -522,13 +522,13 @@ steps:
     ])
   })
 
-  it('a long typed command is cut to 40 characters ending in …, and two that cut alike stay distinct', async () => {
+  it('a long typed command is named by the whole command, and two identical ones stay distinct', async () => {
     const a = `python -m pytest --maxfail=1 tests/unit/${'a'.repeat(10)}`
     const b = `python -m pytest --maxfail=1 tests/unit/${'b'.repeat(10)}`
-    const got = await typedBuild([a, b])
-    expect(got[0]!.name).toHaveLength(40)
-    expect(got[0]!.name.endsWith('…')).toBe(true)
-    expect(got[1]!.name).toBe(`${got[0]!.name}-2`)
+    const got = await typedBuild([a, b, a])
+    expect(got[0]!.name).toBe(a)
+    expect(got[1]!.name).toBe(b)
+    expect(got[2]!.name).toBe(`${a}-2`)
   })
 
   it('a typed pnpm script with a colon is named without one, and the recipe resolves', async () => {
