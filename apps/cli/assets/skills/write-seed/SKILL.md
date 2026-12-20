@@ -86,6 +86,8 @@ nothing after it, and flush it before the process exits.
 - Nothing outside the seed's own directory and `{run:dir}`. Write what the seed makes under `{run:dir}`.
 - **Never change the application's code** to make a seed work. A state the application cannot make without a code
   change is a finding to report, not a seed.
+- A check that a page change broke is fixed in the seed, never by changing the page back: the application is not bent
+  to fit the seed.
 
 ## 5. Try it, through Lingtai
 
@@ -154,6 +156,24 @@ taken-if: node taken.ts --order "$order"
   params would call a second state taken because of the first.
 - After `run:` it must answer `taken: true`, or the seed did not take.
 - Every seed has one, including a seed another seed `needs`.
+
+**Where a check looks.** Ask the data itself, in the order section 2 makes state in: the application's API (its JSON),
+then its CLI, then the database. A page is last, for what only a page shows.
+
+**A page is read by what a person sees, never by its markup.** A later ticket restyles a page (a class, a wrapper, a
+reordered element) without changing the data, and a check written against markup then answers `taken: false` for data
+that is there. So never match a tag, a class, an attribute, the order of elements, or a regex over HTML. Let a browser
+or an HTML parser give the **rendered text** (what is visible: not scripts, styles, templates or hidden elements, with
+entities decoded and whitespace collapsed), take one record's own element as the unit (never the whole page, or two
+records' words can meet), and look for the values the params name inside it.
+
+```text
+wrong: item.match(/<a href="(\/catalog\/bookinstance\/\w+)">(.*?)<\/a>\s*<span[^>]*>(.*?)<\/span>/)
+right: some list item whose rendered text contains the title and the imprint
+```
+
+The wrong one stops matching the day the link gains a class, and the seed's own proof does not notice, because nothing
+restyles the page between its steps.
 
 **A kind that repeats.** A check that asks only "is there one like this" skips the second `given:` that asks for
 another: a use case that needs three copies of a book gets one. When two rows with the same visible attributes are

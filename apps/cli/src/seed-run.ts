@@ -33,8 +33,17 @@ export function seedRun(
   recipeAt: (project: string | null, root: string) => ReturnType<SeedParts['recipe']> = recipeOf,
 ): Effect.Effect<number, unknown> {
   if (options.here === true) {
-    world.log(`checkout: ${options.root ?? process.cwd()} (--here)`)
-    return verifySeed(options, world, seedParts)
+    // Named from the root verifySeed itself reads (`options.root ?? facts.root`), never from the process's directory.
+    const named: SeedParts = {
+      ...seedParts,
+      recipe: (...args) =>
+        Effect.tap(seedParts.recipe(...args), (facts) =>
+          typeof facts === 'string'
+            ? Effect.void
+            : Effect.sync(() => world.log(`checkout: ${options.root ?? facts.root} (--here)`)),
+        ),
+    }
+    return verifySeed(options, world, named)
   }
   return Effect.scoped(
     Effect.gen(function* () {
