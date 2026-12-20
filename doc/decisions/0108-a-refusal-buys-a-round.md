@@ -809,7 +809,9 @@ What changes:
   proposes it, and with no judge declared it is answered as `red`). Built
   (#1825): the judge and its four causes, each failed line answered, the cases
   agent before the implementer on one round, and `flaky` as a `build` run once
-  more (`rerun-cases`, once an attempt). A round cut off by an account
+  more (`rerun-cases`, once an attempt) that runs the `verify:` action(s) and carries
+  each `run:` check that already passed on the same head instead of running it again
+  (#1919; the same for `rerun-blocked`; any other redo of a step still runs it whole). A round cut off by an account
   limit resumes on the judge's split: the visit's own `StepStarted` records the
   answer and whose visit it was, so the cut-off visit runs again with its own
   lines and the implementer's follows the cases agent's, and nothing else runs

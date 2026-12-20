@@ -1081,6 +1081,8 @@ export interface AttemptOptions {
     readonly blockedLines?: readonly BlockedLine[]
     /** Set once a `land-not-passed` rerun is on the stream (#1859): the one `build` whose `verify` runs after it lands a `brief` ticket's red, and a continuation passes it until then; the words go to the PR. */
     readonly landing?: string
+    /** The `run:` checks the stream's last `StepRedone` offered a `build` rerun to carry (#1919): a continuation at `build` carries those that passed on the head it starts on. */
+    readonly carried?: readonly { readonly name: string; readonly evidence: string; readonly fromSha: string }[]
     /** The keys of the lines a judge has ruled on a second time (#1827): once per line per attempt, so a continuation keeps them. */
     readonly reRuledSpent?: readonly string[]
     /** The landings again the stream already holds (#1221, #1239): apart from `stepRedosSpent`, and never in a dispatch id. */
@@ -1616,6 +1618,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * not passed*, and the record of a build whose every `verify` ran clears it (one stopped before a `verify` keeps it), so a later red with a fix round on offer is routed to it as ever.
      */
     let landing: string | undefined = options.from?.landing
+    /** The checks a recovered `build` rerun may carry (#1919), read from the log's last `StepRedone`; spent by the first visit. */
+    let recoveredCarry = options.from?.step === 'build' ? options.from.carried : undefined
     let landingRetriesSpent = options.from?.landingRetriesSpent ?? 0
     // What this pass's rule landed again, for the sentence a hold says once the retries are spent (#1221).
     const landedAgainThisPass = { times: 0, minutes: 0 }
@@ -1626,13 +1630,20 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * it. The brief is derived from the visit list (`designOn`, `sentBackTo`), not from the context alone, and
      * the cut-off visit is on `steps` by now — so the redo is given the list as the first arrival saw it.
      */
-    let rerun = null as { readonly reached: readonly StepReached[]; readonly context: ActionContext } | null
+    let rerun = null as {
+      readonly reached: readonly StepReached[]
+      readonly context: ActionContext
+      /** The `run:` checks the redone visit carries instead of running (#1919). */
+      readonly carried?: readonly { readonly name: string; readonly evidence: string; readonly fromSha: string }[]
+    } | null
     /** What the visit being routed was handed, for an `ask-again` to redo it from (#1224). */
     let lastVisit: {
       readonly context: ActionContext
       readonly reached: readonly StepReached[]
       /** The sha the visit's `StepStarted` recorded (#1246): what a redo of it carries forward, not the logical head. */
       readonly startedAt?: string
+      /** The `StepOutcome` the visit appended as `StepEnded` (#1919): a rerun's carried checks are read from it. */
+      readonly outcome?: StepOutcome
     } | null = null
     /** The one place `StepRedone` is appended: a crash's rerun and a rule's both spend the count before the wait. */
     const emitStepRedone = (
@@ -1644,6 +1655,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       unread = false,
       blocked?: number,
       landed?: string,
+      carried?: readonly { readonly name: string; readonly evidence: string; readonly fromSha: string }[],
     ) =>
       options.emit({
         type: 'StepRedone',
@@ -1656,6 +1668,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           ...(unread ? { unread: true } : {}),
           ...(blocked === undefined ? {} : { blocked }),
           ...(landed === undefined ? {} : { landing: landed }),
+          ...(carried === undefined || carried.length === 0 ? {} : { carried: [...carried] }),
           // Every redo carries the lines held (#1826): a flaky rerun's row is as durable as a blocked one's, and a stop before the route batch must not lose them.
           ...(blockedLines.length === 0 ? {} : { blockedLines: [...blockedLines] }),
           cause,
@@ -1944,7 +1957,10 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * WIP Lingtai committed for a cut-off `implement` (§20), which was made inside that dispatch, before the
      * step returned here — and only then is the walk pointed back at the step, with a context built as on its
      * first arrival: the cut-off visit's own `round`, `recheck` and the rest, a `rerun` for its dispatch ids,
-     * and `redo` for the agent's one paragraph. No action of the step is skipped, whatever its kind.
+     * and `redo` for the agent's one paragraph. No action of the step is skipped, whatever its kind — except
+     * for the two acceptance causes (`acceptance-flaky`, `acceptance-blocked`), whose `carry` is the `run:` checks
+     * that already passed on this very head in the visit being redone (#1919, 0108 §25: *"the cases run again
+     * once"*). Those are recorded as passed and not run again; the `verify:` action runs as before.
      *
      * `true` when the walk goes on at `step`; `false` when it ended at a person, because the tree could not
      * be put back (the redo is spent either way, and the next `StepStarted` says whether a dispatch followed).
@@ -1964,6 +1980,11 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       readonly blocked?: number
       /** A landing rerun's words for the PR (#1859): written on its `StepRedone`, and spends no step redo. */
       readonly landing?: string
+      /**
+       * `run:` checks that passed in the visit being redone (#1919), offered only by the two acceptance causes.
+       * Kept after the reset only when each one's `onSha` is the head the reset left; on any mismatch, none are.
+       */
+      readonly carry?: readonly CarriedCheck[]
     }): Effect.Effect<boolean> =>
       Effect.gen(function* () {
         // A blocked rerun is owed by the lines held and spends no step redo (#1826): it must not shrink what a later flaky run is offered.
@@ -1983,7 +2004,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         }
         // Only a redo that quotes an unreadable message has a tail a stop must keep (#1398). A save that did not
         // leave a head to continue from writes no `StepRedone`: a stop during the wait would release with no cause.
-        const saved = redo.unread !== undefined && options.saveHead !== undefined ? yield* options.saveHead() : null
+        // A rerun that carries checks (#1919) has the same need: a stop in its wait is continued on the saved head.
+        const keepsHead = redo.unread !== undefined || (redo.carry !== undefined && redo.carry.length > 0)
+        const saved = keepsHead && options.saveHead !== undefined ? yield* options.saveHead() : null
         if (saved !== null) return cannot(`its head could not be saved before the wait — ${saved.failed}`)
         yield* emitStepRedone(
           redo.step,
@@ -1995,6 +2018,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           redo.unread !== undefined,
           redo.blocked,
           redo.landing,
+          // #1919: durable on the row, so a stop before the rerun's `StepStarted` recovers them from the log.
+          redo.carry?.map((c) => ({ name: c.name, evidence: c.evidence, fromSha: c.onSha })),
         )
         if (Duration.toMillis(Duration.fromInputUnsafe(redo.wait)) > 0) yield* Effect.sleep(redo.wait)
         const reset =
@@ -2026,8 +2051,13 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           redo: earlier,
           ...handed
         } = redo.visit.context as ActionContext & { redo?: ActionContext['redo'] }
+        const carried =
+          redo.carry === undefined || redo.carry.length === 0 || !redo.carry.every((c) => c.onSha === reset.head)
+            ? []
+            : redo.carry.map((c) => ({ name: c.name, evidence: c.evidence, fromSha: c.onSha }))
         rerun = {
           reached: redo.visit.reached,
+          ...(carried.length === 0 ? {} : { carried }),
           context: {
             ...handed,
             // The visit below sets `rerun` again from the ordinary counter (`stepRedosSpent + landingRetriesSpent + accountReruns`),
@@ -2535,6 +2565,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                 ? { blocked: next.blocked }
                 : {}),
               ...(landingWords === undefined ? {} : { landing: landingWords }),
+              // #1919: only the two acceptance causes carry; the others redo the step whole.
+              ...(next.step === 'build' && landingWords === undefined ? { carry: passedChecksOf(visit.outcome) } : {}),
             })
           }
           case 'FixRefusal':
@@ -2671,6 +2703,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       acceptanceOnceNext = resumedLines.lines.some((l) => l.cause === 'flaky')
     }
     if (options.from?.flakyOwed === true) acceptanceOnceNext = true
+    // #1919: a `build` continuation that holds carried checks is a recovered `acceptance-flaky` / `acceptance-blocked` rerun
+    // (no other cause carries), so its `verify` is owed the one run that rerun was bought as, as the live redo's context sets.
+    if (options.from?.step === 'build' && (options.from.carried?.length ?? 0) > 0) acceptanceOnceNext = true
     let afterCases = false
     let grantedConflictMerged = false
     let baseFirstAsked = false
@@ -2939,6 +2974,15 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               lineRound: lineVisit,
             }
       const visitedBefore: readonly StepReached[] = rerun === null ? [...steps] : rerun.reached
+      // A recovered rerun carries what its `StepRedone` named, but only those that passed on the head this visit starts on.
+      const recovered =
+        recoveredCarry !== undefined && at === 'build'
+          ? recoveredCarry.every((c) => c.fromSha === visitContext.onSha)
+            ? recoveredCarry
+            : undefined
+          : undefined
+      if (at === 'build') recoveredCarry = undefined
+      const carriedNow = rerun?.carried ?? recovered
       rerun = null
       /**
        * **Once per spine visit, before the pipeline runs** (0120 §1,
@@ -2961,6 +3005,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           // Nothing but `end` is told the outcome, because nothing but `end` runs
           // after it is known.
           outcome: null,
+          ...(carriedNow === undefined ? {} : { carried: carriedNow }),
         },
         // Inside the step's span, so its interval covers the `StepEnded` write
         // and a refused append marks it (#791). **Exactly where the step's
@@ -3012,7 +3057,12 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           })
         }),
       )
-      lastVisit = { context: visitContext, reached: visitedBefore, startedAt: recordedStartedAt }
+      lastVisit = {
+        context: visitContext,
+        reached: visitedBefore,
+        startedAt: recordedStartedAt,
+        ...(reached.outcome === undefined ? {} : { outcome: reached.outcome }),
+      }
       const unrestoredBy = reached.results.find((r) => r.restoreFailed !== undefined)
       unrestored =
         unrestoredBy?.restoreFailed === undefined
@@ -3401,6 +3451,30 @@ interface Reaching {
    */
   readonly context: ActionContext
   readonly outcome: TerminalOutcome | null
+  /** `run:` checks recorded as passed instead of run, on a `build` rerun an acceptance ruling bought (#1919). */
+  readonly carried?: readonly { readonly name: string; readonly evidence: string; readonly fromSha: string }[]
+}
+
+/** A `run:` check that passed on `onSha` in the visit being redone: what a rerun may carry rather than run (#1919). */
+interface CarriedCheck {
+  readonly name: string
+  readonly evidence: string
+  readonly onSha: string
+}
+
+/**
+ * The checks of a visit's outcome a rerun may carry (#1919): `run:` actions that completed and were accepted — the
+ * passed cell. Not a waived one, one never reached, a refusal, or a red-then-green that was not let through.
+ */
+function passedChecksOf(outcome: StepOutcome | undefined): readonly CarriedCheck[] {
+  return (outcome?.actions ?? []).flatMap((a) =>
+    a.plugin === 'run' &&
+    a.yields === 'verdict' &&
+    a.result._tag === 'Completed' &&
+    a.result.assessment.verdict === 'accepted'
+      ? [{ name: a.name, evidence: a.evidence, onSha: a.onSha }]
+      : [],
+  )
 }
 
 /**
@@ -3786,6 +3860,7 @@ function runVisit(
           }),
         ...(waived === undefined ? {} : { waived }),
         ...(readClippedKept === undefined ? {} : { kept: readClippedKept }),
+        ...(reaching.carried === undefined ? {} : { carried: reaching.carried }),
         /**
          * **The two facts a plugin cannot read off `onSha`** (`#266`).
          *

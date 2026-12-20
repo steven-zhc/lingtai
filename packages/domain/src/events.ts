@@ -319,7 +319,11 @@ export const ReleaseCause = z.discriminatedUnion('_tag', [
    * attempt stays the ticket's: the next claim redoes `step` on the saved head, and the redo's brief
    * quotes the `StepRedone.said` of the wait it interrupted.
    */
-  z.object({ _tag: z.literal('StepRedoPending'), runId: z.string(), step: z.enum(['design', 'implement', 'review']) }),
+  z.object({
+    _tag: z.literal('StepRedoPending'),
+    runId: z.string(),
+    step: z.enum(['design', 'implement', 'review', 'build']),
+  }),
 ])
 export type ReleaseCause = z.infer<typeof ReleaseCause>
 
@@ -1960,6 +1964,13 @@ export const StepRedone = z.object({
    * would hold the ordinal with no lines and be owed no rerun. The reducer merges them into the attempt's own.
    */
   blockedLines: z.array(BlockedLine).optional(),
+  /**
+   * The `run:` checks that passed in the visit this redo goes back to (#1919), on an `acceptance-flaky` or
+   * `acceptance-blocked` redo of `build` only: the candidates a rerun carries rather than runs, each with the sha it passed
+   * on. Written here, where the redo is durable, so a daemon that stops between this row and the rerun's `StepStarted`
+   * recovers them from the log and not from memory. A rerun carries one only if that sha is the head it starts on.
+   */
+  carried: z.array(z.object({ name: z.string(), evidence: z.string(), fromSha: z.string() })).optional(),
   /**
    * Set on an `acceptance-landing` redo (#1859): the words that go to the PR under the red heading (the dispute and the
    * ruling), `''` where there are none. Durable here for the reason `blocked` is, so a continuation after a restart still lands.

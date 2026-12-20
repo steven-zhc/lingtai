@@ -234,10 +234,10 @@ describe('the lines ruled twice are read off the log, and survive a snapshot (#1
     expect(continuationSpent(run).reRuled).toEqual([])
   })
 
-  it('is kept by a snapshot at version 23, and a version-22 snapshot is void', () => {
+  it('is kept by a snapshot at version 24, and a version-23 snapshot is void', () => {
     const event = makeStream('pass-1827')
     const run = reduceAttempt([routed(event, dispute('ImplementerDisagrees'), { rounds: 1, newAttempts: 0 })])
-    expect(attemptReducer.version).toBe(23)
+    expect(attemptReducer.version).toBe(24)
     expect(attemptReducer.decode(attemptReducer.encode(run)).reRuled).toEqual([RED_KEY, 'the column is Merged'])
   })
 })
