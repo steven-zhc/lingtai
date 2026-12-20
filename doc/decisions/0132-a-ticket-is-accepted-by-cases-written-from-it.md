@@ -144,8 +144,9 @@ supplies it as **seeds** (§12).
      A port that is not HTTP (a database's) is marked `/tcp`, as in `db: 5432/tcp`
      or `cache: free/tcp`; §12 says what that opens.
    - **`ready` is a URL or a list of them;** the run starts when every one
-     answers. **`open`** is where the browser starts, and a `do: open /path` is
-     relative to it.
+     answers. **`open`** is where the browser starts, and a `do: open /path`
+     is on its origin: a path beginning with `/` goes to the application's root, even
+     when `open` carries a path of its own (`/` itself goes to the site root).
    - **`reset` and `clean` keep cases apart.** `reset` runs before every case but
      the first and returns the data to what `setup` left, without restarting
      `start`; with no `reset`, the whole environment is stopped, `{run:dir}`
