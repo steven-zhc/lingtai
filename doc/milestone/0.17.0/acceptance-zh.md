@@ -12,6 +12,8 @@
 
 **12-13 改了设计、已落地的**：种子一种数据一个，状态是参数，用 `needs:` 串起来（0132 §12–§13，PR #1756）。#1757（`needs` 和拒绝）、#1758（一条 `given:` 从顶上跑整条链）、#1759（灵台自己的种子换成 `project`、`ticket`、`attempt`、`pr-history`，删掉 `attempts-past-admit`）、#1760（write-seed 技能）、#1761（文档）。
 
+**12-20 全部重跑**：#1881–#1889 落地、daemon 重启到 `b7c5782` 之后，拿 MDN 原版的两个新克隆注册成新的本地项目 `django-rerun`、`express-rerun` 从零走第 1、1B 块，加 1A 的 list/show/run 和 2、4、6、7、9 的快检；1C 的票都关了，不重跑。结果写在各步骤标记的第一行（**12-20 重跑**），发现在记录表末尾。
+
 **12-15 第 1A 块重新规划**：1A.3 连着失败三次，最后一次种子都 took 了，看板上却看不到那张票。原因不在流程，在种子造出来的状态和环境：见第 1A 块开头和记录。
 
 **测试标记**：每一步标题下面一个标记：✅ 已测（日期、结果）、🟡 测了一半、⬜ 未测。看到的问题写在文末记录里，带票号。
@@ -34,6 +36,8 @@
 
 ### 1.1 准备
 
+> **12-20 重跑** ✅ · MDN 原版新克隆 `django-rerun`（`e93dc17`），本地项目 `django-rerun`：venv、migrate、`collectstatic` 后 43 个测试全过
+>
 > **🟡 通过，文档漏了一步 · 12-18** · 克隆、装依赖都好；`manage.py test` 先出 24 个 error（`Missing staticfiles manifest entry`），因为设置用的是 whitenoise 的 manifest 存储，要先 `collectstatic`（项目 README 第 47 行写了，本文漏了）。加上后 43 个测试全过，空库首页全是 0
 
 | # | 做什么 | 应该看到 |
@@ -47,6 +51,8 @@
 
 ### 1.2 注册项目：灵台能不能认出这是一个 Python 项目
 
+> **12-20 重跑** ✅，有四个发现 · 认出 Python（#1876）；试构建红时 #1886 的话出来了（*the checks are a guess … Edit is where to add it*，默认 *edit*），补上 `collectstatic` 后试构建通过。但：一路回车接受默认值**根本不跑试构建**（*trial not run — the defaults never run it*）；先 `collectstatic` 再 `test`，写进 recipe 成了先 `test` 再 `collectstati…`（顺序反了、名字截断，手改）；“在沙箱里跑 agent 和 build 命令？”的后半句过时；`.venv/bin/python is not on this machine's PATH` 是误报；输出里有一行 `ticket snapshot decode failed, reducing from version 1`
+>
 > **✅ 通过（#1876 复查）· 12-19** · 认 Python 了：在 scratchpad 里新克隆 fork 的 `main`，用 `add` 自己的探测（`detectSetupEffect` + `liveSetupReader`，不注册、不碰现有 recipe）得到 install `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`（*requirements.txt is at the root with no uv.lock or poetry.lock*）、build `.venv/bin/python manage.py test`（*manage.py is at the root*）。但只照这两条，试构建会红：同一个克隆里跑出 `FAILED (errors=24)`，还是 1.1 那个先要 `collectstatic` 的问题，向导不知道 whitenoise 的 manifest 存储，要人在 install 后面补一句。没重跑 `add`，现有项目没动。**12-18**：🟡 通过，向导没认出 Python（→ #1876）· 机器改用 `github.auth: gh` 后，`lingtai add steven-zhc/django-locallibrary-tutorial --mode team` 注册成团队项目，个人分支 `steven-zhc/studio` 从 `main` 切出并推上去，标签 `feature`/`tech-debt`/`lingtai:hold`/`lingtai:pr-fix` 建好。**向导没认出 Python**：只有 `requirements.txt` 时不提 install 和 build（→ #1876），用 `--install`/`--build` 补上（venv + `pip install` + `collectstatic`，检查 `manage.py test`），试构建 16 秒通过。之前在本地项目 `django-locallibrary` 上做的 1.3–1.5 搬了过来，没重跑：种子、`write-seed` 技能、cases 示例快进推到 fork 的 `steven-zhc/studio`（`fc1e821`），recipe 的 `design`/`cases`/验收/`acceptance-red` 判官和 `verify:` 抄进新 recipe（备份 `recipe.yml.bak-20261218-after-add`）；本地项目挪到 `/Volumes/Forge/lingtai-removed/django-locallibrary-20261218/state`
 
 ```
@@ -63,6 +69,8 @@ pnpm lingtai add
 
 ### 1.3 起草环境：`verify init`
 
+> **12-20 重跑** ✅ · `reset` 是 flush，库在 `{run:dir}`，`DJANGO_DEBUG`；`genre` 第一轮证明并落到 `lingtai-base`（`d7d7d79`），$0.49；Yes/No 确认能用。`open:` 被起草成 `…/catalog/`，见 1.6
+>
 > **✅ 通过，有一个发现 · 12-18** · 草稿好：`reset` 是 `manage.py flush --no-input`，库在 `{run:dir}/db.sqlite3`（`DATABASE_URL`），虚拟环境也建在 `{run:dir}` 下。确认那一问能用 `expect` 驱动，但 pty 要设宽度（不设时提问被拆成一字一行）。示例种子 `genre` 用 ORM（`manage.py shell`）；两次起草一次 took 一次没 took，落地的那个在真正跑种子的目录里找不到 `manage.py` → #1874。两次约 $0.66
 
 ```
@@ -80,6 +88,8 @@ lt verify init --name web
 
 ### 1.4 写种子：`seed write`（每个大约 $0.2）
 
+> **12-20 重跑** ✅ · `author`、`book`（needs author、genre）、`bookinstance` 都第一轮证明，约 $0.57。`seed run` 一句话“一本 The Name of the Wind 借出、2027-01-15 归还”整条链 took，书页显示 *On loan* Jan. 15, 2027。环境准备（pip install）约 4 分钟一句输出都没有
+>
 > **✅ 通过，链要分开跑 · 12-18** · `author` 第一轮 took；`book` 的 `needs` 是 `[author, genre]`，第一次被坏掉的 `genre` 拖住（#1874），`seed write` 重写 `genre` 后再写 `book` 就 took；`bookinstance` took。四个种子都走 ORM，先 `cd ../../..` 回到项目根。`seed run` 一句话要“两本副本”时答 *no seed fits*：一条链里每个种子只跑一次，`bookinstance` 一次造一本。改成一句一本：四环都 took，书页显示作者、体裁和一本 *Available*。写种子约 $1.2
 
 一种数据一个种子，先写上游再写下游：
@@ -103,6 +113,8 @@ lt seed run "two copies of The Name of the Wind by Patrick Rothfuss, one availab
 
 ### 1.5 接上验收
 
+> **12-20 重跑** ✅ · recipe 有效（检查顺序手改之后）
+>
 > **✅ 通过 · 12-18** · 照抄 `steps:`，build 是 `.venv/bin/python manage.py test`；recipe 有效。备份 `recipe.yml.bak-20261218-pre-acceptance`
 
 备份 recipe，`steps:` 下同第 1B.5 块，只是 build 的命令换成 1.2 里向导写的那条：
@@ -136,6 +148,8 @@ lt seed run "two copies of The Name of the Wind by Patrick Rothfuss, one availab
 
 ### 1.6 开一张票，看它走完（会花一张票的钱）
 
+> **12-20 重跑** ✅ 落地 · 本地票 #1，第 2 次 attempt，验收 2/2，落到 `lingtai-base` 的 `7196120`，约 $3.1 + 估算；`tickets/1/` 有 `TICKET.md`、`design.md`、`cases.md`、`cases.steps.json`。第 1 次：cases agent 先问打开哪一页（答了推荐的），然后验收 0/2——runner 把用例路径接在 `open:` 后面（`packages/verify/src/run.ts:434`，`:402` 同样），`…/catalog/` + `/catalog/books/` 成了 `/catalog/catalog/books/`，404；这个红没判成工具，而是 cases agent 提异议、停下等人。把 `open:` 改回站点根后 `start-new-attempt` 就过了
+>
 > **✅ 落地；1.6.4 的验收绿由 1.7 补证 · 12-19** · #1877、#1878 落地后在同一份代码（`c5ec83a`）上手工复跑 cases，两个用例都绿（见 1.7），12-18 红的两处都是灵台的问题，现在修好了。没为它再跑一张票。**12-18**：🟡 落地了，但验收的 check 一条也没真过（→ #1877）· fork 上开 #1，`now` 后 28 分钟落地到 `steven-zhc/studio`（`285a901`），$1.40 + ~$0.17 估算，codex 没计价。1.6.1 打了 `lingtai:spec`；1.6.2 design 先写 `tickets/1/design.md`，cases agent 和实现者同时起，两个用例都用 `given: bookinstance`，日期是 2027 年，每本副本有自己的 `imprint`；1.6.3 写代码的 agent 自己跑了 `manage.py test`（47 个过）；1.6.4 `manage.py test` 绿，验收第一次红（10 分 43 秒，判官让重跑），第二次绿；review 提出“数量和列表两次查询可能不一致”，修一轮；修后的验收 0/2：`check: the page contains "2 of 3 copies available"` 读的是页面地址不是页面文字，判官判成 runner 的问题，票照常往下走（→ #1877）。同一轮的 `look:` 都答 YES，功能本身是好的。1.6.5 `tickets/1/` 有 `TICKET.md`、`design.md`、`cases.md`；**fork 上没有 draft PR**：团队项目的 draft 在灵台里（`lingtai pr` 的 *Next PR* 列着 #1），GitHub 上的 PR 要 `lingtai pr submit` 才开，这一行的期望写错了，已改
 
 这张票加的东西，在 Express 版和 Django 版里原来都没有：书的详情页说**还有几本可借**。
@@ -176,6 +190,8 @@ pnpm lingtai now django-locallibrary-tutorial --issue 1
 
 ### 1.7 手工跑那张票的 cases
 
+> **12-20 重跑** ✅ 2/2 · `7196120` 的分离 worktree 里 `lt verify run tickets/1/cases.md --env web`：77 秒，约 $0.07，退出码 0
+>
 > **✅ 2/2 绿 · 12-19** · 在 `c5ec83a`（studio，#1 的代码加上新契约的种子）的分离 worktree 里 `lt verify run tickets/1/cases.md --env web`：76 秒，约 $0.11，退出码 0。**UC1 绿**：三条 `given:` 只造了一本 *Foundation*，第二、三条的 `author`/`genre`/`book` 都是 `skipped (taken)`，只有 `bookinstance` took（#1878 生效，预检每次都跑）；点进去就是那本书，`check: the page contains "2 of 3 copies available"` 绿。**UC2 绿**：`0 of 2 copies available`、`Next one back: February 1, 2027` 都读到了；check 每步约 2 毫秒，读的是页面文字，不是地址，也不调模型（#1877 生效）。两个 `look:` 都 YES。**12-18**：🟡 跑完，0/2 红，两个都是灵台的问题 · 在 `285a901` 的分离 worktree 里 `lt verify run tickets/1/cases.md --env web`：起新应用、跑种子链、两个用例都跑到了，退出码 0（红了也是 0），约 $0.12、214 秒。UC1 红在第一次点击：列表里有**两本 *Foundation***——`author`、`book` 的 `taken-if` 只用 `os.environ[...]` 读参数，不认作“名字里带参数”，所以不做预检，第二条 `given:` 又造了一本书（→ #1878）；UC2 红在 `the page contains`，读的是地址（→ #1877）
 
 在落地分支的一个分离 worktree 里：
@@ -223,6 +239,8 @@ lt verify run tickets/1/cases.md --env web
 
 ### 1A.2 看种子：`seed list`、`seed show`（#1754、#1757）
 
+> **12-20 重跑** ✅ · 表头 *steven-zhc/studio at b7c57826, as pushed (--here reads this checkout)*（#1889）；`show ticket`、`show attempt` 照旧
+>
 > **✅ 通过 · 12-18** · `list` 现在六个种子（多了 `landing`、`wait`）；`show ticket` 说票从 1 开始编号；`show attempt` 的 `until`/`red` 写着二选一，`taken-if` 是元数据里的一行。拒绝的情况没试
 
 ```
@@ -241,6 +259,8 @@ pnpm lingtai seed show attempt --project lingtai
 
 ### 1A.3 一句话跑一条链，在看板上看到它（#1697–#1699、#1703、#1704、#1758、#1808、#1815）
 
+> **12-20 重跑** ✅ · project → ticket → attempt 都 took，`red=build`、`until` 空；证明长度还是不准（要 600 给了 1390，已知待定）
+>
 > **✅ 已测 · 12-15 · 通过**
 
 ```
@@ -338,6 +358,8 @@ pnpm lingtai now lingtai --issue 1740
 
 ### 1B.1 准备
 
+> **12-20 重跑** ✅ · MDN 原版新克隆 `express-rerun`（`c58e408`），本地项目：7 本书、11 本副本、5 本可借
+>
 > **✅ 已测 · 12-17 · 通过**
 
 | # | 做什么 | 应该看到 |
@@ -350,6 +372,8 @@ pnpm lingtai now lingtai --issue 1740
 
 ### 1B.2 注册项目
 
+> **12-20 重跑** ✅ · 带参数 `add`，试构建 ✓ 8 秒，`lingtai-base` 建好
+>
 > **✅ 已测 · 12-17 · 通过**
 
 ```
@@ -367,6 +391,8 @@ pnpm lingtai add --local /Volumes/Forge/workspace/locallibrary
 
 ### 1B.3 起草环境：`verify init`
 
+> **12-20 重跑** ✅ · `PORT={port:web}`、`MONGOMS_DOWNLOAD_DIR`、`npm run demo`，不要 reset（对）；`genre.mjs` 用 node 证明（#1888），落地 `52b3fac`，$0.36。原版没有 `RATE_LIMIT=off`，`verify init` 也没加，见 1B.6
+>
 > **✅ 已测 · 12-17 · 通过**
 
 ```
@@ -385,6 +411,8 @@ lt verify init --name web --project locallibrary
 
 ### 1B.4 写种子：`seed write`（每个大约 $0.2）
 
+> **12-20 重跑** ✅ · `author`、`book` 第一轮；`bookinstance` 被发回两次（YAML 坏了；证明时日期被改坏），每次都打印 `sent back` 原因，第三轮证明。`seed run`：author skipped（taken），book、bookinstance took
+>
 > **✅ 已测 · 12-17 · 通过**
 
 这个应用的数据一种一个种子：`author`、`book`（needs author）、`bookinstance`（needs book），状态和归还日期是 `bookinstance` 的参数。**先写上游，再写下游**：种子的 `needs` 必须指向已经有的种子。先写下游的话，`seed write` 第一轮就停，说 `bookinstance needs book, which has no seed yet — write that one first`，这是对的，不是失败。
@@ -417,6 +445,8 @@ lt seed run "a copy of The Name of the Wind by Patrick Rothfuss on loan, due bac
 
 ### 1B.5 接上验收
 
+> **12-20 重跑** ✅ · recipe 有效
+>
 > **✅ 已测 · 12-17 · 通过**
 
 备份 `~/.lingtai/locallibrary/recipe.yml`，`steps:` 下：
@@ -457,6 +487,8 @@ lt seed run "a copy of The Name of the Wind by Patrick Rothfuss on loan, due bac
 
 ### 1B.6 开一张票，看它走完（会花一张票的钱，试走时两次 attempt 一共约 $1）
 
+> **12-20 重跑** ✅ 落地（operator approve）· 本地票 #1 落到 `lingtai-base` 的 `1693715`：operator 放过 build 的锁错误后 approve。第 1 次：照预期 `missing-seed`（要一本 *Available* 副本）；`seed write` 给已有的 `bookinstance` 加了状态参数（没新开种子），证明并合进，$0.21；`start-new-attempt`。第 2 次：`npm test` 3 秒绿 → 验收 0/2 红，判官（$0.12）判第 4 行工具（`bookinstance` 的 `taken-if` 读的正是这张票改的列表页，*run made the data, but taken-if says it is not there*）、第 16 行偶发（应用限流 429）；灵台自动开了本地 #2 `fix(seed): …`（hold，#1883 生效）→ 带着放行的行重跑 → **build 从 `test` 重新跑，19 秒红**：mongodb-memory-server *Cannot unlock file …/7.0.24.lock*，紧跟在验收应用（同一个 `~/.cache`）停下之后。修复两轮都说代码没东西可改；修复 agent 里 `lingtai-hook run test` 没有任何输出；失败那次 build 的输出哪里都没存。手工在 `main` 上 `npm test` 连跑 3 次都绿
+>
 > **✅ 落地 · 12-19 · fork 上的 #1 第 3 次 attempt，25 分钟，$2.68 + ~$0.65 估算（codex 的 review 按 token 估）** · 12-18 停在 implement 的原因：cases agent 两次把检查写成 `the line of "X" contains the word "Overdue" = "yes"` 这种格式（第 9、10、18、19 行），格式检查不认，没提交。`start-new-attempt` + `now` 后 16:43 取票：1B.6.1 不再 `missing-seed`（`bookinstance` 有 `status` 参数）；1B.6.4 写代码的 agent 还是起不了 MongoDB，先提交再请灵台在沙箱外跑（#1848），build 的 `npm test` 绿；1B.6.5 cases 第一次就过了格式检查，`given: bookinstance` 用 2020 和 2099 的固定日期；第一次验收红，判官把 8 行里 7 行判给 cases（检查落在整张列表上，示例数据的副本也在里面）、1 行判给代码（今天到期的副本被标成 Overdue），cases 重写后验收绿；之后 review 两轮（时区和空的归还日期），中间一轮验收红在 `given:`：实现者给 `<a>` 加了 class，`bookinstance` 种子的 `taken-if` 用正则读列表（`e2e/seeds/bookinstance/taken.mjs:17`），读不到刚造的副本，下一轮实现者把 class 去掉迁就种子；1B.6.6 每个种子 took 或 skipped；1B.6.7 17:08 落地到 `lingtai-base` 的 `413e4b9`，`tickets/1/` 有 `TICKET.md`、`design.md`、`cases.md`，`main` 没动（`2e1d2b4`）。**12-17/18**：落地（#1843 之后 build 在沙箱外跑，`npm test` 绿；4 次 attempt，约 $3.9 加 2 次没计价的运行；#1 落地到 `lingtai-base` 的 `284dbcd`）
 
 票的正文存成一个文件，比如 `/tmp/ticket.md`：
@@ -508,6 +540,8 @@ pnpm lingtai now locallibrary --issue 1
 
 ### 1B.7 手工跑那张票的 cases
 
+> **12-20 重跑** 🟡 0/2 红，都是项目种子的问题 · `1693715` 的分离 worktree，37 秒，退出码 1（红时是 1，12-18 记的 0 不对）。UC1：`bookinstance` 造出了副本，`taken-if` 却说列表里没有（它读的正是这张票改了排序的列表页）；UC2：种子撞应用限流 429。都已由灵台记成本地 #2 `fix(seed): …`（hold）；MDN 原版没有 `RATE_LIMIT=off`
+>
 > **✅ 2/2 绿 · 12-19** · 在 `413e4b9` 的分离 worktree 里 `npm ci` 后 `lt verify run tickets/1/cases.md --env web`：69 秒，约 $0.10，退出码 0。四条 `given:` 都 took（示例数据里有 Isaac Asimov，`author` 每次 skipped；同一个用例里第二条的 `book` 也 skipped），`seeds.log` 里没有一个 429，RATE_LIMIT=off 生效。UC1 的过期副本在第一行、说 *Overdue*、看着是红的，*Upcoming Copy* 不红也不说 *Overdue*；UC2 的 *Available* 副本不红、不显示 *Due:*。**12-18**：🟡 测了一半 · `--env` 跑了 `given:`（#1839 生效）；UC1 通过，UC2 红：种子的 `taken-if` 用 `curl` 查应用，被应用自带的限流挡回 HTTP 429
 
 `lingtai-base` 不能检出在你的检出里（检出着的话灵台落地会停下），所以开一个分离的 worktree：
@@ -615,6 +649,8 @@ CI 一直不出必需的检查时：等到 `pr.ci.required` 的超时，PR 页�
 
 ## 第 4 块：凭据、讨论 agent、doctor（#1612–#1618、#1621、#1638）
 
+> **12-20 重跑** 🟡 · 4.1 ✅ `token --help` 列出 Claude、Copilot、Codex；4.2–4.6 还没做
+>
 > **🟡 大部分通过 · 12-18** · 4.1 通过；4.2 凭据都有效，看不到修复建议那一行，不报价那句是大白话；4.3 那一行在 `/p/<project>/recipe` 的 *Discussions*（`/setup` 现在是 404，本文的位置过时了）；4.4 默认 *first usable of claude-code, codex, copilot*；4.5 能答，但答错了 attempt：它拿到的日志只标运行 id，不知道哪个是 attempt 2 → #1873；4.6 用 `--defaults` 走的，没看到
 
 | # | 做什么 | 应该看到 |
@@ -687,6 +723,8 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 
 ## 第 9 块：每张票一个文件夹（#1722–#1724） — **通过**
 
+> **12-20 重跑** ✅ 9.2 · 把 `ticket:` 换回 `file:`，`status` 报 recipe 无效并点名：*`file:` is retired — write `ticket: tickets/{{issue}}` …*；换回后有效
+>
 > **✅ 已测 · 12-15 · 通过**
 
 | # | 做什么 | 应该看到 |
@@ -770,3 +808,15 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 12-19 1B.6 | 待定 | 种子的 `taken-if` 用正则读列表的 HTML（`e2e/seeds/bookinstance/taken.mjs:17` 要 `<a href="…">` 不带别的属性）。design 因此叫实现者“保持种子读得懂的结构”；第 2 轮实现者给 `<a>` 加了 class，`given:` 报 *run made the data, but taken-if: says it is not there*，下一轮把 class 去掉迁就种子。验收工具在约束被测应用的写法。**还没开票** |
 | Studio | 12-19 1B.7 | 通过 | Express #1 的 cases 在 `413e4b9` 上手工跑 2/2 绿，`seeds.log` 里没有 429：fork 的 `RATE_LIMIT=off` 生效，12-18 那条“待定”了结 |
 | | | | |
+| Studio | 12-20 1.2 | 待开票 | `add` 一路接受默认值不跑试构建（*trial not run — the defaults never run it*），#1886 的提示在默认路径上出不来，第一张票的 build 直接红 |
+| Studio | 12-20 1.2 | 待开票 | `add` 把输入的检查顺序写反（先 `collectstatic` 再 `test` → recipe 里先 `test`），名字截成 `collectstati…`；新 worktree 照这个顺序必红 |
+| Studio | 12-20 1.2 | 待开票 | `add` 的小问题：“在沙箱里跑 agent 和 build 命令？”后半句过时（#1843 后 build 在宿主机）；相对路径 `.venv/bin/python` 被说成不在 PATH；输出里有 `ticket snapshot decode failed, reducing from version 1: TicketCodecError` |
+| Studio | 12-20 1.6 | 待开票 | runner 的 `open` 把用例路径接在 `open:` 地址后面（`packages/verify/src/run.ts:434`，`:402` 的 taken-when 同样），`open:` 是 `…/catalog/` 时 `/catalog/books/` 变成 `/catalog/catalog/books/`。`verify init` 给 Django 起草的就是 `…/catalog/`。绝对路径应按站点根解析。改验证路径，brief、单测、落地后重启 |
+| Studio | 12-20 1.6 | 待讨论 | 上一条是灵台 runner 的红，却没判成工具、开 bug 票、票照常走，而是 cases agent 提异议后停下等人 |
+| Studio | 12-20 1B.6 | 待开票 | 判官判工具/偶发后，build 从第一项检查整个重跑；第二遍里一个无关检查偶发红，就把判定推翻了（express-rerun #1 因此停下） |
+| Studio | 12-20 1B.6 | 待开票 | 项目命令在宿主机跑后共用用户的 `~/.cache`：验收应用和 build 的 `npm test` 先后用 mongodb-memory-server，锁撞了。失败那次 build 的输出没存在运行目录里，只能看 agent 的转述 |
+| Studio | 12-20 1B.6 | 待开票 | 修复 agent 里 `lingtai-hook run test` 什么都不打印，连 `exited <code>` 也没有（两轮都这样），agent 退回沙箱里 `npm test`，起不了 mongod |
+| Studio | 12-20 1B.3 | 待讨论 | MDN 原版 Express 有限流（每分钟 20 次），`verify init` 和 write-seed 都没关它，种子撞 429。fork 里是 `RATE_LIMIT=off` |
+| Studio | 12-20 1.6 | 待开票 | `ticket new`、`ticket list` 不从当前目录推断项目（`verify`、`seed` 会），多项目时必须 `--project` |
+| Studio | 12-20 1.4 | 待开票 | Django 的 `seed run` 在环境准备（venv + pip install）的约 4 分钟里一句输出都没有 |
+| Studio | 12-20 | 待开票 | 测试项目越堆越多，没有移除项目的命令 → `lingtai remove <name>`（讨论中） |
