@@ -4368,6 +4368,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     caseKey: shown.caseKey,
                     stepIndex: shown.stepIndex,
                     environment: material.environment ?? '',
+                    seedLog: shown.seedLog,
                     ...l.tooling,
                   },
                 ),

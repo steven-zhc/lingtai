@@ -110,7 +110,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
       ]),
     )
     expect(body).toContain('#5 — acceptance passed with lines blocked by tooling')
-    expect(body).toContain('line 4 blocked by tooling — #1830')
+    expect(body).toContain("line 4 blocked by a seed of the project's — #1830")
     expect(body).toContain('a Lingtai issue: runner, "taken-if refused"')
   })
 

@@ -24,9 +24,9 @@
  */
 import { createHash } from 'node:crypto'
 
-import { type BlockedLine } from '@lingtai/domain'
+import { type BlockedLine, sentenceOfStep, seedOfStep } from '@lingtai/domain'
 import type { Recipe } from '@lingtai/recipe'
-import { assigneeTakenFor } from '@lingtai/recipe/settings'
+import { assigneeTakenFor, verifyOf } from '@lingtai/recipe/settings'
 import { Effect } from 'effect'
 
 import { asFailure } from './port-face.ts'
@@ -67,6 +67,8 @@ export interface ToolingLine {
   readonly quote: string
   readonly read: string
   readonly expected: string
+  /** The seed log of the `given:` this line failed in (its tail), where the seed at fault is read from; null where there is none. */
+  readonly seedLog: string | null
 }
 
 const evidenceRows = (l: ToolingLine, attempt: string): string[] => [
@@ -126,6 +128,75 @@ export function toolingBody(l: ToolingLine, attempt: string): string {
     '',
     `- [ ] The line above passes without the ${l.part} refusing or misreading it`,
     '- [ ] `pnpm typecheck` and `HOME=/nonexistent pnpm test` are green',
+    '',
+  ].join('\n')
+}
+
+/**
+ * The seed whose call a quote stands under (#1883): the nearest `[<seed> run] $` or `[<seed> taken-if] $` line above the
+ * **last** place the quote occurs, whitespace collapsed on both sides. A command's own output is logged with no prefix, so
+ * the nearest `$` line above is the call that produced it. Null where the log has no such line above the quote.
+ */
+export const seedAtFault = (log: string, quote: string): string | null => {
+  const said = collapse(log)
+  const wanted = collapse(quote)
+  if (wanted === '') return null
+  const at = said.lastIndexOf(wanted)
+  if (at < 0) return null
+  const call = [...said.slice(0, at).matchAll(/\[(\S+) (?:run|taken-if)\] \$ /g)].at(-1)
+  return call?.[1] ?? null
+}
+
+/** A shell word in single quotes, so a sentence with `"`, `$` or a backtick pastes whole. */
+const shellQuoted = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`
+
+/**
+ * The body of the held bug ticket for a seed (#1883): the project's own seed, which one, where it lives and how to try it.
+ * It keeps `evidenceRows`, so `isSameFailure` reads it as it reads the generic body, and an old body matches a new filing.
+ */
+export function seedBody(l: ToolingLine, attempt: string, seedsDir: string, fault: string | null): string {
+  const stepSeed = seedOfStep(l.sentence)
+  const name = fault ?? stepSeed
+  const dir = seedsDir.replace(/\/+$/, '')
+  const sentence = sentenceOfStep(l.sentence).at(-1) ?? l.sentence
+  const command = [
+    'lingtai seed run',
+    shellQuoted(sentence),
+    ...(stepSeed === null ? [] : ['--name', stepSeed]),
+    ...(l.environment === '' ? [] : ['--env', l.environment]),
+  ].join(' ')
+  const where =
+    name === null
+      ? `the seeds directory \`${dir}/\` and the \`seeds.log\` of the run`
+      : `\`${dir}/${name}/\` (\`SEED.md\` and the scripts it calls)`
+  const who = name === null ? "a seed of the project's" : `the project's seed \`${name}\``
+  const chain =
+    name !== null && stepSeed !== null && name !== stepSeed
+      ? ` The seed at fault is \`${name}\`; it runs in the chain of \`${stepSeed}\`, which is the seed the command names.`
+      : ''
+  return [
+    '| | |',
+    '|---|---|',
+    `| **Problem** | ${who} answered wrong for a sentence of #${attempt}'s cases: ${l.read} |`,
+    `| **Want** | ${l.expected} |`,
+    `| **Fix** | Edit ${where}.${chain} Try it with the command below, which runs the whole chain, and read its \`seeds.log\`; \`lingtai seed write\` proves a seed by five answers before it lands. |`,
+    `| **Watch out** | The seed is the project's, not Lingtai's: never change the application to fit the seed, and never the cases' sentence. |`,
+    '',
+    '---',
+    '',
+    '## Try it',
+    '',
+    '```sh',
+    command,
+    '```',
+    '',
+    '## Evidence',
+    '',
+    ...evidenceRows(l, attempt),
+    '',
+    '## Done when',
+    '',
+    '- [ ] The command under *Try it* says the seed took for the sentence',
     '',
   ].join('\n')
 }
@@ -214,6 +285,8 @@ export const fileTooling = (options: FileToolingOptions, l: ToolingLine): Effect
     part: l.part,
     quote: l.quote,
   }
+  const fault = l.part === 'seed' ? (seedAtFault(l.seedLog ?? '', l.quote) ?? seedOfStep(l.sentence)) : null
+  if (fault !== null) Object.assign(blocked, { seed: fault })
   if (l.part !== 'seed' && !isLingtai(options.repository)) {
     return Effect.succeed({ ...blocked, ticket: null, url: null, lingtaiIssue: true } satisfies BlockedLine)
   }
@@ -251,7 +324,10 @@ export const fileTooling = (options: FileToolingOptions, l: ToolingLine): Effect
     const opened = yield* lift(() =>
       options.tickets.createIssue({
         title: toolingTitle(l.part, l.expected),
-        body: `${toolingBody(l, options.attempt).trimEnd()}\n\n${marker}\n`,
+        body: `${(l.part === 'seed'
+          ? seedBody(l, options.attempt, verifyOf(options.recipe).seeds, fault)
+          : toolingBody(l, options.attempt)
+        ).trimEnd()}\n\n${marker}\n`,
         labels: [kind, 'lingtai:hold'],
         ...(assignee === null ? {} : { assignees: [assignee] }),
       }),
