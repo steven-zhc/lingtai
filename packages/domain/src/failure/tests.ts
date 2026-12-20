@@ -115,7 +115,7 @@ function fileOfLocation(loc: string, cwd: string | undefined): string | null {
       return null
     }
   }
-  if (path.startsWith('[') || /^node:/.test(path)) return null
+  if (path.startsWith('[') || path.startsWith('node:')) return null
   if (!path.startsWith('/')) return path === '' ? null : path
   if (cwd === undefined) return null
   const root = cwd.endsWith('/') ? cwd : `${cwd}/`

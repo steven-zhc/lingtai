@@ -1,3 +1,4 @@
+import type { FlakyAsk } from '@lingtai/actions'
 import { flakyClaim } from '@lingtai/domain'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -8,7 +9,13 @@ const ENTRY = 'src/a.test.ts > does a thing'
 const OUTPUT = [` FAIL  ${ENTRY}`, ' Test Files  1 failed (3)'].join('\n')
 const COMMAND = 'pnpm test'
 const outcome = (evidence: string) => ({ ok: false, evidence, timedOut: false, durationMs: 1, exitCode: 1 })
-const ask = { step: 'build' as const, action: 'check', command: COMMAND, first: outcome(OUTPUT), second: outcome('') }
+const ask: FlakyAsk = {
+  step: 'build' as const,
+  action: 'check',
+  command: COMMAND,
+  first: outcome(OUTPUT),
+  second: outcome(''),
+}
 
 function reads(over: Partial<FlakyReads> = {}): FlakyReads {
   return {
