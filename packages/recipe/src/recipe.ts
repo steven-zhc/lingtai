@@ -1549,8 +1549,9 @@ export const backlogPlugin = definePlugin('backlog', {
  * **Runs the ticket's acceptance cases in a named environment** (0132, #1648).
  *
  * `verify: web` reads the cases at `<ticket folder>/cases.md` for this ticket from the worktree, starts the
- * environment `verify.environments.web` declares, and has a model do each use case's steps. Green passes; red
- * is a refusal at `build` and buys a fix round whose brief quotes the failing step; **an environment that did
+ * environment `verify.environments.web` declares. A model only finds each step's element and code compares
+ * the value (0132 §2). Red is `acceptance-red` at `build`, judged line by line where a judge is declared and
+ * answered as `red` where none is (0108 §25); **an environment that did
  * not work is not a refusal** — it goes to a person and buys no round (`environment`, 0108 §18).
  *
  * **Not a `run:`, on purpose.** A refused `run:` is rerun on the base to see whether the base was red too
