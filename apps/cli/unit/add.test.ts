@@ -1,7 +1,8 @@
+import { HOME_FOLDERS } from '@lingtai/env'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { recipePath, ProjectFiles } from '@lingtai/project'
 import { type RecipeFiles } from '@lingtai/recipe'
-import type { SetupReader } from '@lingtai/setup'
+import { reservedNameRefusal, type SetupReader } from '@lingtai/setup'
 import type { RuntimeFound } from '@lingtai/setup'
 import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -1145,5 +1146,43 @@ describe('a refusal carries ✗', () => {
     refuse({ ...base, fail: (l: string) => marked.push(l) } as AddWorld, 'x was not registered')
     expect(marked).toEqual(['x was not registered'])
     expect(errors).toHaveLength(1)
+  })
+})
+
+describe('a project named after a folder of the home is refused before anything is asked (#1929)', () => {
+  const NAMES = Object.keys(HOME_FOLDERS)
+  const mixed = (name: string) =>
+    name.charAt(0).toUpperCase() +
+    name
+      .slice(1)
+      .toUpperCase()
+      .replace(/^./, (c) => c.toLowerCase())
+
+  it.each(NAMES)('a GitHub add of acme/%s is refused, in any case, and writes nothing', async (name) => {
+    for (const spelled of [name, name.toUpperCase(), mixed(name)]) {
+      const { world, asked, errors } = ttyHarness()
+      const done = await Effect.runPromise(
+        githubProjectEffect(
+          `acme/${spelled}`,
+          { ...flagsFromArgv(['--mode', 'solo']).flags, github: `acme/${spelled}` },
+          [],
+          world,
+          {
+            command: 'add',
+            homeIsNew: false,
+          },
+        ).pipe(Effect.provideService(ProjectFiles, world.project.files)),
+      )
+      expect(done).toEqual({ exit: 1 })
+      expect(errors).toEqual([reservedNameRefusal(spelled)])
+      expect(errors[0]).toContain(`${name} is a folder of the Lingtai home`)
+      expect(asked).toEqual([])
+      expect(await world.project.files.read(recipePath(spelled, HOME))).toBeNull()
+    }
+  })
+
+  it('env-tools and repos2 only start with a reserved word, and are not refused', () => {
+    expect(reservedNameRefusal('env-tools')).toBeNull()
+    expect(reservedNameRefusal('repos2')).toBeNull()
   })
 })

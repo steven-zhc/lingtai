@@ -31,7 +31,7 @@ import {
  */
 import { UNBOUNDED } from '@lingtai/recipe/duration'
 
-import type { Answers } from './apply-setup.ts'
+import { type Answers, reservedNameRefusal } from './apply-setup.ts'
 import { personalRefusal } from './personal-branch.ts'
 import type { SetupTarget, TicketsProposal } from './propose-setup.ts'
 import { hostsRefusal } from './sandbox-step.ts'
@@ -135,6 +135,8 @@ export interface SetupForm {
 
 /** What the form refuses before anything is written, by name; `null` where it can be written. */
 export function refusalOf(form: SetupForm): string | null {
+  const reserved = reservedNameRefusal(form.project)
+  if (reserved !== null) return reserved
   if (form.base.trim() === '') return 'there is no base branch — choose the branch this project governs'
   if (form.writer.trim() === '') return 'no agent is chosen yet — choose the agent that writes the change'
   const kinds = parseKinds(form.kinds.join(','))

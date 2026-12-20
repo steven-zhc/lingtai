@@ -5,10 +5,18 @@ import type { ProjectState } from '@lingtai/domain'
  * a registration that fails leaves the recipe and says so, and its retry
  * registers. Fake files and ports (0060 §1) — nothing here touches a disk.
  */
+import { HOME_FOLDERS } from '@lingtai/env'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { recipePath, ProjectFiles } from '@lingtai/project'
 import { type RecipeFiles } from '@lingtai/recipe'
-import { keptSentence, LINGTAI_BASE, type SetupForm, SetupWriteError } from '@lingtai/setup'
+import {
+  keptSentence,
+  LINGTAI_BASE,
+  refusalOf,
+  reservedNameRefusal,
+  type SetupForm,
+  SetupWriteError,
+} from '@lingtai/setup'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -317,5 +325,34 @@ describe('a team project (#1325)', () => {
       ),
     )
     expect(asked).toBe(0)
+  })
+})
+
+describe('a project named after a folder of the home (#1929)', () => {
+  it.each(Object.keys(HOME_FOLDERS))(
+    "%s is refused in any case, with the CLI's sentence, and nothing is written",
+    async (name) => {
+      for (const spelled of [name, name.toUpperCase(), name.charAt(0).toUpperCase() + name.slice(1)]) {
+        const form = { ...FORM, project: spelled, target: { kind: 'github' as const, owner: 'acme', repo: spelled } }
+        const sentence = reservedNameRefusal(spelled)
+        expect(sentence).toContain(`${name} is a folder of the Lingtai home`)
+        expect(refusalOf(form)).toBe(sentence)
+        const f = files()
+        expect(await run(previewOf(form, { home: HOME }).pipe(Effect.provideService(ProjectFiles, f)))).toEqual({
+          refused: sentence,
+        })
+        const out = await run(
+          addProject(form, { home: HOME, ...WHO(), projects: async () => [], register: () => Effect.void }).pipe(
+            Effect.provideService(ProjectFiles, f),
+          ),
+        )
+        expect(out).toEqual({ ok: false, say: sentence })
+        expect(f.store.size).toBe(0)
+      }
+    },
+  )
+
+  it('env-tools is not refused for its name', async () => {
+    expect(refusalOf({ ...FORM, project: 'env-tools' })).toBeNull()
   })
 })

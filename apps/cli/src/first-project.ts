@@ -43,7 +43,7 @@ import {
   proposeSetup,
   type RuntimeFound,
 } from '@lingtai/setup'
-import { applySetup, keptSentence, liveTrialBuild, SetupWriteError } from '@lingtai/setup'
+import { applySetup, keptSentence, liveTrialBuild, reservedNameRefusal, SetupWriteError } from '@lingtai/setup'
 import {
   END_ACTIONS,
   ENV_PLANT_AT,
@@ -552,6 +552,9 @@ function runLocalBranch(
     // overwrite that file (#394 finding 4).
     const registered = yield* world.projects()
     const found = registered.find((p) => p.project !== null && p.project.toLowerCase() === name.toLowerCase())
+    // A new project named after a folder of the home is refused before anything is asked or written (#1929).
+    const reserved = found === undefined ? reservedNameRefusal(name) : null
+    if (reserved !== null) return { refused: `${reserved}. ${world.kept}` }
     // True when the recipe names the remote the old `add --local` wrote — the checkout's own `origin` — so this
     // run moves its landing to the checkout (0104 §15, #772).
     let moving = false

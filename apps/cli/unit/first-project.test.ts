@@ -9,7 +9,7 @@ import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { type AppReader, GitHubFailed, type GhRun } from '@lingtai/github'
 import { ProjectFiles } from '@lingtai/project'
 import { type RecipeFiles } from '@lingtai/recipe'
-import { listRepositories as list, type Picker, type SetupReader } from '@lingtai/setup'
+import { listRepositories as list, type Picker, reservedNameRefusal, type SetupReader } from '@lingtai/setup'
 import type { RuntimeFound } from '@lingtai/setup'
 import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -595,6 +595,51 @@ describe('chooseFirstProject — contradicting flags are refused (#394)', () => 
     expect(result).not.toEqual({
       refused: expect.stringContaining('name two different branches'),
     })
+  })
+})
+
+describe('a local directory named after a folder of the home (#1929)', () => {
+  it.each(['env', 'Repos', 'LOCKS', 'removed', 'browsers'])(
+    '/%s is refused before anything is asked or drafted',
+    async (name) => {
+      const { world, asked, registered, files } = harness({
+        git: { [`/${name}::rev-parse --show-toplevel`]: ok(`/${name}\n`) },
+      })
+      const result = await chooseFirstProject(world, { local: `/${name}`, mode: 'solo' })
+      expect(result).toEqual({
+        refused: expect.stringContaining(`${name.toLowerCase()} is a folder of the Lingtai home`),
+      })
+      expect(result).toEqual({ refused: expect.stringContaining(reservedNameRefusal(name)!) })
+      expect(asked).toEqual([])
+      expect(registered).toEqual([])
+      expect(files.replaced).toEqual({})
+    },
+  )
+
+  it('env-tools is not refused for its name', async () => {
+    const { world } = harness({
+      git: {
+        '/env-tools::rev-parse --show-toplevel': ok('/env-tools\n'),
+        '/env-tools::rev-parse --verify refs/heads/lingtai-base^{commit}': ok('abc123f\n'),
+      },
+    })
+    const result = await chooseFirstProject(world, {
+      local: '/env-tools',
+      mode: 'solo',
+      main: 'lingtai-base',
+      defaults: '',
+      install: 'none',
+    })
+    expect(result).not.toEqual({ refused: expect.stringContaining('is a folder of the Lingtai home') })
+  })
+
+  it('a project already registered under that name is not refused retroactively', async () => {
+    const { world } = harness({
+      git: { '/env::rev-parse --show-toplevel': ok('/env\n') },
+      projects: [project('env', 'acme')],
+    })
+    const result = await chooseFirstProject(world, { local: '/env', mode: 'solo' })
+    expect(result).not.toEqual({ refused: expect.stringContaining('is a folder of the Lingtai home') })
   })
 })
 
