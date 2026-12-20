@@ -484,7 +484,9 @@ the usual answer. A failing step is a fault in the code until the ticket itself 
 
 Answer \`{"answer": "change", "why": "", "edits": [...], "mistranslated": []}\` when a step asks for something the ticket does not say, or
 something the runner cannot do. Each edit is \`{"line": N, "now": "...", "quote": "..."}\`: line N of the cases as
-numbered below, what it is now (empty removes it; several lines are allowed), and **\`quote\`, a sentence of the ticket
+numbered below, what it is now (empty removes it, but every claim of the use case keeps a step: an edit that removes the only step for a
+claim replaces it, by a check over the case's own rows or a \`look:\`, quoting the same ticket sentence; several lines are
+allowed), and **\`quote\`, a sentence of the ticket
 body, copied word for word, which is why the line changes**. An edit whose quotation is not in the ticket is
 refused, and one refused edit refuses them all. Never change a line to describe what was built: the ticket is the only
 reason a case changes.
@@ -530,7 +532,9 @@ A person answered a question about the acceptance cases for this ticket, and the
 to the answer.** The answer binds: it is the person's decision, and it is not yours to weigh.
 
 Answer \`{"answer": "change", "why": "", "edits": [...], "mistranslated": []}\`. Each edit is \`{"line": N, "now": "...", "quote": "..."}\`: line N
-of the cases as numbered below, what it is now (empty removes it; several lines are allowed), and **\`quote\`, a
+of the cases as numbered below, what it is now (empty removes it, but a claim of the use case is dropped only where the answer drops it: an edit that
+removes the only step for any other claim replaces it, by a check over the case's own rows or a \`look:\`, quoting the
+answer; several lines are allowed), and **\`quote\`, a
 sentence of the person's answer below, copied word for word, which is why the line changes**. An edit whose quotation is
 not in the answer is refused, even if it is in the ticket, and one refused edit refuses them all. \`stand\` is not an
 answer here: the cases change to what was answered.
