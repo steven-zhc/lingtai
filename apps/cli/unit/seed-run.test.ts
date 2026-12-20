@@ -300,6 +300,40 @@ describe('--here', () => {
     expect(seenRoot).toBe('/here')
     expect(r.out.some((l) => l.includes('(--here)'))).toBe(true)
   })
+
+  it('names the root the seeds are read from, not the process directory', async () => {
+    const r = rig()
+    const parts = r.parts('ok')
+    await Effect.runPromise(
+      seedRun(options({ here: true }), r.world, r.branch, {
+        ...parts,
+        abort: r.abort,
+        recipe: () =>
+          Effect.succeed({
+            project: 'o/r',
+            root: '/caller-checkout',
+            environments: { web: { workdir: '.', start: 's', ready: 'http://x', timeout: '1s' } } as never,
+            seeds: 'seeds',
+            seedModel: 'm',
+          }),
+      }),
+    )
+    expect(r.out).toContain('checkout: /caller-checkout (--here)')
+    expect(r.out.some((l) => l.includes(process.cwd()))).toBe(false)
+  })
+
+  it('prints no checkout line when the recipe does not resolve', async () => {
+    const r = rig()
+    const parts = r.parts('ok')
+    await Effect.runPromise(
+      seedRun(options({ here: true }), r.world, r.branch, {
+        ...parts,
+        abort: r.abort,
+        recipe: () => Effect.succeed('not a checkout' as never),
+      }),
+    )
+    expect(r.out.some((l) => l.startsWith('checkout:'))).toBe(false)
+  })
 })
 
 describe('seed list and seed show read the landing branch (#1818)', () => {
