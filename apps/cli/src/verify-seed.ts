@@ -105,6 +105,7 @@ export interface SeedParts {
     root: string,
     signal: AbortSignal,
     log: (line: string) => void,
+    say?: (line: string) => void,
   ) => Effect.Effect<void, EnvironmentFailed>
   /** Told of every model call as it is tallied, so a caller that runs this beside an agent can sum the spend. */
   readonly tally?: (model: string, costUsd: number | null, ms: number) => void
@@ -641,7 +642,9 @@ export function verifySeed(
           const opened = yield* (
             parts.prepare === undefined
               ? started
-              : parts.prepare(root, abort.signal, (line) => void envLog.push(line)).pipe(Effect.flatMap(() => started))
+              : parts
+                  .prepare(root, abort.signal, (line) => void envLog.push(line), world.err)
+                  .pipe(Effect.flatMap(() => started))
           ).pipe(Effect.result)
           if (opened._tag === 'Failure') {
             // Closed here so that `clean` runs for a start that failed partway.

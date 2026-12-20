@@ -496,6 +496,30 @@ const runStep = (
     return yield* Effect.fail(failed(`${step} exited ${ran.exitCode === null ? 'on a signal' : ran.exitCode}`))
   })
 
+/** `12.3s` below a minute, `4m 01s` from a minute up. */
+export const elapsedText = (ms: number): string => {
+  if (ms < 60_000) return `${(Math.max(0, ms) / 1000).toFixed(1)}s`
+  const total = Math.round(ms / 1000)
+  return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, '0')}s`
+}
+
+/**
+ * Says `before`, runs `run`, and on success says `<what> done in <t>`. A failure or an interruption says nothing more:
+ * the caller's own failure line is the one word on it. Touches no process and no clock of its own.
+ */
+export const announced = <A, E, R>(
+  before: string,
+  what: string,
+  run: Effect.Effect<A, E, R>,
+  say: (line: string) => void,
+  now: () => number,
+): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => {
+    say(before)
+    const started = now()
+    return run.pipe(Effect.tap(() => Effect.sync(() => say(`${what} done in ${elapsedText(now() - started)}`))))
+  })
+
 /**
  * Sets an environment up and keeps it up until the scope closes. Fails with `EnvironmentFailed` — never a red —
  * when `setup` fails, `start` exits, or `ready` does not answer in `timeout`.
@@ -543,7 +567,12 @@ export const startEnvironment = (
       })
     }
 
-    if (spec.setup !== undefined) yield* runStep('setup', expand(spec.setup, vars), where, timeoutMs, options, tmp)
+    if (spec.setup !== undefined) {
+      const setup = expand(spec.setup, vars)
+      yield* announced(`setup: ${setup}`, 'setup', runStep('setup', setup, where, timeoutMs, options, tmp), note, () =>
+        Date.now(),
+      )
+    }
 
     const readies = (typeof spec.ready === 'string' ? [spec.ready] : [...spec.ready]).map((url) => expand(url, vars))
     const opened = spec.open === undefined ? null : expand(spec.open, vars)
