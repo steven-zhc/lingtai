@@ -40,7 +40,7 @@ import {
   isPersonAsk,
   limitedReason,
   type Resolution,
-  type TriageResult,
+  TriageResult,
   type WaitReason,
 } from './wait.ts'
 
@@ -146,6 +146,10 @@ export function reduceWaits(waits: readonly TicketWait[], event: Envelope): read
     }
     case 'WaitTriaged': {
       const d = event.data as PayloadOf<'WaitTriaged'>
+      // Hold what the schema yields (an answer's `target` is `null`, never absent), so a reduced state is the one its
+      // own codec decodes (#1927). A value that no longer parses stays as it is: refusing it is decode's, not the reduce's.
+      const parsed = TriageResult.safeParse(d.result)
+      const result = parsed.success ? parsed.data : d.result
       return waits.map((w) =>
         w.waitId === d.waitId && w.triage.started?.attempt === d.attempt && w.triage.result === null
           ? {
@@ -153,8 +157,8 @@ export function reduceWaits(waits: readonly TicketWait[], event: Envelope): read
               // A triage that asks turns a stop that was not an ask into one, and into the limit wait if it is the sixth.
               reason: isPersonAsk(w.reason, null)
                 ? w.reason
-                : limitedReason(w.reason, d.result, personAsksSpent(waits.filter((o) => o.waitId !== w.waitId))),
-              triage: { ...w.triage, result: d.result, headSha: d.headSha },
+                : limitedReason(w.reason, result, personAsksSpent(waits.filter((o) => o.waitId !== w.waitId))),
+              triage: { ...w.triage, result, headSha: d.headSha },
             }
           : w,
       )
