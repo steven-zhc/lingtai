@@ -38,7 +38,14 @@ A large task can be an epic with its tickets attached as sub-issues: Lingtai wor
 | **Edges** | Recommended | One line per case with its rule: a read that fails, a restart, an empty value |
 | **Out of scope** | Recommended | What the reviewer must not hold this ticket to |
 
-The smaller the ticket, the less it needs: a typo is a title and one line of *Done when*. A `feature` ticket can add a `## Use cases` section, a sentence or two each, for Lingtai's acceptance step to check.
+The smaller the ticket, the less it needs: a typo is a title and one line of *Done when*. A `feature` ticket can add a `## Use cases` section, a sentence or two each, for Lingtai's acceptance step to check ([chapter 9](acceptance.md)).
+
+A use case is what a person does on a page and what they see: quote the page's words, one thing to a sentence. Write no `given:`, `do:`, `check:` or `look:` lines; the cases agent writes them. When your recipe turns acceptance on, a `feature` ticket with use cases is `spec` and does not land red; without them, or as a `bug`, it is `brief` and lands with *acceptance not passed*. Without acceptance they are only prose.
+
+```text
+### An overdue copy is first, red, and says Overdue
+With two copies of one book on loan, one due next week and one due last month, the copy list shows the one due last month first. Its line is red and says Overdue; the other is below it, not red, with no Overdue.
+```
 
 ## An example
 
