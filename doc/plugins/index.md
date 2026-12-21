@@ -1,6 +1,6 @@
 # Plugins
 
-A pass is ten steps, and **a step's behaviour is the plugins the recipe declares
+An attempt is nine steps and a router, and **a step's behaviour is the plugins the recipe declares
 there**. This page
 is the list of them, for somebody writing a recipe rather than somebody writing
 a plugin: which key does what, and which steps it may be written at.
