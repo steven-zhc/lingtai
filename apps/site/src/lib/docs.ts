@@ -66,7 +66,7 @@ export const DOCS_PUBLIC = false
  * command guide the tutorial ends on (#545) — `recipe` — the guide to the file `init` wrote (#544) — and `plugins` — the parent page and the
  * fourteen under it, which are the recipe's vocabulary and were written for a
  * reader who has never seen the source. `safety` is the page the home page's
- * sandbox band links to (#809). `checks-and-spend` is chapter 8, what is checked, who reviews, and what a run and a day may spend (#1386). `acceptance` is chapter 9, how a ticket's use cases are checked in a browser (#1764). `seeds` is chapter 10, how a `given:` line gets its data (#1765). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 4, the second day on the fork: CI, check again, a review that asks for a change, back to the draft (#1343, #1626). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `upgrading-to-0.17` is the same for 0.17: the launchd jobs renamed, one new App permission, `file:` now `ticket:`, and what changes without anything to do (#1900). `tickets` is chapter 5, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `tutorial` is a directory: the overview, `tutorial/index.md`, and the four ways through chapter 1 under it — GitHub or local, team or solo; `local` (chapter 3 until then) and `solo` (chapter 11) became two of them and are redirected. `fit` comes before install and says honestly when to use Lingtai and when an agent on its own is the better tool; unnumbered, like the ways. `install` is the page the tutorial sends a first-time reader to before chapter 1: install, `PATH`, check; not a chapter, so the book stays unnumbered here. Nothing else in `doc/` has been through
+ * sandbox band links to (#809). `checks-and-spend` is chapter 8, what is checked, who reviews, and what a run and a day may spend (#1386). `acceptance` is chapter 9, how a ticket's use cases are checked in a browser (#1764). `seeds` is chapter 10, how a `given:` line gets its data (#1765). `one-ticket` is chapter 11, one LocalLibrary ticket from its use cases to the landing (#1908). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 4, the second day on the fork: CI, check again, a review that asks for a change, back to the draft (#1343, #1626). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `upgrading-to-0.17` is the same for 0.17: the launchd jobs renamed, one new App permission, `file:` now `ticket:`, and what changes without anything to do (#1900). `tickets` is chapter 5, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `tutorial` is a directory: the overview, `tutorial/index.md`, and the four ways through chapter 1 under it — GitHub or local, team or solo; `local` (chapter 3 until then) and `solo` (chapter 11) became two of them and are redirected. `fit` comes before install and says honestly when to use Lingtai and when an agent on its own is the better tool; unnumbered, like the ways. `install` is the page the tutorial sends a first-time reader to before chapter 1: install, `PATH`, check; not a chapter, so the book stays unnumbered here. Nothing else in `doc/` has been through
  * that edit yet. A slug, as `slugOf` gives them; one names itself and, as a
  * directory, everything beneath it.
  *
@@ -150,8 +150,8 @@ export interface Section {
  * in a section here is listed on the docs index, with a link to it on GitHub.
  */
 /**
- * The book: the chapters ADR 0112 §13 lists, in that order, plus chapters 9 and 10, `acceptance`
- * (#1764) and `seeds` (#1765), which §13 has not caught up with. `n` is the chapter's number, so chapter
+ * The book: the chapters ADR 0112 §13 lists, in that order, plus chapters 9, 10 and 11, `acceptance`
+ * (#1764), `seeds` (#1765) and `one-ticket` (#1908), which §13 has not caught up with. `n` is the chapter's number, so chapter
  * 4 is 4 whatever the neighbours are.
  *
  * Only files that exist today. A chapter ticket adds its own row here and its
@@ -176,8 +176,9 @@ export const BOOK: BookRow[] = [
   { n: 8, part: 'Fit it to your project', file: 'checks-and-spend.md' },
   { n: 9, part: 'Fit it to your project', file: 'acceptance.md' },
   { n: 10, part: 'Fit it to your project', file: 'seeds.md' },
-  { n: 11, part: 'Fit it to your project', file: 'safety.md' },
-  { n: 12, part: 'Fit it to your project', file: 'agents.md' },
+  { n: 11, part: 'Fit it to your project', file: 'one-ticket.md' },
+  { n: 12, part: 'Fit it to your project', file: 'safety.md' },
+  { n: 13, part: 'Fit it to your project', file: 'agents.md' },
 ]
 
 /** The ways through chapter 1, each its own page; the overview links to them. */
@@ -217,7 +218,7 @@ export const SECTIONS: Section[] = [
   {
     id: 'book',
     label: 'The book',
-    note: 'Who it is for, install, then twelve chapters, read in order.',
+    note: 'Who it is for, install, then thirteen chapters, read in order.',
     // A tutorial way sits under the overview that chooses it, with no number of its own.
     files: BOOK.flatMap((row) => (row.file === 'tutorial/index.md' ? [row.file, ...TUTORIAL_WAYS] : [row.file])),
   },
