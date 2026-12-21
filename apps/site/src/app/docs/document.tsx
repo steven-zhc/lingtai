@@ -9,7 +9,7 @@ import rehypeHighlight from 'rehype-highlight'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
 
-import { ShellTabs } from './shell-tabs'
+import { ShellTabs, type Tab } from './shell-tabs'
 
 /**
  * Syntax colour for the languages used by `doc/` fences. Shell fences keep
@@ -36,7 +36,10 @@ const SANITIZE = {
   ...defaultSchema,
   attributes: {
     ...defaultSchema.attributes,
-    div: [...(defaultSchema.attributes?.div ?? []), ['className', 'shell-tabs', 'way-tabs', 'way-panel', 'b-panel']],
+    div: [
+      ...(defaultSchema.attributes?.div ?? []),
+      ['className', 'shell-tabs', 'way-tabs', 'way-panel', 'b-panel', 'project-tabs', 'project-panel'],
+    ],
     p: [...(defaultSchema.attributes?.p ?? []), ['className', 'subtitle', 'b-callout', 'b-band', 'b-foot']],
     details: [...(defaultSchema.attributes?.details ?? []), ['className', 'screenshot']],
     table: [...(defaultSchema.attributes?.table ?? []), ['className', 'chooser', 'b-keytable']],
@@ -59,6 +62,7 @@ type MarkdownNode = {
   children?: MarkdownNode[]
   depth?: number
   value?: string
+  position?: { start: { line: number } }
   lang?: string | null
   title?: string | null
   data?: { hName?: string; hProperties?: { className: string[] } }
@@ -107,6 +111,28 @@ function remarkScreenshots(lang: Lang) {
 export const WAYS: Record<Lang, readonly [string, string]> = {
   en: ['Terminal', 'GitHub website'],
   zh: ['终端', 'GitHub 网页'],
+}
+
+/** The words around the two example projects' tabs, as each language's page
+ * says them. The tab names are product names, written alike on both pages and
+ * in the Markdown, and the stored choice is shared between languages. */
+export const PROJECT_TABS: Record<Lang, { legend: string; holds: string; tabs: readonly [Tab, Tab] }> = {
+  en: {
+    legend: 'Choose your example project',
+    holds: 'Your choice holds on every page',
+    tabs: [
+      { name: 'Express', value: 'express', detail: 'Node · MongoDB' },
+      { name: 'Django', value: 'django', detail: 'Python · SQLite' },
+    ],
+  },
+  zh: {
+    legend: '选择示例项目',
+    holds: '你的选择在每一页都有效',
+    tabs: [
+      { name: 'Express', value: 'express', detail: 'Node · MongoDB' },
+      { name: 'Django', value: 'django', detail: 'Python · SQLite' },
+    ],
+  },
 }
 
 const boldOnly = (node: MarkdownNode | undefined, text: string) =>
@@ -198,6 +224,77 @@ function remarkChooser() {
       const header = node.type === 'table' ? node.children?.[0]?.children : undefined
       if (header?.map((cell) => cellText(cell).trim()).join('|') !== '|Team|Solo') continue
       node.data = { hProperties: { className: ['chooser'] } }
+    }
+  }
+}
+
+const PROJECT_OPEN = /^<!--\s*site:\s*project\s*-->$/
+const PROJECT_CLOSE = /^<!--\s*\/site:\s*project\s*-->$/
+
+/**
+ * `<!-- site: project -->`, a `**Express**` part, a `**Django**` part, then
+ * `<!-- /site: project -->`: one example written twice, drawn as two tabs on the
+ * site and read as both, one after the other, on GitHub. It closes explicitly
+ * because a block often sits mid-section. It runs last, so what the other
+ * plugins grouped is already a node and a forbidden nesting is plain structure.
+ * Anything not well formed throws, which fails the static export by name.
+ */
+function remarkProjectTabs(source: string) {
+  const [express, django] = PROJECT_TABS.en.tabs.map((tab) => tab.name) as [string, string]
+  return () => (tree: { children: MarkdownNode[] }) => {
+    const where = (node: MarkdownNode | undefined) => `${source}:${node?.position?.start.line ?? '?'}`
+    const kind = (node: MarkdownNode) => {
+      const text = node.type === 'html' ? (node.value?.trim() ?? '') : ''
+      return PROJECT_OPEN.test(text) ? 'open' : PROJECT_CLOSE.test(text) ? 'close' : null
+    }
+    // Every marker first, so a marker swallowed by another block is named for
+    // where it is and not reported as a missing one.
+    const walk = (node: MarkdownNode) => {
+      for (const child of node.children ?? []) {
+        if (kind(child) !== null && node !== tree)
+          throw new Error(
+            `${where(child)}: a project marker inside a ${node.type}; it must stand at the top level of the page`,
+          )
+        walk(child)
+      }
+    }
+    walk(tree as MarkdownNode)
+    for (let i = 0; i < tree.children.length; i++) {
+      const at = tree.children[i] as MarkdownNode
+      const k = kind(at)
+      if (k === null) continue
+      if (k === 'close') throw new Error(`${where(at)}: a closing project marker with no opening one`)
+      const end = tree.children.findIndex((node, index) => index > i && kind(node) !== null)
+      const close = tree.children[end]
+      if (close === undefined || kind(close) !== 'close')
+        throw new Error(
+          `${where(at)}: a project block ${close === undefined ? 'has no closing marker' : `is opened again at ${where(close)} before it closes`}`,
+        )
+      const inside = tree.children.slice(i + 1, end)
+      const tabs = inside.find((node) => node.type === 'shellTabs' || node.type === 'wayTabs')
+      if (tabs !== undefined) throw new Error(`${where(tabs)}: tabs inside a project block`)
+      const labels = (name: string) => inside.flatMap((node, index) => (boldOnly(node, name) ? [index] : []))
+      const [a, b] = [labels(express), labels(django)]
+      if (a.length !== 1 || b.length !== 1)
+        throw new Error(
+          `${where(at)}: a project block needs one **${express}** and one **${django}** label, found ${a.length} and ${b.length}`,
+        )
+      if (a[0] !== 0 || (b[0] ?? 0) < 2)
+        throw new Error(
+          `${where(at)}: a project block runs **${express}** first, then **${django}**, each with something under it`,
+        )
+      const part = (children: MarkdownNode[]): MarkdownNode => ({
+        type: 'projectPanel',
+        data: { hName: 'div', hProperties: { className: ['project-panel'] } },
+        children,
+      })
+      const cut = b[0] as number
+      tree.children.splice(i, end - i + 1, {
+        type: 'projectTabs',
+        position: at.position,
+        data: { hName: 'div', hProperties: { className: ['project-tabs'] } },
+        children: [part(inside.slice(1, cut)), part(inside.slice(cut + 1))],
+      })
     }
   }
 }
@@ -401,6 +498,17 @@ export function Document({
   const components: Components = {
     div({ node, children, className, ...rest }) {
       if (className === 'shell-tabs') return <ShellTabs>{children}</ShellTabs>
+      if (className === 'project-tabs')
+        return (
+          <ShellTabs
+            project
+            tabs={PROJECT_TABS[lang].tabs}
+            legend={PROJECT_TABS[lang].legend}
+            holds={PROJECT_TABS[lang].holds}
+          >
+            {children}
+          </ShellTabs>
+        )
       if (className === 'way-tabs')
         return (
           <ShellTabs
@@ -459,6 +567,7 @@ export function Document({
           remarkScreenshots(lang),
           ...(TUTORIAL_PAGES.includes(slug) || slug === 'install' ? [remarkShellTabs] : []),
           ...(TUTORIAL_PAGES.includes(slug) ? [remarkWayTabs(lang), remarkChooser] : []),
+          remarkProjectTabs(source),
         ]}
         rehypePlugins={[
           [rehypeSanitize, SANITIZE],
