@@ -210,11 +210,11 @@ describe('checks-and-spend is chapter 8, what is checked and what is spent', () 
 })
 
 describe('acceptance is chapter 9, how use cases are checked', () => {
-  it('stays between 600 and 800 words, in seven sections and a Next, and keeps its links', async () => {
+  it('stays between 600 and 800 words, in eight sections and a Next, and keeps its links', async () => {
     const body = await readFile(path.join(docRoot, 'acceptance.md'), 'utf8')
     const words = proseOf(body)
     expect(words).toBeGreaterThanOrEqual(600)
-    expect(words).toBeLessThanOrEqual(800) // #1764
+    expect(words).toBeLessThanOrEqual(800) // #1764, #1905
     expect(
       headingsOf(body)
         .filter((h) => h.depth === 2)
@@ -224,6 +224,7 @@ describe('acceptance is chapter 9, how use cases are checked', () => {
       'The one setting the test cannot see the answer',
       'Use cases are plain words in the ticket',
       'A case, walked through',
+      'When a case is red',
       'spec and brief',
       'Running it outside a pass',
       'Turning it on',
