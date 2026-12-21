@@ -1106,9 +1106,9 @@ lingtai remove <name> [--yes] [--no-color]
   home-relative paths, sets the env file to mode 600 without printing it (a
   symlink is moved as a link and its target is never touched; the output says
   no mode was applied), and leaves the project's lock files in place, naming
-  them (a lock file is never unlinked). The name is never used again. Run again after an
-  interruption, it finishes the move and appends nothing. The repository, its
-  branches, issues and labels are never touched.
+  them (a lock file is never unlinked). The name is never used again. Run
+  again after an interruption, it finishes the move and appends nothing. The
+  repository, its branches, issues and labels are never touched.
   --yes               do not ask
 ```
 
