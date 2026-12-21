@@ -39,11 +39,12 @@ import type { TokenSource } from '@lingtai/repo'
 import { Effect } from 'effect'
 
 import { fetchedHead, lookAtBase, passOverBaseRed } from './base-red.ts'
+import { sweepClosedOutside } from './closed-outside.ts'
 import { type TurnClient, type RunOnceOptions, type RunOnceResult, runOnce } from './conduct.ts'
 import { landedFor, linksOfClient, runnableNowEffect } from './discover.ts'
 import type { PersonalBranchPort } from './personal-branch.ts'
 import type { AgentHost, Repo } from './ports.ts'
-import { selectRunnable } from './queue.ts'
+import { selectRunnable, waitingOnAPersonEffect } from './queue.ts'
 import type { Slots } from './slots.ts'
 
 export interface ScheduleOptions {
@@ -249,6 +250,21 @@ export function runQueue(options: ScheduleOptions): Effect.Effect<ScheduleResult
           project: name,
         }),
       }).pipe(Effect.orDie)
+      // A ticket closed outside Lingtai while it waits on a person is closed on the log too (#1872). Every round,
+      // the empty queue included, and never in `runnableNowEffect`, which `status` and the board read.
+      if (listed.listed !== undefined) {
+        yield* sweepClosedOutside({
+          project: name,
+          listed: listed.listed,
+          waiting: waitingOnAPersonEffect(name),
+          source: options.discovery ?? options.client,
+          reason: selectionOf(options.recipe).tickets === 'db' ? 'closed in the ticket table' : 'closed on GitHub',
+          state: options.project,
+          client: options.client,
+          ...(options.store === undefined ? {} : { store: options.store }),
+          log,
+        })
+      }
       // **A red base is the project's** (#1208, 0108 §13): while its head is the commit the red was recorded
       // on, every ticket is passed over as `base-red`. The mirror is read only for a base that is red, and a
       // log or a mirror that cannot be read passes the tickets over too — unknown is not green.
