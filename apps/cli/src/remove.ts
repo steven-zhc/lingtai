@@ -56,9 +56,10 @@ export const diskArchivePort = (): ArchivePort => ({
       attempt(() =>
         open(p, constants.O_RDONLY | constants.O_NOFOLLOW).then((handle) =>
           handle
-            .chmod(mode)
-            .finally(() => handle.close())
-            .then(() => 'set' as const),
+            .stat()
+            // Only a regular file is set: a directory at 0600 could no longer be entered.
+            .then((st) => (st.isFile() ? handle.chmod(mode).then(() => 'set' as const) : ('link' as const)))
+            .finally(() => handle.close()),
         ),
       )
     const real = (p: string) => attempt(() => realpath(p)).pipe(Effect.orElseSucceed(() => null))
@@ -124,7 +125,7 @@ export function archiveLines(report: ArchiveReport, home: string, archive: strin
     out.push(
       report.envMode === 'set'
         ? `env file: ${report.envFile} (mode 600, contents not shown)`
-        : `env file: ${report.envFile} (a symlink to somewhere outside the archive; its target is not touched and no mode applied, contents not shown)`,
+        : `env file: ${report.envFile} (a symlink whose target is outside the archive or missing, or is not a file; its target is not touched and no mode applied, contents not shown)`,
     )
   }
   for (const k of report.locksLeft) out.push(`lock ${k} left in place (lock files are never unlinked)`)

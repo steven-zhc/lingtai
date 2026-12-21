@@ -237,7 +237,7 @@ export interface ArchiveReport {
   readonly notMoved: readonly string[]
   /** The archived env file, when it is there; its contents are never read. */
   readonly envFile: string | null
-  /** `'set'` when mode 600 was applied to `envFile`; `'link'` when it is a symlink dangling or pointing outside the archive (its target is never touched) and none was. */
+  /** `'set'` when mode 600 was applied to `envFile`; `'link'` when it is a symlink dangling, pointing outside the archive, or pointing at something that is not a regular file (its target is never touched) and none was. */
   readonly envMode: 'set' | 'link' | null
   /** The project's lock keys, left in place: a lock file is inode-backed and `lock.ts` forbids unlinking it. */
   readonly locksLeft: readonly string[]
