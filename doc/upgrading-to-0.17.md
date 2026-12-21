@@ -74,7 +74,7 @@ matters:
    for Actions, with nothing pending. No command re-checks a repository that is
    already added, so a missing approval shows only when a repository is onboarded
    or a CI goes red. The table of every permission is in
-   [GitHub](github.md#one-app-and-it-is-not-a-person).
+   [GitHub](github.md).
 
 A person using `gh` rather than an App needs nothing beyond the `repo` scope.
 
