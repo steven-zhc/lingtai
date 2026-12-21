@@ -91,6 +91,28 @@ describe('addProject (#971)', () => {
     expect(f.store.size).toBe(0)
   })
 
+  it('refuses a removed project, in any case, with the removed sentence naming the archive, and writes nothing', async () => {
+    const removed = { by: 'human:me', archive: 'removed/chapter-garden', seq: 9n, at: new Date('2026-12-01T10:00:00Z') }
+    for (const held of ['chapter-garden', 'Chapter-Garden', 'CHAPTER-GARDEN']) {
+      const f = files()
+      let registered = 0
+      const out = await run(
+        addProject(FORM, {
+          locker,
+          home: HOME,
+          ...WHO(),
+          projects: async () => [{ project: held, owner: 'someone', removed } as ProjectState],
+          register: () => Effect.sync(() => void registered++),
+        }).pipe(Effect.provideService(ProjectFiles, f)),
+      )
+      expect(out).toEqual({ ok: false, say: expect.stringContaining('was removed on 2026-12-01 by human:me') })
+      expect((out as { say: string }).say).toContain(`${HOME}/removed/chapter-garden`)
+      expect((out as { say: string }).say).not.toContain('is already added')
+      expect(f.store.size).toBe(0)
+      expect(registered).toBe(0)
+    }
+  })
+
   it('refuses an empty base by name before any write', async () => {
     const f = files()
     const out = await run(
