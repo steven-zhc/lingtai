@@ -47,10 +47,13 @@ stop**. So ask, then wait until the daemon is gone, and only then `bootout`:
 
 ```bash
 lingtai shutdown "removing the old launchd jobs"
-lingtai doctor | grep 'daemon: liveness'
+lingtai doctor --json | node -e 'const c = JSON.parse(require("fs").readFileSync(0, "utf8")).checks.find((k) => k.name === "daemon: liveness"); console.log(c.detail)'
 ```
 
-Run the `doctor` line again until it says `not running`. While it says
+The plain `doctor` view leaves this row out, because it never fails, and the
+verbose view puts its status on a line of its own. `--json` carries the whole
+row, so the second command prints its detail line. Run it again until that line
+says `not running`. While it says
 `draining`, the pass is still in flight and `bootout` would cut it off. Only
 once it says `not running`:
 
