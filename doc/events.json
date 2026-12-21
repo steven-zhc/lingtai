@@ -1,5 +1,5 @@
 {
-  "sha": "626ab0f44ff5373f791c07abd3faeef33d97fc1d",
+  "sha": "216ce166b7f8493a4a231b28d39d1254ed887bf7",
   "events": [
     {
       "name": "TicketDiscovered",
@@ -9,9 +9,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The conductor found a new ticket to work on, from a GitHub issue, a person, or an agent's follow-up.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L217",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L217",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/event-store/scripts/bootstrap.mjs#L54"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/event-store/scripts/bootstrap.mjs#L54"
       ],
       "subscribers": "on: [TicketDiscovered]"
     },
@@ -23,9 +23,9 @@
       "retired": false,
       "at": ["claim"],
       "summary": "The conductor claimed a ticket and began a run on it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L228",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L228",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/ticket.ts#L950"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/ticket.ts#L950"
       ],
       "subscribers": "on: [TicketClaimed]"
     },
@@ -37,9 +37,9 @@
       "retired": false,
       "at": ["claim"],
       "summary": "A person approved a held run, and it went on.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L282",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L282",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/ticket.ts#L1026"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/ticket.ts#L1026"
       ],
       "subscribers": "on: [TicketContinued]"
     },
@@ -51,9 +51,9 @@
       "retired": false,
       "at": ["claim", "end", "outside"],
       "summary": "The conductor gave up its claim on a ticket, so the ticket can be taken again.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L331",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L331",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/ticket.ts#L1111"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/ticket.ts#L1111"
       ],
       "subscribers": "on: [TicketReleased]"
     },
@@ -65,9 +65,9 @@
       "retired": false,
       "at": ["end", "outside"],
       "summary": "A ticket stopped to wait for a person's decision.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L396",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L396",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/ticket/commands.ts#L1066"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/ticket/commands.ts#L1066"
       ],
       "subscribers": "on: [WaitStarted]"
     },
@@ -79,9 +79,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person answered a waiting ticket.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L411",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L411",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/ticket.ts#L1237"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/ticket.ts#L1237"
       ],
       "subscribers": "on: [WaitResolved]"
     },
@@ -93,9 +93,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person approved splitting a ticket into smaller ones, and which of them depend on which.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L476",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L476",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/ticket.ts#L1234"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/ticket.ts#L1234"
       ],
       "subscribers": "on: [TicketSplit]"
     },
@@ -107,9 +107,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The conductor began creating the child tickets of an approved split on GitHub.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L506",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L506",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/split-ticket.ts#L263"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/split-ticket.ts#L263"
       ],
       "subscribers": "on: [SplitStarted]"
     },
@@ -121,9 +121,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The conductor created one child ticket of a split on GitHub and confirmed it exists.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L521",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L521",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/split-ticket.ts#L426"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/split-ticket.ts#L426"
       ],
       "subscribers": "on: [SplitChildWritten]"
     },
@@ -135,9 +135,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The conductor set one blocked-by link between two child tickets on GitHub and confirmed it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L533",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L533",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/split-ticket.ts#L473"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/split-ticket.ts#L473"
       ],
       "subscribers": "on: [SplitLinkWritten]"
     },
@@ -149,9 +149,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "Creating the tickets of a split stopped partway, because a step failed or GitHub refused.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L544",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L544",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/split-ticket.ts#L267"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/split-ticket.ts#L267"
       ],
       "subscribers": "on: [SplitFailed]"
     },
@@ -163,7 +163,7 @@
       "retired": true,
       "at": [],
       "summary": "No longer written: a link saying one ticket caused, followed up, or duplicated another.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L573",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L573",
       "sites": [],
       "subscribers": "on: [TicketLinked]"
     },
@@ -175,9 +175,9 @@
       "retired": false,
       "at": ["merge", "end"],
       "summary": "A ticket's change was merged into the base branch.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L579",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L579",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/ticket/commands.ts#L937"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/ticket/commands.ts#L937"
       ],
       "subscribers": "on: [TicketLanded]"
     },
@@ -189,9 +189,9 @@
       "retired": false,
       "at": ["review", "end"],
       "summary": "A ticket ended satisfied by what the base already held.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L588",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L588",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/ticket.ts#L1662"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/ticket.ts#L1662"
       ],
       "subscribers": "on: [TicketSatisfied]"
     },
@@ -203,9 +203,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "Review findings a person ruled do not stand; each goes to the backlog and leaves the attempt's recheck.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L605",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L605",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/resolve-wait.ts#L604"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/resolve-wait.ts#L604"
       ],
       "subscribers": "on: [FindingsVoided]"
     },
@@ -217,9 +217,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person closed the ticket without landing it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L638",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L638",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/ticket.ts#L1636"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/ticket.ts#L1636"
       ],
       "subscribers": "on: [TicketClosed]"
     },
@@ -231,9 +231,9 @@
       "retired": false,
       "at": ["claim"],
       "summary": "The conductor refused to start an agent because its runtime cannot fail closed.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L649",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L649",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/ticket/commands.ts#L912"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/ticket/commands.ts#L912"
       ],
       "subscribers": "on: [DispatchRefused]"
     },
@@ -245,9 +245,9 @@
       "retired": false,
       "at": ["design", "implement", "review"],
       "summary": "An agent's run started on its own worktree, cut from the base commit.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L694",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L694",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L6030"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L6030"
       ],
       "subscribers": "on: [RunStarted]"
     },
@@ -259,9 +259,9 @@
       "retired": false,
       "at": ["prepared", "design", "implement", "review", "build", "proposed", "merge", "outside"],
       "summary": "The conductor handed the agent its prompt.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L804",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L804",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/record-prompt.ts#L116"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/record-prompt.ts#L116"
       ],
       "subscribers": "on: [RunPrompted]"
     },
@@ -273,9 +273,9 @@
       "retired": false,
       "at": ["design", "implement", "review"],
       "summary": "An agent edited, wrote, or deleted a file during its run.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L858",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L858",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/agent/src/hook-socket.ts#L423"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/agent/src/hook-socket.ts#L423"
       ],
       "subscribers": "on: [RunTouchedFile]"
     },
@@ -287,9 +287,9 @@
       "retired": false,
       "at": ["design", "implement", "review"],
       "summary": "An agent ran out of room in its context and had to compact, a sign the ticket was too large.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L865",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L865",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/agent/src/hook-socket.ts#L267"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/agent/src/hook-socket.ts#L267"
       ],
       "subscribers": "on: [RunContextExhausted]"
     },
@@ -301,9 +301,9 @@
       "retired": false,
       "at": ["design", "implement", "review"],
       "summary": "An agent stopped to ask for input instead of carrying on.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L868",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L868",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/agent/src/hook-socket.ts#L275"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/agent/src/hook-socket.ts#L275"
       ],
       "subscribers": "on: [RunAwaitingInput]"
     },
@@ -315,9 +315,9 @@
       "retired": false,
       "at": ["implement", "end"],
       "summary": "An agent's run left a branch with changes on it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L871",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L871",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L3084"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L3084"
       ],
       "subscribers": "on: [RunProducedDiff]"
     },
@@ -329,9 +329,9 @@
       "retired": false,
       "at": ["implement", "end"],
       "summary": "The conductor tried to push a run's branches to the remote, and recorded whether it pushed, had nothing to push, or was refused.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L922",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L922",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L3051"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L3051"
       ],
       "subscribers": "on: [RunRefsPublished]"
     },
@@ -343,9 +343,9 @@
       "retired": false,
       "at": ["implement", "end"],
       "summary": "The conductor saved a stopped agent's uncommitted work as a commit of its own, so it was not lost.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1039",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1039",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L3258"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L3258"
       ],
       "subscribers": "on: [RunKeptUncommitted]"
     },
@@ -357,7 +357,7 @@
       "retired": true,
       "at": [],
       "summary": "No longer written: the conductor carried a stopped run's uncommitted edits into the new worktree before the agent started.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1065",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1065",
       "sites": [],
       "subscribers": "on: [RunAppliedKeptWork]"
     },
@@ -369,11 +369,11 @@
       "retired": false,
       "at": ["implement", "end"],
       "summary": "An agent finished and offered its work, so the checks began.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1083",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1083",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L5354",
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L5382",
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L6344"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L5354",
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L5382",
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L6344"
       ],
       "subscribers": "on: [RunProposedCompletion]"
     },
@@ -385,9 +385,9 @@
       "retired": false,
       "at": ["design", "implement", "review", "end"],
       "summary": "An agent's process ended.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1091",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1091",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L6279"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L6279"
       ],
       "subscribers": "on: [RunFinished]"
     },
@@ -399,9 +399,9 @@
       "retired": false,
       "at": ["prepared", "design", "implement", "review", "build", "proposed", "merge"],
       "summary": "The sandbox boundary one action's invocation ran under.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1157",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1157",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/sandbox-record.ts#L85"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/sandbox-record.ts#L85"
       ],
       "subscribers": "on: [SandboxBoundaryRecorded]"
     },
@@ -413,9 +413,9 @@
       "retired": false,
       "at": ["prepared", "design", "implement", "review", "build", "proposed", "merge"],
       "summary": "The outbound connections the sandbox refused one invocation.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1178",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1178",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/sandbox-record.ts#L160"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/sandbox-record.ts#L160"
       ],
       "subscribers": "on: [SandboxConnectionsRefused]"
     },
@@ -427,9 +427,9 @@
       "retired": false,
       "at": ["design", "implement", "review", "end"],
       "summary": "An agent's run failed.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1227",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1227",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L6209"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L6209"
       ],
       "subscribers": "on: [RunFailed]"
     },
@@ -441,9 +441,9 @@
       "retired": false,
       "at": ["prepared", "design", "implement", "review", "build", "proposed", "merge", "outside"],
       "summary": "One paid call to an agent runtime finished, and what it cost was recorded.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1249",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1249",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/ticket/commands.ts#L814"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/ticket/commands.ts#L814"
       ],
       "subscribers": "on: [RunSpent]"
     },
@@ -455,9 +455,9 @@
       "retired": false,
       "at": ["claim", "admit", "implement"],
       "summary": "The conductor worked out the plan for a run: what will happen at each of its ten steps.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1334",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1334",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L6055"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L6055"
       ],
       "subscribers": "on: [StepsResolved]"
     },
@@ -469,7 +469,7 @@
       "retired": true,
       "at": [],
       "summary": "No longer written: the conductor recorded a recipe, once, under the hash that names it; a run's `StepsResolved` carries it again.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1371",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1371",
       "sites": [],
       "subscribers": "on: [RecipeRecorded]"
     },
@@ -481,9 +481,9 @@
       "retired": false,
       "at": ["end"],
       "summary": "The conductor worked out what to do at the end of a run, given how the run ended.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1400",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1400",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/end-step.ts#L164"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/end-step.ts#L164"
       ],
       "subscribers": "on: [EndActionsResolved]"
     },
@@ -495,9 +495,9 @@
       "retired": false,
       "at": ["admit", "prepared", "design", "implement", "review", "build", "proposed", "merge"],
       "summary": "A step of a run began.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1436",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1436",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/run-attempt.ts#L3035"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/run-attempt.ts#L3035"
       ],
       "subscribers": "on: [StepStarted]"
     },
@@ -509,9 +509,9 @@
       "retired": false,
       "at": ["admit", "prepared", "design", "implement", "review", "build", "proposed", "merge", "end"],
       "summary": "A step of a run ended, with the result of every action it ran.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1626",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1626",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L7778"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L7778"
       ],
       "subscribers": "on: [StepEnded]"
     },
@@ -523,9 +523,9 @@
       "retired": false,
       "at": ["end", "outside"],
       "summary": "A person accepted a minor review finding, to be worked as a ticket of its own.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1717",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1717",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/backlog.ts#L312"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/backlog.ts#L312"
       ],
       "subscribers": "on: [FindingAccepted]"
     },
@@ -537,9 +537,9 @@
       "retired": false,
       "at": ["end", "outside"],
       "summary": "The ticket that an accepted finding asked for now exists in the ticket store.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1741",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1741",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/backlog.ts#L395"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/backlog.ts#L395"
       ],
       "subscribers": "on: [FindingProposed]"
     },
@@ -551,9 +551,9 @@
       "retired": false,
       "at": ["end", "outside"],
       "summary": "A person declined a minor review finding.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1760",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1760",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/backlog.ts#L505"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/backlog.ts#L505"
       ],
       "subscribers": "on: [FindingDeclined]"
     },
@@ -565,9 +565,9 @@
       "retired": false,
       "at": ["merge"],
       "summary": "A run was ready to merge but waited, because another run was landing.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1775",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1775",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L4670"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L4670"
       ],
       "subscribers": "on: [MergeLaneWaited]"
     },
@@ -579,9 +579,9 @@
       "retired": false,
       "at": ["merge"],
       "summary": "The conductor tried to merge a run's branch into the base branch.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1780",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1780",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/repo/src/integrate.ts#L765"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/repo/src/integrate.ts#L765"
       ],
       "subscribers": "on: [IntegrationAttempted]"
     },
@@ -593,9 +593,9 @@
       "retired": false,
       "at": ["merge"],
       "summary": "The merge of a run's branch into the base branch was refused.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1789",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1789",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/repo/src/integrate.ts#L294"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/repo/src/integrate.ts#L294"
       ],
       "subscribers": "on: [IntegrationRefused]"
     },
@@ -607,9 +607,9 @@
       "retired": false,
       "at": ["merge"],
       "summary": "A run's branch was merged into the base branch.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1796",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1796",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/repo/src/integrate.ts#L312"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/repo/src/integrate.ts#L312"
       ],
       "subscribers": "on: [IntegrationSucceeded]"
     },
@@ -621,9 +621,9 @@
       "retired": false,
       "at": ["proposed", "end"],
       "summary": "The conductor ran a project's check command on the base branch and recorded whether it passed.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1810",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1810",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/base-check.ts#L255"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/base-check.ts#L255"
       ],
       "subscribers": "on: [BaseChecked]"
     },
@@ -635,9 +635,9 @@
       "retired": false,
       "at": ["end"],
       "summary": "The conductor opened the one ticket that makes a red base green and recorded which one it is.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1836",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1836",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/base-fix.ts#L136"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/base-fix.ts#L136"
       ],
       "subscribers": "on: [BaseFixProposed]"
     },
@@ -649,7 +649,7 @@
       "retired": true,
       "at": [],
       "summary": "No longer written: the step after review chose where the ticket goes next; `ProposalRouted` replaced it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1872",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1872",
       "sites": [],
       "subscribers": "on: [PassRouted]"
     },
@@ -661,9 +661,9 @@
       "retired": false,
       "at": ["review", "proposed", "end"],
       "summary": "The step after review chose where the ticket goes next; the log keeps the offer, and names the StepEnded that holds the evidence.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1903",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1903",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L6964"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L6964"
       ],
       "subscribers": "on: [ProposalRouted]"
     },
@@ -675,7 +675,7 @@
       "retired": true,
       "at": [],
       "summary": "No longer written: a step run again in place, under the name it had before; the rows already on the log read as the new one.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2000",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2000",
       "sites": [],
       "subscribers": "on: [StepRerunInPlace]"
     },
@@ -687,9 +687,9 @@
       "retired": false,
       "at": ["prepared", "design", "implement", "review", "proposed", "merge"],
       "summary": "A step that stopped is run again in place, after a wait that grows; `cause` says which kind of stop it was.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L1943",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L1943",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/run-attempt.ts#L1661"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/run-attempt.ts#L1661"
       ],
       "subscribers": "on: [StepRedone]"
     },
@@ -701,7 +701,7 @@
       "retired": false,
       "at": ["claim", "design", "implement", "review", "end", "outside"],
       "summary": "The conductor paused itself over a tier a runtime cannot provide, and takes no new work until a person resumes it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2025",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2025",
       "sites": [],
       "subscribers": "on: [ConductorPaused]"
     },
@@ -713,9 +713,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person resumed the conductor after the setup's pause.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2068",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2068",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/daemon/src/control.ts#L171"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/daemon/src/control.ts#L171"
       ],
       "subscribers": "on: [ConductorResumed]"
     },
@@ -727,9 +727,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "Today's spend reached the daily ceiling; no new work starts until it is lifted.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2071",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2071",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/ceiling-lock.ts#L125"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/ceiling-lock.ts#L125"
       ],
       "subscribers": "on: [DayCeilingReached]"
     },
@@ -741,9 +741,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The daily ceiling was lifted: a new day, the configuration, or a person raising today's figure.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2081",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2081",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/ceiling-lock.ts#L105"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/ceiling-lock.ts#L105"
       ],
       "subscribers": "on: [DayCeilingLifted]"
     },
@@ -755,10 +755,10 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person asked the conductor to stop once the pass in flight finishes.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2116",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2116",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/daemon/src/control.ts#L232",
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/daemon/src/control.ts#L271"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/daemon/src/control.ts#L232",
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/daemon/src/control.ts#L271"
       ],
       "subscribers": "on: [ConductorShutdownRequested]"
     },
@@ -770,9 +770,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A conductor started, and recorded who started it, why, and from which commit.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2165",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2165",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/daemon/src/control.ts#L321"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/daemon/src/control.ts#L321"
       ],
       "subscribers": "on: [ConductorStarted]"
     },
@@ -784,7 +784,7 @@
       "retired": true,
       "at": [],
       "summary": "No longer written: a request to shut the conductor down was withdrawn.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2221",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2221",
       "sites": [],
       "subscribers": "on: [ConductorShutdownWithdrawn]"
     },
@@ -796,7 +796,7 @@
       "retired": true,
       "at": [],
       "summary": "No longer written: a queued action, such as posting a GitHub comment, was carried out.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2270",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2270",
       "sites": [],
       "subscribers": "on: [OutboxDelivered]"
     },
@@ -808,7 +808,7 @@
       "retired": true,
       "at": [],
       "summary": "No longer written: a queued action, such as posting a GitHub comment, failed.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2284",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2284",
       "sites": [],
       "subscribers": "on: [OutboxFailed]"
     },
@@ -820,9 +820,9 @@
       "retired": false,
       "at": ["claim", "admit", "end", "outside"],
       "summary": "Lingtai changed a GitHub issue, such as a comment, its labels, or closing it, and GitHub accepted the change.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2328",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2328",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/write-section.ts#L125"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/write-section.ts#L125"
       ],
       "subscribers": "on: [IssueUpdated]"
     },
@@ -834,9 +834,9 @@
       "retired": false,
       "at": ["admit"],
       "summary": "An attempt decided whether its ticket's acceptance is a contract (spec) or a best effort (brief).",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2374",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2374",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/conduct.ts#L6857"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/conduct.ts#L6857"
       ],
       "subscribers": "on: [AcceptanceModeDecided]"
     },
@@ -848,9 +848,9 @@
       "retired": false,
       "at": ["build"],
       "summary": "A look step in acceptance cases recorded what the model saw on the page.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2406",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2406",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/actions/src/action.ts#L1365"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/actions/src/action.ts#L1365"
       ],
       "subscribers": "on: [AcceptanceLooked]"
     },
@@ -862,9 +862,9 @@
       "retired": false,
       "at": ["claim", "admit", "end", "outside"],
       "summary": "Lingtai tried to change a GitHub issue and the change was refused or failed.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2355",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2355",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/tell.ts#L194"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/tell.ts#L194"
       ],
       "subscribers": "on: [IssueUpdateFailed]"
     },
@@ -876,9 +876,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "GitHub reported a change to a project's issues, so the queue needs another look.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2431",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2431",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/apps/board/src/app/api/webhook/route.ts#L74"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/apps/board/src/app/api/webhook/route.ts#L74"
       ],
       "subscribers": "on: [QueueChanged]"
     },
@@ -890,9 +890,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person asked for a ticket to be run now.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2439",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2439",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/daemon/src/control.ts#L446"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/daemon/src/control.ts#L446"
       ],
       "subscribers": "on: [RunRequested]"
     },
@@ -904,9 +904,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person approved a held run, so the conductor owes it a continuation.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2468",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2468",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/resolve-wait.ts#L720"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/resolve-wait.ts#L720"
       ],
       "subscribers": "on: [ContinueRequested]"
     },
@@ -918,9 +918,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person asked a question about a ticket.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2495",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2495",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/apps/board/src/app/actions.ts#L864"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/apps/board/src/app/actions.ts#L864"
       ],
       "subscribers": "on: [DiscussionRequested]"
     },
@@ -932,9 +932,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A question went to the discussion assistant, along with a note of what it could read to answer.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2524",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2524",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/discuss.ts#L548"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/discuss.ts#L548"
       ],
       "subscribers": "on: [DiscussionAsked]"
     },
@@ -946,9 +946,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The discussion assistant answered a question, saying what it read and what it could not establish.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2557",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2557",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/discuss.ts#L576"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/discuss.ts#L576"
       ],
       "subscribers": "on: [DiscussionAnswered]"
     },
@@ -960,9 +960,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A discussion was filed away, having produced a prompt edit, a ticket, or nothing.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2589",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2589",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/ticket/commands.ts#L1170"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/ticket/commands.ts#L1170"
       ],
       "subscribers": "on: [DiscussionHeld]"
     },
@@ -974,9 +974,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person added a sentence to the next run's prompt, or took the sentence away.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2622",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2622",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/ticket/commands.ts#L1081"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/ticket/commands.ts#L1081"
       ],
       "subscribers": "on: [PromptEdited]"
     },
@@ -988,7 +988,7 @@
       "retired": true,
       "at": [],
       "summary": "No longer written: a person began adding a repository, which was recorded but not yet worked.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2687",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2687",
       "sites": [],
       "subscribers": "on: [ProjectOnboardingStarted]"
     },
@@ -1000,9 +1000,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A project was registered with its owner, its base branch and the hash of the configuration resolved for it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2719",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2719",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/project/src/commands.ts#L147"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/project/src/commands.ts#L147"
       ],
       "subscribers": "on: [ProjectConfigured]"
     },
@@ -1014,9 +1014,9 @@
       "retired": false,
       "at": ["claim", "end", "outside"],
       "summary": "A project's declared recipe changed, recorded as the text a person wrote and its hash.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2741",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2741",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/project.ts#L294"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/project.ts#L294"
       ],
       "subscribers": "on: [ProjectRecipeChanged]"
     },
@@ -1028,9 +1028,9 @@
       "retired": false,
       "at": ["prepared", "design", "implement", "review", "build", "proposed", "merge", "end"],
       "summary": "A run met a sandbox state different from the last one recorded for its project.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2755",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2755",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/project.ts#L307"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/project.ts#L307"
       ],
       "subscribers": "on: [ProjectSandboxObserved]"
     },
@@ -1042,9 +1042,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The conductor could not look at a project and said why, once, when it began.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2789",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2789",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/project.ts#L277"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/project.ts#L277"
       ],
       "subscribers": "on: [ProjectRefused]"
     },
@@ -1056,9 +1056,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The conductor looked at a project it had refused and no longer refused it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2809",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2809",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/project.ts#L265"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/project.ts#L265"
       ],
       "subscribers": "on: [ProjectRecovered]"
     },
@@ -1070,9 +1070,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person paused one project: it starts no new work until resumed.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2823",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2823",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/locks.ts#L162"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/locks.ts#L162"
       ],
       "subscribers": "on: [ProjectPaused]"
     },
@@ -1084,8 +1084,10 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A project was removed: it leaves every list and its name is refused for good.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2833",
-      "sites": [],
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2833",
+      "sites": [
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/project.ts#L164"
+      ],
       "subscribers": "on: [ProjectRemoved]"
     },
     {
@@ -1096,9 +1098,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person resumed one project.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3398",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3398",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/locks.ts#L168"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/locks.ts#L168"
       ],
       "subscribers": "on: [ProjectResumed]"
     },
@@ -1110,9 +1112,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The project's highest PR number.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3405",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3405",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/project/src/pr.ts#L182"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/project/src/pr.ts#L182"
       ],
       "subscribers": "on: [ProjectPrNumbered]"
     },
@@ -1124,9 +1126,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "Which PR a code-host number names.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3413",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3413",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/project/src/pr.ts#L598"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/project/src/pr.ts#L598"
       ],
       "subscribers": "on: [ProjectPrHosted]"
     },
@@ -1138,9 +1140,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A ticket joined a PR's draft: its merge commit, and the PR that handed it back (null for a landing).",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2855",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2855",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L900"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L900"
       ],
       "subscribers": "on: [PrDraftTicketAdded]"
     },
@@ -1152,9 +1154,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person asked to submit the personal branch as a PR: the first event of a PR's stream.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2847",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2847",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L891"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L891"
       ],
       "subscribers": "on: [PrSubmitRequested]"
     },
@@ -1166,9 +1168,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A submit request was refused while it was served; that PR number is spent.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2870",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2870",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1022"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1022"
       ],
       "subscribers": "on: [PrSubmitRefused]"
     },
@@ -1180,9 +1182,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR's branch was frozen at one commit with the tickets it holds, and it is In progress.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2880",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2880",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L904"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L904"
       ],
       "subscribers": "on: [PrInProgress]"
     },
@@ -1194,9 +1196,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A pr-fix ticket landed on a PR's branch, so the PR is owed In progress again.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2895",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2895",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L958"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L958"
       ],
       "subscribers": "on: [PrFixLanded]"
     },
@@ -1208,9 +1210,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "An open PR conflicts with `main`, so the PR is owed a sync again.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2908",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2908",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L978"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L978"
       ],
       "subscribers": "on: [PrMainConflicted]"
     },
@@ -1222,9 +1224,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "One of a PR's In progress steps finished, on the head commit it ran on.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2922",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2922",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1032"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1032"
       ],
       "subscribers": "on: [PrStepDone]"
     },
@@ -1236,9 +1238,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR's step needs a person before it can go on: the PR is Waiting on you.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2974",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2974",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1416"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1416"
       ],
       "subscribers": "on: [PrWaiting]"
     },
@@ -1250,9 +1252,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR's branch is on the remote at one commit, pushed now or found already there.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2989",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2989",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1045"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1045"
       ],
       "subscribers": "on: [PrPushed]"
     },
@@ -1264,9 +1266,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR is open on GitHub as a draft pull request, opened now or found already there.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L2997",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L2997",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1188"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1188"
       ],
       "subscribers": "on: [PrDraftOpened]"
     },
@@ -1278,9 +1280,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR has no CI step: the project's CI was declared none or no workflow runs on pull requests.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3010",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3010",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1208"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1208"
       ],
       "subscribers": "on: [PrCiSkipped]"
     },
@@ -1292,9 +1294,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR's CI now follows this head commit: the pull request's head moved, or CI began reading it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3018",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3018",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1198"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1198"
       ],
       "subscribers": "on: [PrCiFollowing]"
     },
@@ -1306,9 +1308,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR's checks on its head finished: green moves the PR on, red names the failing checks.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3084",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3084",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1296"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1296"
       ],
       "subscribers": "on: [PrChecked]"
     },
@@ -1320,9 +1322,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR's CI re-ran the failing checks of a red head once: green on the re-run is flaky, refused names why.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3027",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3027",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1222"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1222"
       ],
       "subscribers": "on: [PrCiRerun]"
     },
@@ -1334,9 +1336,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A red PR head's failing checks were read once: each one's failure, or the reason it could not be read.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3041",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3041",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1236"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1236"
       ],
       "subscribers": "on: [PrCiFailureRead]"
     },
@@ -1348,9 +1350,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR's red head is about to get a pr-fix ticket opened for it, carrying the failure that was read.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3068",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3068",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1252"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1252"
       ],
       "subscribers": "on: [PrFixOpening]"
     },
@@ -1362,9 +1364,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR's red head has its pr-fix ticket: this issue number, created or found by its marker.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3076",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3076",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1266"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1266"
       ],
       "subscribers": "on: [PrFixOpened]"
     },
@@ -1376,9 +1378,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR is In review: on GitHub with a pull request, or on another remote, unfollowed.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3117",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3117",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1347"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1347"
       ],
       "subscribers": "on: [PrOpened]"
     },
@@ -1390,9 +1392,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "Main is in a PR's commit: it already was, or it was merged and built clean; the merge is the PR's target.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3131",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3131",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1060"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1060"
       ],
       "subscribers": "on: [BranchSynced]"
     },
@@ -1404,9 +1406,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "Commits others pushed to a PR branch were merged into the PR's commit and built; the merge is the PR's target.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3145",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3145",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1075"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1075"
       ],
       "subscribers": "on: [PrOutsideMerged]"
     },
@@ -1418,9 +1420,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR's branch was merged back into the personal branch, built and pushed.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3159",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3159",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1115"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1115"
       ],
       "subscribers": "on: [PrMergedBack]"
     },
@@ -1432,9 +1434,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "Merging a PR's branch back into the personal branch did not complete; with why unknown, whether the push landed is not known.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3172",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3172",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1126"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1126"
       ],
       "subscribers": "on: [PrMergeBackFailed]"
     },
@@ -1446,9 +1448,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "After a PR merged, the tip of main was brought into the personal branch once, or was already there.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3186",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3186",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1138"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1138"
       ],
       "subscribers": "on: [PrCaughtUp]"
     },
@@ -1460,9 +1462,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "Catching the personal branch up with main did not complete.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3198",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3198",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1154"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1154"
       ],
       "subscribers": "on: [PrCatchUpFailed]"
     },
@@ -1474,9 +1476,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A round of the conflict agent started on a PR: one commit merged into another, round n, for a conflict or a red build of a clean merge.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3213",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3213",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1557"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1557"
       ],
       "subscribers": "on: [SyncRoundStarted]"
     },
@@ -1488,9 +1490,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A round of the conflict agent was refused, and what refused it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3234",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3234",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1584"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1584"
       ],
       "subscribers": "on: [SyncRoundRefused]"
     },
@@ -1502,9 +1504,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR was merged, found by git reachability or reported by the code host.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3248",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3248",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1359"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1359"
       ],
       "subscribers": "on: [PrMerged]"
     },
@@ -1516,9 +1518,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR was closed on the code host without merging; its tickets return to Draft.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3259",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3259",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1363"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1363"
       ],
       "subscribers": "on: [PrClosed]"
     },
@@ -1530,9 +1532,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person gave the conflict agent three more rounds for one commit of main.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3267",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3267",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1654"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1654"
       ],
       "subscribers": "on: [PrRoundsGranted]"
     },
@@ -1544,9 +1546,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person asked for a waiting PR to be checked again, after resolving it by hand or re-running a workflow.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3280",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3280",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1735"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1735"
       ],
       "subscribers": "on: [PrRetryRequested]"
     },
@@ -1558,9 +1560,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A head a person pushed to the PR branch was adopted as the PR's last pushed commit.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3288",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3288",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1779"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1779"
       ],
       "subscribers": "on: [PrHeadAdopted]"
     },
@@ -1572,9 +1574,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person asked to take a PR back: close the draft and return its tickets to Draft.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3295",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3295",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1752"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1752"
       ],
       "subscribers": "on: [PrBackRequested]"
     },
@@ -1586,9 +1588,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The summary agent wrote a PR's title and summary, at submit or topped up after a pr-fix.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3304",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3304",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1317"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1317"
       ],
       "subscribers": "on: [PrSummaryWritten]"
     },
@@ -1600,9 +1602,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "No PR summary was written this time, and why: a lock, a failed run, or a person's edit that won.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3318",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3318",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1326"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1326"
       ],
       "subscribers": "on: [PrSummaryNotWritten]"
     },
@@ -1614,9 +1616,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person replaced a PR's summary; the daemon pushes the regenerated description to the code host.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3331",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3331",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1717"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1717"
       ],
       "subscribers": "on: [PrSummaryEdited]"
     },
@@ -1628,9 +1630,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A PR's regenerated title and body are on the code host.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3339",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3339",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/pr.ts#L1338"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/pr.ts#L1338"
       ],
       "subscribers": "on: [PrDescriptionPushed]"
     },
@@ -1642,9 +1644,9 @@
       "retired": false,
       "at": ["claim", "design", "implement", "review", "end", "outside"],
       "summary": "An account (a runtime's, or github) reached its limit; no project that uses it starts new work until it is lifted.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3354",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3354",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/account.ts#L102"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/account.ts#L102"
       ],
       "subscribers": "on: [AccountLimitReached]"
     },
@@ -1656,9 +1658,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "An account's limit was lifted: its time passed, or a person said it is over.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3387",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3387",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/account.ts#L92"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/account.ts#L92"
       ],
       "subscribers": "on: [AccountLimitLifted]"
     },
@@ -1670,9 +1672,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A restarted conductor found state the log did not predict, and recorded what it did about it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3430",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3430",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/daemon/src/reconcile.ts#L1252"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/daemon/src/reconcile.ts#L1252"
       ],
       "subscribers": "on: [Reconciled]"
     },
@@ -1684,9 +1686,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "A person created the team's GitHub App from Lingtai's setup page.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3481",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3481",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/conductor/src/create-app.ts#L655"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/conductor/src/create-app.ts#L655"
       ],
       "subscribers": "on: [GitHubAppCreated]"
     },
@@ -1698,9 +1700,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The conductor began triaging a waiting ticket, using an agent or its own rules.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3527",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3527",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/ticket.ts#L1334"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/ticket.ts#L1334"
       ],
       "subscribers": "on: [TriageStarted]"
     },
@@ -1712,9 +1714,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "The conductor finished triaging a waiting ticket, with advice or a failure.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3540",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3540",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/ticket.ts#L1388"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/ticket.ts#L1388"
       ],
       "subscribers": "on: [WaitTriaged]"
     },
@@ -1726,9 +1728,9 @@
       "retired": false,
       "at": ["outside"],
       "summary": "An event subscriber was given an event and did not finish handling it.",
-      "definition": "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/domain/src/events.ts#L3570",
+      "definition": "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/domain/src/events.ts#L3570",
       "sites": [
-        "https://github.com/steven-zhc/lingtai/blob/626ab0f44ff5373f791c07abd3faeef33d97fc1d/packages/daemon/src/failure-recorder.ts#L59"
+        "https://github.com/steven-zhc/lingtai/blob/216ce166b7f8493a4a231b28d39d1254ed887bf7/packages/daemon/src/failure-recorder.ts#L59"
       ],
       "subscribers": "on: [PluginFailed]"
     }
