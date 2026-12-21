@@ -5,7 +5,7 @@
 | **Does** | Answers *what now* when a step refused, in place of the person the pass would otherwise stop for. |
 | **Write it at** | `proposed` — and nowhere else. |
 | **Needs** | `judge` (`same-worktree` \| `claude-code` \| `codex`) and `when` (no default). `model` and `limits` default to the runtime's own. |
-| **Refuses** | Any step but `proposed`, an omitted or unknown `when`, `ask-or-assume`, and `rounds:` or `restarts:` anywhere on it. |
+| **Refuses** | Any step but `proposed`, an omitted or unknown `when`, `ask-or-assume`, `rounds:` or `restarts:` on it, and a `when` that is retired, answered elsewhere or the operator's. |
 | **Watch out** | `claude-code` buys an agent every time that direction arrives; `same-worktree` spends nothing. One line decides what a refusal costs. |
 
 `judge:` keeps a pass from parking with rounds unspent and nothing spending
@@ -19,22 +19,13 @@ A refused pass arrives at `proposed` carrying the reason, and `judgeDeclaredAt`
 runtime is dispatched by `askTheAgent` (`conduct.ts`). **A judge answers *which
 of these*, never *what may be spent*:** `stepsOnOffer` counts `rounds` and
 `restarts` and hands over the set; an answer outside it holds the pass for a
-person, and a set of one is never asked. `claude-code` (or `codex`) costs one
-dispatch per arrival.
+person, and a set of one is never asked. `claude-code` (or `codex`) costs one dispatch
+per arrival.
 
-**Twelve directions, and ten of them have no built-in.** With nothing declared,
-`BUILT_IN_FOR` sends `red` and `verify-failed` to `same-worktree`, so a
-`judge:` there only rewords the card; `conflict` and `needs-input` go to a
-person. **`findings` is the one worth an agent today**: *the lines* and *the
-approach* are different work. The other seven — `setup-refused`,
-`check-refused`, `answer-unreadable`, `nothing-produced`, `fixer-disagrees`,
-`merge-refused` and `budget-exhausted` (`#471`) — are also `null` in
-`BUILT_IN_FOR`, so a declared judge for one costs an agent the same way
-`findings` does: `#472` wires `nextOf` to propose all seven, so a refusal
-reaches one of those `when:` values exactly as `findings` arrives, and a
-`judge:` entry naming one is asked every time. Declare nothing and a person is
-next, free, as before `#471`. See [`tickets/471/design.md`](../../tickets/471/design.md) for
-what each is and what routes it.
+**Eighteen directions, thirteen with no built-in.** `BUILT_IN_FOR` sends `red`,
+`verify-failed` and `acceptance-red` to `same-worktree`, `base-moved` to
+`merge-the-base` and `already-done` to `check-the-evidence`; the rest reach a
+person unless a judge is declared. **`findings` is the one worth an agent.**
 
 ## Where it may be declared
 
@@ -49,7 +40,7 @@ built-in answers apply.
 |---|---|---|---|
 | `name` | string | yes | How every verdict and waiver addresses this action; the route's sentence names it, so write it as the decision it makes. |
 | `judge` | `same-worktree` \| `claude-code` \| `codex` | yes | Who decides. `ask-or-assume` is not in the enum: nothing implements it. |
-| `when` | `red` \| `verify-failed` \| `conflict` \| `needs-input` \| `findings` \| `setup-refused` \| `check-refused` \| `answer-unreadable` \| `nothing-produced` \| `fixer-disagrees` \| `merge-refused` \| `budget-exhausted` | yes, **no default** | The direction this entry answers. Two entries for one direction: the first wins, both are on the board. The seven after `findings` (`#471`) are asked every time their direction arrives, since `#472` wires `nextOf` to propose all of them. |
+| `when` | `red` \| `verify-failed` \| `conflict` \| `needs-input` \| `findings` \| `setup-refused` \| `check-refused` \| `answer-unreadable` \| `fixer-disagrees` \| `merge-refused` \| `budget-exhausted` \| `base-moved` \| `sandbox-refused` \| `already-done` \| `environment` \| `acceptance-red` \| `implementer-disagrees` \| `cases-disagrees` | yes, **no default** | The direction this entry answers. Two entries for one direction: the first wins, both are on the board. |
 | `model` | string | no, the runtime's own default | Which model buys the judgement; handed to the runtime unvalidated. |
 | `limits` | `{ turns?, wall? }` | no, `runtime.limits` | What this call may spend; it may only narrow the ceiling. |
 
@@ -57,14 +48,6 @@ built-in answers apply.
 takes neither**, and `rounds` and `restarts` are declared nowhere here.
 
 ## Examples
-
-```yaml
-# ~/.lingtai/lingtai/recipe.yml — a mechanical direction written out (`verify-failed` is the twin)
-proposed:
-  - name: a red build is the agent's to fix, in the worktree it is already in
-    judge: same-worktree
-    when: red
-```
 
 ```yaml
 # ~/.lingtai/lingtai/recipe.yml — the paid judge for `findings` (model/limits optional)
@@ -78,12 +61,24 @@ proposed:
 ```
 
 ```yaml
-# packages/conductor/test/one-pass.ts — `JUDGED`: free, but cannot tell lines from approach
+# ~/.lingtai/lingtai/recipe.yml — each red acceptance line, sorted by whose it is
 proposed:
-  - name: the lines, until the rounds are spent
-    judge: same-worktree
-    when: findings
+  - name: each red acceptance line is the code's, the cases', the tooling's or a flake
+    judge: claude-code
+    when: acceptance-red
 ```
+
+With no judge declared, `acceptance-red` is answered as `red` by `same-worktree`
+and both agents run again. A declared judge names one cause per line:
+
+| cause | means | what happens |
+|---|---|---|
+| `code` | the code is wrong | the implementer fixes it |
+| `cases` | the cases are wrong | the cases agent fixes it |
+| `tooling` | neither | no agent; the line is filed and the attempt goes on |
+| `flaky` | it passed and failed alike | the cases run once more, once per attempt |
+
+A `tooling` answer without its evidence is refused as unreadable.
 
 ## What it refuses
 
@@ -99,9 +94,19 @@ build:
 > only step that routes … — refused when the recipe resolves, before any money.
 
 An omitted or misspelled `when:` gives `its "when" field is not what "judge"
-accepts: Invalid option: expected one of "red"|"verify-failed"|"conflict"|"needs-input"|"findings"|"setup-refused"|"check-refused"|"answer-unreadable"|"nothing-produced"|"fixer-disagrees"|"merge-refused"|"budget-exhausted"`;
+accepts: Invalid option: expected one of "red"|"verify-failed"|"conflict"|"needs-input"|"findings"|"setup-refused"|"check-refused"|"answer-unreadable"|"fixer-disagrees"|"merge-refused"|"budget-exhausted"|"base-moved"|"sandbox-refused"|"already-done"|"environment"|"acceptance-red"|"implementer-disagrees"|"cases-disagrees"`;
 `judge: ask-or-assume` gives the same with `"same-worktree"|"claude-code"|"codex"`.
 `rounds: 5` gives `"judge" declares no "rounds" field`.
+
+Five `when:` values are named and refused, each with its own reason:
+
+- `nothing-produced` "is a retired reason — an implement that committed nothing
+  is AgentFailed now (0108 §21), redone by rule, so no judge is asked about it".
+  A 0.16 recipe that names it is refused when it resolves.
+- `implementer-disagrees` and `cases-disagrees` "[are] answered by the judge
+  declared at acceptance-red (0108 §25), so a recipe does not declare one for it".
+- `sandbox-refused` and `environment` are the operator's to fix, "so only a
+  person is ever offered it and nothing judges it".
 
 **Not the schema's:** a runtime this machine is not signed in to is refused
 before the claim by `agentRefusal` (`conduct.ts`).
@@ -112,5 +117,4 @@ before the claim by `agentRefusal` (`conduct.ts`).
 - [`agent.md`](agent.md) — `model` and `limits` work as they do there; also the paid reviewer a `findings` judge reads.
 - [`human.md`](human.md) — holding at `proposed` for a person.
 - [`reference.md`](../reference.md) — the recipe's fields and `runtime.limits`.
-- [writing-a-plugin.md](../writing-a-plugin.md) — authoring one, rather than
-  declaring one.
+- [writing-a-plugin.md](../writing-a-plugin.md) — authoring one, not declaring one.
