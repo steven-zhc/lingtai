@@ -19,8 +19,8 @@ Both are false, and both must go.
 1. **"A small model checks the cases … as a best effort … a check that times out, errors or answers unreadably does not block … `check skipped: <why>`" (today `:33-38`), and the round bullet's "does not carry `check skipped`" (`:47-49`).**
    - The check now also does the translation. A failure no longer skips it: `acceptance-action.ts:927-930` says *"Any other failure is `ok: false` and no longer a skip: cases committed with no translation would fail every step at `build`, a fix round that cannot fix anything."*
    - The caller ends the step with `if (!c.ok) return notFinished(c.why, spent)` (`:1632`, and `:1421` in a round).
-   - Write: one small-model call (`verify.checkModel`) translates every sentence and refuses any that is not one step the runner can do. If that call cannot run, the step does not finish.
-2. **"each line a step that begins `do:` …" and the `do:` refusal list.** Take what a `do:` may do from `RULES` in `packages/verify/src/translation.ts`: one action on one element (`actionList()`), with uploads refused (`UPLOAD_REFUSAL`). Do not retype the list from the ADR; quote the code's list.
+   - Write: one small-model call (`verify.checkModel`) translates every sentence and refuses any that cannot become steps the runner can do; a sentence that can be split is split, never refused for its "and". If that call cannot run, the step does not finish.
+2. **"each line a step that begins `do:` …" and the `do:` refusal list.** Take what a `do:` may do from `RULES` in `packages/verify/src/translation.ts`: one action on one element per step (`actionList()`), with uploads refused (`UPLOAD_REFUSAL`). Do not retype the list from the ADR; quote the code's list.
 
 ## "Unparsable twice" is still true, and it now covers more cases
 
@@ -49,7 +49,7 @@ If a reader asks what happened on a real run, the answer is in the log: the `imp
 - **Coverage.** This runs only when the ticket body has a `## Use cases` section. It goes by `useCasesOf(issue.body)`, not by the `brief` label (`:1035`). Describe exactly what `:1639-1675` and `:1483-1484` do:
   - After the form check passes, a second small-model call lists the use-case claims that no step checks.
   - Those claims go back to the agent once.
-  - If the second answer is worse, the first is committed anyway.
+  - The second answer is committed once it passes the form check, whatever its coverage; the first is not kept (`:1734-1747`).
   - The coverage check never fails the cases.
   - The evidence says `use case "<title>": "<claim>" has no step`, or `the coverage check could not run: <why>` (`coverageNote`, `:548-552`).
 - **The case's own rows.** This is the rule the agent writes by (`CASE_WRITING_RULES`, `translation.ts:479-491`):

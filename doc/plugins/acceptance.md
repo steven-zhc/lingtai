@@ -16,7 +16,7 @@ agent writes nothing in the worktree: only cases that pass the check are written
 ## What it does
 
 - **The file** is at the folder the `ticket:` action names at `design` (`resolve.ts:623`). One `## ` heading per use
-  case, each line one step written as a plain sentence. Only `given: <seed> —— <sentence>` keeps its word: it chooses a
+  case, each line a plain sentence. Only `given: <seed> —— <sentence>` keeps its word: it chooses a
   seed by name, and its `needs` chain runs first ([reference](../reference.md#how-a-given-line-runs)). A case that
   needs no state has no `given:`. A heading's example title is stripped (`withoutExampleTitle`,
   `packages/actions/src/acceptance-action.ts:1606`).
@@ -24,16 +24,16 @@ agent writes nothing in the worktree: only cases that pass the check are written
   per sentence keyed by its hash. A sentence that says several things gets several steps (`translation.ts:23-28`). The
   PR's body shows each sentence beside its steps, which is where a person catches a mistranslation
   (`packages/domain/src/pr-description.ts:29-33`). The implementer may not touch either file.
-- **One small-model call** (`verify.checkModel`) translates every sentence and refuses any that is not one step the
-  runner can do, with the sentences named. What a `do:` may do is `RULES` in `translation.ts`: one action on one
-  element, with uploads refused (`UPLOAD_REFUSAL`). The refusal goes back to the agent once. A failure of the call is
+- **One small-model call** (`verify.checkModel`) translates every sentence and refuses any that cannot become steps the
+  runner can do, with the sentences named; a sentence that can be split is split, never refused for its "and". What a
+  `do:` may do is `RULES` in `translation.ts`: one action on one element per step, with uploads refused (`UPLOAD_REFUSAL`). The refusal goes back to the agent once. A failure of the call is
   not a skip: the step does not finish (`acceptance-action.ts:927-930`, `:1632`).
 - **Cases that do not parse, steps the runner cannot do, or a check call that could not run** end the step as the
   environment's: twice means it does not finish and no round is bought. What happened is in the log, on the
   `implement` step's `StepEnded`: *the acceptance agent twice wrote cases …* (`acceptance-action.ts:1698-1724`).
 - **Coverage** runs only when the ticket's body has a `## Use cases` section (`useCasesOf`, `acceptance-action.ts:1036`),
   whatever its label. Once the form check passes, a second call lists the use-case claims no step checks; they go back
-  to the agent once. If the second answer is worse the first is committed. It never fails the cases: the evidence
+  to the agent once. The second answer is committed once it passes the form check, whatever its coverage; the first is not kept. It never fails the cases: the evidence
   says `use case "<title>": "<claim>" has no step`, or `the coverage check could not run: <why>`
   (`coverageNote`, `:548-552`).
 - **A case's own rows.** The agent finds a case's rows by a value its `given:` lines chose and compares them with
