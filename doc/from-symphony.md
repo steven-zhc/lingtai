@@ -22,7 +22,7 @@ memory, and after a restart it polls again and dispatches what is still eligible
 pipeline is as flexible as the prompt: you change it by editing one file in
 prose.
 
-**In Lingtai it is outside the agent.** An attempt is ten fixed steps
+**In Lingtai it is outside the agent.** An attempt is nine fixed steps and a router
 ([the attempt](the-attempt.html)): the `build` check, a review agent, the merge lane.
 The agent cannot skip them or reach them, and it never holds a tracker
 credential. Everything that happens is appended to a log, so a restart loses

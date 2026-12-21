@@ -14,12 +14,12 @@ ticket and breaks the build from landing because nothing ever compiled it.
 
 ## What it does
 
-`createProcessAction` in `packages/actions/src/process-action.ts` runs the command
-through a shell in the pass's worktree, with only the environment the action
-declared plus `PATH`, `HOME`, `TMPDIR`, `LANG`, `USER`, `LOGNAME`. Evidence is
-the exit code, duration and log, the last 60 lines within 8 000 bytes. A
-timeout is `failed`. **It reports and finds nothing** (`findings: []`); `pnpm
-test` runs the unit half only.
+`createProcessAction` in `packages/actions/src/process-action.ts` runs the command through a shell in the
+pass's worktree, with only the environment the action declared plus `PATH`, `HOME`, `TMPDIR`, `LANG`, `USER`, `LOGNAME`, never a `LINGTAI_*` name.
+**It runs on the host, outside the sandbox**, even under `sandbox.required: true`, so a
+project's tests may start a database on a local port ([Safety](../safety.md)). Evidence
+is the exit code, duration and log (last 60 lines, 8 000 bytes). A timeout is `failed`.
+**It reports and finds nothing** (`findings: []`); `pnpm test` runs the unit half only.
 
 **`env` is names, never values; absent means nothing, not everything.** Names
 resolve from the recipe's environment files, before `env.allow`/`env.deny` (the *agent's*).
