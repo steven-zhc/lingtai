@@ -459,8 +459,9 @@ function runSteps(
               if (sized._tag === 'Failure') return broken(sized.failure.message)
             }
             return yield* page.goto(url).pipe(
-              Effect.map((note): Done => {
+              Effect.map(({ note, status }): Done => {
                 state.reached = true
+                if (status !== null && status >= 400) return fail(`GET ${url} answered ${status}`)
                 return note === null ? ok : { status: 'passed', message: note }
               }),
               Effect.catch((e) => {

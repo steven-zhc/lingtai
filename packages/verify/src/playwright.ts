@@ -236,7 +236,9 @@ function adapt(first: PwPage): Page {
         inFlight.clear()
       }).pipe(
         Effect.andThen(pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 }))),
-        Effect.andThen(settle(settlingOf(page))),
+        Effect.flatMap((response) =>
+          settle(settlingOf(page)).pipe(Effect.map((note) => ({ note, status: response?.status() ?? null }))),
+        ),
       ),
     setViewport: (width, height) => pw(() => page.setViewportSize({ width, height })),
     snapshot: () => pw(() => page.ariaSnapshot({ mode: 'ai' } as never)),

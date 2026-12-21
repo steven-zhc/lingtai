@@ -155,7 +155,7 @@ describe('the runner with the entered port', () => {
     }
     const added: (readonly Cookie[])[] = []
     const page = {
-      goto: () => Effect.void,
+      goto: () => Effect.succeed({ note: null, status: null }),
       url: () => 'http://x/',
       screenshot: () => Effect.succeed(new Uint8Array([1])),
       addCookies: (c: readonly Cookie[]) => Effect.sync(() => void added.push(c)),
