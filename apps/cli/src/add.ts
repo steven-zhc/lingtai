@@ -380,7 +380,7 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
   const repo = slugRepo(slug)
   const found = repo === null ? undefined : alreadyAdded(yield* world.project.projects(), repo)
   // A removed project's name is never used again (ADR 0128 §9): refused before a rerun, an owner repair or a question.
-  const removedFirst = removedRefusal(found)
+  const removedFirst = removedRefusal(found, world.project.home)
   if (removedFirst !== null) {
     world.error(removedFirst)
     return { exit: 1 }
@@ -687,8 +687,8 @@ function addWithSetup(
     ),
     Effect.flatMap((projects) =>
       // Ahead of `rerun`: a removal that landed between the first read and this lock is still refused (ADR 0128 §9).
-      removedRefusal(alreadyAdded(projects, answers.project)) !== null
-        ? Effect.fail(new SetupWriteError(removedRefusal(alreadyAdded(projects, answers.project))!))
+      removedRefusal(alreadyAdded(projects, answers.project), world.home) !== null
+        ? Effect.fail(new SetupWriteError(removedRefusal(alreadyAdded(projects, answers.project), world.home)!))
         : rerun ||
             (alreadyAdded(projects, answers.project) === undefined && reservedNameRefusal(answers.project) === null)
           ? applySetup(
