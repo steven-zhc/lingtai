@@ -274,14 +274,24 @@ describe('seeds is chapter 10, how a given: line gets its data', () => {
     }
   })
 
-  it("shows an app's own seed, not Lingtai's, whose commands are in the frontmatter and read its param", async () => {
-    // The example is a bookstore on purpose: Lingtai's own project/ticket/attempt
-    // read as the tool, not as the application under test.
-    for (const file of ['seeds.md', 'zh/seeds.md']) {
-      const body = await readFile(path.join(docRoot, file), 'utf8')
-      expect(body).toMatch(/```markdown\n---\nname: store\n[\s\S]*?run: .*"\$store"\ntaken-if: .*"\$store"\n---\n/)
-      expect(body).toContain('chain: store → book → order')
-    }
+  it("shows an app's own seed, whole, whose commands name the port and no proxy variable", async () => {
+    // The example is LocalLibrary on purpose: Lingtai's own project/ticket/attempt
+    // read as the tool, not as the application under test. A real seed reads its
+    // params from the environment and puts only {port:…} in its command.
+    const body = await readFile(path.join(docRoot, 'seeds.md'), 'utf8')
+    expect(body).toMatch(
+      /```markdown\n---\nname: bookinstance\n[\s\S]*?needs: \[book\]\nrepeats: imprint\nrun: node make\.mjs \{port:web\}\ntaken-if: node taken\.mjs \{port:web\}\n---\n/,
+    )
+    expect(body).toContain('<!-- site: project -->')
+    expect(body).toContain('chain: author → book → bookinstance')
+    expect(body).not.toContain('NODE_USE_ENV_PROXY')
+    for (const gone of ['name: store', 'corner', 'harbor']) expect(body).not.toContain(gone)
+  })
+
+  it('keeps the bookstore on the Chinese page until its twin ticket moves it', async () => {
+    const body = await readFile(path.join(docRoot, 'zh/seeds.md'), 'utf8')
+    expect(body).toMatch(/```markdown\n---\nname: store\n[\s\S]*?run: .*"\$store"\ntaken-if: .*"\$store"\n---\n/)
+    expect(body).toContain('chain: store → book → order')
   })
 })
 
