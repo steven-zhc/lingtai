@@ -1,6 +1,6 @@
 ---
 source: doc/plugins/run.md
-blob: 1435a4718431c311d5f3042e59f86da88972b1de
+blob: 857c4b03bd33424aa849c2acf8a895af42946798
 ---
 
 # `run:`
@@ -17,7 +17,7 @@ blob: 1435a4718431c311d5f3042e59f86da88972b1de
 
 ## 它做什么
 
-`packages/actions/src/process-action.ts` 里的 `createProcessAction` 通过 shell 在这次 pass 的 worktree 里运行命令,环境只有这个动作声明的那些,外加 `PATH`、`HOME`、`TMPDIR`、`LANG`、`USER`、`LOGNAME`。证据是退出码、时长和日志,日志取最后 60 行、不超过 8 000 字节。超时算 `failed`。**它只报告,什么都不发现**(`findings: []`);`pnpm test` 只运行单元那一半。
+`packages/actions/src/process-action.ts` 里的 `createProcessAction` 通过 shell 在这次 pass 的 worktree 里运行命令,环境只有这个动作声明的那些,外加 `PATH`、`HOME`、`TMPDIR`、`LANG`、`USER`、`LOGNAME`,绝不会有 `LINGTAI_*` 名字。**它在宿主机上运行,不在沙箱里**,即使 `sandbox.required: true` 也一样,所以项目的测试可以在本地端口上启动数据库([安全](../safety.md))。证据是退出码、时长和日志,日志取最后 60 行、不超过 8 000 字节。超时算 `failed`。**它只报告,什么都不发现**(`findings: []`);`pnpm test` 只运行单元那一半。
 
 **`env` 是名字,从来不是值;缺省意味着什么都没有,而不是全部。** 名字从 recipe 的环境文件里解析,先于 `env.allow`/`env.deny`(那是 *agent* 的)。
 
