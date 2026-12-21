@@ -66,7 +66,7 @@ export const DOCS_PUBLIC = false
  * command guide the tutorial ends on (#545) — `recipe` — the guide to the file `init` wrote (#544) — and `plugins` — the parent page and the
  * fourteen under it, which are the recipe's vocabulary and were written for a
  * reader who has never seen the source. `safety` is the page the home page's
- * sandbox band links to (#809). `checks-and-spend` is chapter 8, what is checked, who reviews, and what a run and a day may spend (#1386). `acceptance` is chapter 9, how a ticket's use cases are checked in a browser (#1764). `seeds` is chapter 10, how a `given:` line gets its data (#1765). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 4, the second day on the fork: CI, check again, a review that asks for a change, back to the draft (#1343, #1626). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `tickets` is chapter 5, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `tutorial` is a directory: the overview, `tutorial/index.md`, and the four ways through chapter 1 under it — GitHub or local, team or solo; `local` (chapter 3 until then) and `solo` (chapter 11) became two of them and are redirected. `fit` comes before install and says honestly when to use Lingtai and when an agent on its own is the better tool; unnumbered, like the ways. `install` is the page the tutorial sends a first-time reader to before chapter 1: install, `PATH`, check; not a chapter, so the book stays unnumbered here. Nothing else in `doc/` has been through
+ * sandbox band links to (#809). `checks-and-spend` is chapter 8, what is checked, who reviews, and what a run and a day may spend (#1386). `acceptance` is chapter 9, how a ticket's use cases are checked in a browser (#1764). `seeds` is chapter 10, how a `given:` line gets its data (#1765). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 4, the second day on the fork: CI, check again, a review that asks for a change, back to the draft (#1343, #1626). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `upgrading-to-0.17` is the same for 0.17: the launchd jobs renamed, one new App permission, `file:` now `ticket:`, and what changes without anything to do (#1900). `tickets` is chapter 5, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `tutorial` is a directory: the overview, `tutorial/index.md`, and the four ways through chapter 1 under it — GitHub or local, team or solo; `local` (chapter 3 until then) and `solo` (chapter 11) became two of them and are redirected. `fit` comes before install and says honestly when to use Lingtai and when an agent on its own is the better tool; unnumbered, like the ways. `install` is the page the tutorial sends a first-time reader to before chapter 1: install, `PATH`, check; not a chapter, so the book stays unnumbered here. Nothing else in `doc/` has been through
  * that edit yet. A slug, as `slugOf` gives them; one names itself and, as a
  * directory, everything beneath it.
  *
@@ -92,6 +92,7 @@ export const PUBLIC_SLUGS = [
   'acceptance',
   'seeds',
   'upgrading-to-0.16',
+  'upgrading-to-0.17',
   'from-symphony',
   'plugins',
   'events',
@@ -103,7 +104,7 @@ export function isPublicSlug(slug: string): boolean {
 
 /**
  * Whether a page is one ADR 0112 §22 means to have in Chinese: the book (§13)
- * with the ways through chapter 1, and the reference pages `install`, `requirements`, `upgrading-to-0.16` and `plugins/`.
+ * with the ways through chapter 1, and the reference pages `install`, `requirements`, `upgrading-to-0.16`, `upgrading-to-0.17` and `plugins/`.
  * Every other servable page is English only.
  */
 export function isBilingual(slug: string): boolean {
@@ -113,6 +114,7 @@ export function isBilingual(slug: string): boolean {
     slug === 'install' ||
     slug === 'requirements' ||
     slug === 'upgrading-to-0.16' ||
+    slug === 'upgrading-to-0.17' ||
     slug === 'plugins' ||
     slug.startsWith('plugins/')
   )
@@ -222,8 +224,8 @@ export const SECTIONS: Section[] = [
   {
     id: 'reference',
     label: 'Reference',
-    note: 'Look a thing up: the commands, what Lingtai needs, and moving a project to 0.16.',
-    files: ['cli.md', 'requirements.md', 'upgrading-to-0.16.md'],
+    note: 'Look a thing up: the commands, what Lingtai needs, and moving a project to 0.16 or 0.17.',
+    files: ['cli.md', 'requirements.md', 'upgrading-to-0.16.md', 'upgrading-to-0.17.md'],
   },
   {
     id: 'more',
