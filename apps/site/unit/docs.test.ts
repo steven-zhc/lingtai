@@ -571,6 +571,14 @@ describe('where a link inside a document goes', () => {
     expect(resolveHref('tutorial.md', 'safety.md', (f) => served.includes(f))).toBe('/docs/safety/')
   })
 
+  it('publishes the one-ticket chapter between seeds and safety', async () => {
+    const served = await servable()
+    expect(served).toContain('one-ticket.md')
+    expect(resolveHref('seeds.md', 'one-ticket.md', (f) => served.includes(f))).toBe('/docs/one-ticket/')
+    expect(neighboursOf('seeds', new Set(served.map(slugOf))).next?.file).toBe('one-ticket.md')
+    expect(neighboursOf('one-ticket', new Set(served.map(slugOf))).next?.file).toBe('safety.md')
+  })
+
   it('publishes the failures page', async () => {
     const served = await servable()
     expect(served).toContain('when-it-fails.md')

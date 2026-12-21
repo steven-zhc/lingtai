@@ -91,6 +91,7 @@ export const PUBLIC_SLUGS = [
   'checks-and-spend',
   'acceptance',
   'seeds',
+  'one-ticket',
   'upgrading-to-0.16',
   'upgrading-to-0.17',
   'from-symphony',
