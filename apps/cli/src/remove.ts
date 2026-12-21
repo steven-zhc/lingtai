@@ -50,27 +50,28 @@ export const diskArchivePort = (): ArchivePort => ({
   // between a check and the chmod. A link whose real target lies inside the archive (`within`) is archive-owned, so the
   // mode is set on that target, opened the same way; one that points outside (it may be a tracked file in the
   // repository) or dangles is not ours to change, and the caller says no mode was applied.
-  chmod: (path, mode, within) =>
-    attempt(async () => {
-      const set = (p: string) =>
+  chmod: (path, mode, within) => {
+    const isLoop = (e: Error) => (e as NodeJS.ErrnoException).code === 'ELOOP'
+    const set = (p: string) =>
+      attempt(() =>
         open(p, constants.O_RDONLY | constants.O_NOFOLLOW).then((handle) =>
           handle
             .chmod(mode)
             .finally(() => handle.close())
             .then(() => 'set' as const),
-        )
-      try {
-        return await set(path)
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ELOOP') throw e
-      }
-      const [target, root] = await Promise.all([realpath(path).catch(() => null), realpath(within).catch(() => null)])
-      if (target === null || root === null || !target.startsWith(root + sep)) return 'link' as const
-      return set(target).catch((e: NodeJS.ErrnoException) => {
-        if (e.code === 'ELOOP') return 'link' as const
-        throw e
-      })
-    }),
+        ),
+      )
+    const real = (p: string) => attempt(() => realpath(p)).pipe(Effect.orElseSucceed(() => null))
+    return set(path).pipe(
+      Effect.catchIf(isLoop, () =>
+        Effect.gen(function* () {
+          const [target, root] = yield* Effect.all([real(path), real(within)])
+          if (target === null || root === null || !target.startsWith(root + sep)) return 'link' as const
+          return yield* set(target).pipe(Effect.catchIf(isLoop, () => Effect.succeed('link' as const)))
+        }),
+      ),
+    )
+  },
   lockKeys: () =>
     attempt(() => readdir(lockDir())).pipe(
       Effect.catchIf(
