@@ -45,7 +45,13 @@ export const diskArchivePort = (): ArchivePort => ({
         () => Effect.succeed('gone' as const),
       ),
     ),
-  chmod: (path, mode) => attempt(() => chmod(path, mode)),
+  // A symlink is moved as a link and `chmod` would follow it to a target that may be gone (a dangling or relocated
+  // relative link) or that is not ours to change: the link has no mode of its own, so it is left as it is.
+  chmod: (path, mode) =>
+    attempt(async () => {
+      if ((await lstat(path)).isSymbolicLink()) return
+      await chmod(path, mode)
+    }),
   lockKeys: () =>
     attempt(() => readdir(lockDir())).pipe(
       Effect.catchIf(

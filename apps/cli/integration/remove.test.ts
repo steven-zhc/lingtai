@@ -1,5 +1,5 @@
 /** The real disk port: a rename onto a temporary home, and the env file ends at mode 600. */
-import { mkdtempSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -19,4 +19,15 @@ it('moves the project`s files under removed/<name> and sets the env file to 0600
   expect(report.failure).toBeNull()
   expect(statSync(join(home, 'removed', 'foo', 'foo', 'recipe.yml')).isFile()).toBe(true)
   expect(statSync(join(home, 'removed', 'foo', 'env', 'foo.env')).mode & 0o777).toBe(0o600)
+})
+
+it('archives a dangling env symlink and finishes, and a second run has nothing left to fail on', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'lingtai-remove-'))
+  mkdirSync(join(home, 'env'))
+  symlinkSync('../elsewhere/foo.env', join(home, 'env', 'foo.env'))
+  const report = await Effect.runPromise(archiveProject('foo', 'removed/foo', home, diskArchivePort()))
+  expect(report.failure).toBeNull()
+  expect(report.moved).toEqual(['env/foo.env'])
+  const again = await Effect.runPromise(archiveProject('foo', 'removed/foo', home, diskArchivePort()))
+  expect(again.failure).toBeNull()
 })
