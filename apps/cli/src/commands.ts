@@ -575,7 +575,7 @@ export const COMMANDS = [
     effect: 'changes',
     usage: [
       'lingtai remove <name> [--yes] [--no-color]',
-      "  Refuses unless the project is paused, no ticket of it is claimed, no PR agent of it is in flight and no lock of it is held, and while removed/<name> exists before the removal; each refusal names what holds it. Then appends ProjectRemoved, moves the project's files (recipe folder, env file, mirror, worktrees, run logs, cache) into ~/.lingtai/removed/<name> at their home-relative paths, sets the env file to mode 600 without printing it, and leaves the project's lock files in place, naming them (a lock file is never unlinked). The name is never used again. Run again after an interruption, it finishes the move and appends nothing. The repository, its branches, issues and labels are never touched.",
+      "  Refuses unless the project is paused, no ticket of it is claimed, no PR agent of it is in flight and no lock of it is held, and while removed/<name> exists before the removal; each refusal names what holds it. Then appends ProjectRemoved, moves the project's files (recipe folder, env file, mirror, worktrees, run logs, cache) into ~/.lingtai/removed/<name> at their home-relative paths, sets the env file to mode 600 without printing it (a symlink is followed to the file it names; a link to nothing is reported as not set), and leaves the project's lock files in place, naming them (a lock file is never unlinked). The name is never used again. Run again after an interruption, it finishes the move and appends nothing. The repository, its branches, issues and labels are never touched.",
       '  --yes               do not ask',
     ],
     examples: ['lingtai remove lingtai', 'lingtai remove lingtai --yes'],

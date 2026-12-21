@@ -45,11 +45,14 @@ export const diskArchivePort = (): ArchivePort => ({
         () => Effect.succeed('gone' as const),
       ),
     ),
-  // A symlink is moved as a link and `chmod` would follow it to a target that may be gone (a dangling or relocated
-  // relative link) or that is not ours to change: the link has no mode of its own, so it is left as it is.
+  // `chmod` follows a symlink: the link has no mode of its own, and the secrets are in its target. A link whose target
+  // is not there has nothing to protect, so it answers `'dangling'` and the caller says no mode was applied.
   chmod: (path, mode) =>
-    attempt(() => lstat(path)).pipe(
-      Effect.flatMap((st) => (st.isSymbolicLink() ? Effect.void : attempt(() => chmod(path, mode)))),
+    attempt(() => chmod(path, mode).then(() => 'set' as const)).pipe(
+      Effect.catchIf(
+        (e) => (e as NodeJS.ErrnoException).code === 'ENOENT',
+        () => Effect.succeed('dangling' as const),
+      ),
     ),
   lockKeys: () =>
     attempt(() => readdir(lockDir())).pipe(
@@ -99,7 +102,13 @@ export function archiveLines(report: ArchiveReport, home: string, archive: strin
     return out
   }
   if (report.moved.length === 0 && report.skipped.length === archiveEntries('').length) out.push('nothing left to move')
-  if (report.envFile !== null) out.push(`env file: ${report.envFile} (mode 600, contents not shown)`)
+  if (report.envFile !== null) {
+    out.push(
+      report.envMode === 'set'
+        ? `env file: ${report.envFile} (mode 600, contents not shown)`
+        : `env file: ${report.envFile} (a link to a file that is not there; no mode applied, contents not shown)`,
+    )
+  }
   for (const k of report.locksLeft) out.push(`lock ${k} left in place (lock files are never unlinked)`)
   return out
 }

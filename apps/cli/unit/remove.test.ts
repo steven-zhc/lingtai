@@ -10,6 +10,7 @@ describe('archiveLines', () => {
     failure: null,
     notMoved: [],
     envFile: '/h/removed/foo/env/foo.env',
+    envMode: 'set' as const,
     locksLeft: ['add:foo'],
   }
   it('names the env file`s path and never its contents', () => {
@@ -17,6 +18,11 @@ describe('archiveLines', () => {
     expect(text).toContain('/h/removed/foo/env/foo.env (mode 600, contents not shown)')
     expect(text).toContain('moved /h/foo → /h/removed/foo/foo')
     expect(text).toContain('lock add:foo left in place')
+  })
+  it('does not say mode 600 for an env link that points at nothing', () => {
+    const text = archiveLines({ ...report, envMode: 'dangling' }, '/h', 'removed/foo').join('\n')
+    expect(text).not.toContain('mode 600')
+    expect(text).toContain('no mode applied')
   })
   it('says where a failed move stopped and that a second run finishes it', () => {
     const text = archiveLines(

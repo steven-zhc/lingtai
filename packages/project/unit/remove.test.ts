@@ -54,7 +54,11 @@ function fakePort(files: string[], locks: Record<string, string | null> = {}) {
         present.add(to)
         return 'moved' as const
       }),
-    chmod: (p, mode) => Effect.sync(() => void calls.push(`chmod ${p} ${mode.toString(8)}`)),
+    chmod: (p, mode) =>
+      Effect.sync(() => {
+        calls.push(`chmod ${p} ${mode.toString(8)}`)
+        return 'set' as const
+      }),
     lockKeys: () => Effect.sync(() => [...lockSet.keys()]),
     lockHolder: (k) => Effect.sync(() => lockSet.get(k) ?? null),
   }

@@ -1,5 +1,5 @@
 /** The real disk port: a rename onto a temporary home, and the env file ends at mode 600. */
-import { mkdtempSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -21,6 +21,20 @@ it('moves the project`s files under removed/<name> and sets the env file to 0600
   expect(statSync(join(home, 'removed', 'foo', 'env', 'foo.env')).mode & 0o777).toBe(0o600)
 })
 
+it('a relative env symlink to a 0644 secrets file ends with the target at 0600', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'lingtai-remove-'))
+  mkdirSync(join(home, 'foo'))
+  writeFileSync(join(home, 'foo', 'secrets.env'), 'SECRET=1', { mode: 0o644 })
+  chmodSync(join(home, 'foo', 'secrets.env'), 0o644)
+  mkdirSync(join(home, 'env'))
+  symlinkSync('../foo/secrets.env', join(home, 'env', 'foo.env'))
+  const report = await Effect.runPromise(archiveProject('foo', 'removed/foo', home, diskArchivePort()))
+  expect(report.failure).toBeNull()
+  expect(report.envMode).toBe('set')
+  expect(statSync(join(home, 'removed', 'foo', 'foo', 'secrets.env')).mode & 0o777).toBe(0o600)
+  expect(statSync(join(home, 'removed', 'foo', 'env', 'foo.env')).mode & 0o777).toBe(0o600)
+})
+
 it('archives a dangling env symlink and finishes, and a second run has nothing left to fail on', async () => {
   const home = mkdtempSync(join(tmpdir(), 'lingtai-remove-'))
   mkdirSync(join(home, 'env'))
@@ -28,6 +42,7 @@ it('archives a dangling env symlink and finishes, and a second run has nothing l
   const report = await Effect.runPromise(archiveProject('foo', 'removed/foo', home, diskArchivePort()))
   expect(report.failure).toBeNull()
   expect(report.moved).toEqual(['env/foo.env'])
+  expect(report.envMode).toBe('dangling')
   const again = await Effect.runPromise(archiveProject('foo', 'removed/foo', home, diskArchivePort()))
   expect(again.failure).toBeNull()
 })

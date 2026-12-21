@@ -11,7 +11,7 @@ The ticket settles the behaviour. This note covers the five places where its wor
 - **`packages/project/src/remove.ts`** (new, exported from `src/index.ts`):
   - `removalCheck`, a read-only check.
   - `removeProject`, which runs the check and then appends.
-  - `archiveProject`, which does the moves and lock deletes.
+  - `archiveProject`, which does the moves and names the project's lock files, which it never unlinks.
   - the `ArchivePort` interface.
   - a pure `lockKeyProject(key)` parser.
 
@@ -67,7 +67,6 @@ The CLI asks the yes/no question only before the first removal. If the retry fin
 | `chmod(path, mode)` | done |
 | `lockKeys()` | the decoded key set in `lockDir()` |
 | `lockHolder(key)` | `FileLocker.holder` (`env/src/lock.ts:113-118`) |
-| `deleteLock(key)` | unlinks the four files: `encodeURIComponent(key)` plus `.lock`, `.held`, `.who`, `.queue` (`lock.ts:252-254`) |
 
 - **There is no read method.** Assert in the test that the port has none. That is how the unit test shows that nothing reads the env file.
 - **The disk `rename` is only `node:fs/promises` `rename`.** No `cp` and no fallback: `EXDEV` is a failure that stops the run.
@@ -80,11 +79,11 @@ The recipe tripwire (`packages/project/unit/recipe-file-boundary.test.ts`) passe
 
 ## Decision 5: what the second run repeats inside step 4
 
-The ticket makes a second run finish the move. Step 4 holds three kinds of action, and each needs its own rule for a repeat:
+The ticket makes a second run finish the move. Step 4 holds three kinds of action (the move, the chmod, and naming the locks), and each needs its own rule for a repeat:
 
 - **chmod.** If the process dies between the env rename and its chmod, the env file is no longer at its old path, so a second run moving "what is left" would never chmod it. So the chmod is not tied to this run's rename: after the moves, **if `removed/<name>/env/<name>.env` exists, chmod it `0o600`**, on both the first run and the finish branch.
-- **Lock deletion.** It runs on both branches too. A first run that died before step 4 leaves the deletes to the second run.
-- **A held lock in step 4.** `lock.ts:42-45` says *"Never delete a lock file while anything might hold it… two holders each believe they are alone."* So step 4 asks `lockHolder(key)` for each project key and deletes only keys that answer `null`. A held key, or one whose holder cannot be read, is left whole and named in the output, never refused. Holder-check-then-unlink still has a race window. Write it down in a comment: what makes it safe enough is that the project is paused and removed, so nothing new should take its keys.
+- **Locks are never unlinked** (operator's answer on #1933; `packages/env/src/lock.ts` forbids it). A lock file is inode-backed: a decision that opened the old inode before an unlink can still acquire it while another holds the replacement, and mutual exclusion breaks. Holder-check-then-unlink does not close that window, so it is not done at all. `archiveProject` only names the project's lock keys (`locksLeft`) and the output says they stayed. A key whose holder is non-null is refused in step 1, before the append; one taken between steps 1 and 4 is left whole and is not a refusal.
+- **A chmod that cannot apply is not reported as applied.** A symlinked env file is chmodded through the link (the target holds the secrets); a dangling link has nothing to protect, and the output says no mode was applied rather than *mode 600*.
 
 `lockKeyProject` parses the key prefixes the ticket lists:
 

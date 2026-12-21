@@ -40,7 +40,11 @@ export interface ArchivePort {
   mkdir(path: string): Effect.Effect<void, Error>
   /** A rename, never a copy. `'gone'` when `from` does not exist any more. */
   rename(from: string, to: string): Effect.Effect<'moved' | 'gone', Error>
-  chmod(path: string, mode: number): Effect.Effect<void, Error>
+  /**
+   * Sets `path`'s mode, following a symlink to its target. `'set'` when a mode was applied; `'dangling'` when `path` is a
+   * link to nothing, so there is no file to protect and none was changed.
+   */
+  chmod(path: string, mode: number): Effect.Effect<'set' | 'dangling', Error>
   /** The decoded key of every lock in the lock directory. */
   lockKeys(): Effect.Effect<readonly string[], Error>
   /** Who holds `key`, or null for nobody. Fails when it cannot tell. */
@@ -232,13 +236,15 @@ export interface ArchiveReport {
   readonly notMoved: readonly string[]
   /** The archived env file, when it is there; its contents are never read. */
   readonly envFile: string | null
+  /** `'set'` when mode 600 was applied to `envFile`; `'dangling'` when it is a link to nothing and none was. */
+  readonly envMode: 'set' | 'dangling' | null
   /** The project's lock keys, left in place: a lock file is inode-backed and `lock.ts` forbids unlinking it. */
   readonly locksLeft: readonly string[]
 }
 
 /**
  * Moves what is left of a removed project into `join(home, archive)` at home-relative paths, sets the env file to
- * `0600`, and names the project's lock files, which it never unlinks. Never overwrites a destination, never copies: a failure stops the
+ * `0600` (through a symlink, to the file it names), and names the project's lock files, which it never unlinks. Never overwrites a destination, never copies: a failure stops the
  * move and is reported, and a second run finishes it.
  *
  * **Nothing here fails the Effect once the append is committed**: every error, wherever it happens, lands in
@@ -297,12 +303,16 @@ export function archiveProject(
 
     let envFile: string | null = null
     const env = join(root, 'env', `${project}.env`)
+    let envMode: ArchiveReport['envMode'] = null
     const chmodded = yield* port.exists(env).pipe(
-      Effect.flatMap((there) => (there ? port.chmod(env, 0o600).pipe(Effect.as(env)) : Effect.succeed(null))),
+      Effect.flatMap((there) => (there ? port.chmod(env, 0o600) : Effect.succeed(null))),
       Effect.match({ onFailure: (e) => e, onSuccess: (r) => r }),
     )
     if (chmodded instanceof Error) fail(`chmod ${env}`, chmodded)
-    else envFile = chmodded
+    else if (chmodded !== null) {
+      envFile = env
+      envMode = chmodded
+    }
 
     const locksLeft: string[] = []
     if (failure === null) {
@@ -312,6 +322,6 @@ export function archiveProject(
         locksLeft.push(...keys.filter((k) => lockKeyIsOf(k, project)))
       }
     }
-    return { moved, skipped, failure, notMoved, envFile, locksLeft }
+    return { moved, skipped, failure, notMoved, envFile, envMode, locksLeft }
   })
 }
