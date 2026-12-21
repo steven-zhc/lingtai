@@ -13,7 +13,13 @@ const mocks = vi.hoisted(() => ({ refused: true }))
 
 const registered = (): ProjectState[] =>
   [
-    { project: 'lingtai', owner: 'steven-zhc', base: 'main', refused: mocks.refused ? refusal : null },
+    {
+      project: 'lingtai',
+      owner: 'steven-zhc',
+      base: 'main',
+      refused: mocks.refused ? refusal : null,
+      removed: null,
+    },
   ] as unknown as ProjectState[]
 
 vi.mock('@lingtai/projector/task-view', async (orig) => ({

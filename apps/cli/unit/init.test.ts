@@ -185,7 +185,8 @@ function harness(
       if (found === undefined) throw new Error(`unplanned git call: ${dir}::${args.join(' ')}`)
       return found
     },
-    projects: async () => registered.map((project) => ({ project, name: project, owner: null }) as never),
+    projects: async () =>
+      registered.map((project) => ({ project, name: project, owner: null, removed: null }) as never),
     locker: { tryLock: async () => ({ ok: true as const, lock: { release: async () => {} } }) },
     cwd: options.cwd ?? '/elsewhere',
     files: {
@@ -403,7 +404,7 @@ describe('lingtai init ends by printing the recipe, doctor, and the board line (
 
   it('re-running init on a machine with a project ends the same way, once', async () => {
     const { world, logged } = harness({ gitPlan: GIT_PLAN, answers: [''] })
-    world.projects = liftPort(async () => [{ name: 'repo' }] as never)
+    world.projects = liftPort(async () => [{ name: 'repo', removed: null }] as never)
     // Machine-only reruns take defaults without a terminal; --defaults also belongs to the project list.
     world.interactive = false
     expect(await initCommand(flagsFromArgv(['--store', 'sqlite']), world)).toBe(0)
@@ -471,7 +472,7 @@ describe('lingtai init ends by printing the recipe, doctor, and the board line (
     const { world, logged } = harness({
       app: { configured: true, ok: true, slug: 'lingtai-me', owner: 'me' } as never,
     })
-    world.projects = liftPort(async () => [{ name: 'repo' }] as never)
+    world.projects = liftPort(async () => [{ name: 'repo', removed: null }] as never)
     // Machine-only reruns take defaults without a terminal; --defaults also belongs to the project list.
     world.interactive = false
     expect(await initCommand(flagsFromArgv(['--store', 'sqlite']), world)).toBe(0)
@@ -547,7 +548,7 @@ describe('lingtai init ends by printing the recipe, doctor, and the board line (
 
   it('a re-run with a configured App and projects closes on the directory block', async () => {
     const { world, logged } = harness({ app: { configured: true, ok: true, slug: 'lingtai-me', owner: 'me' } as never })
-    world.projects = liftPort(async () => [{ name: 'repo' }] as never)
+    world.projects = liftPort(async () => [{ name: 'repo', removed: null }] as never)
     // Machine-only reruns take defaults without a terminal; --defaults also belongs to the project list.
     world.interactive = false
     expect(await initCommand(flagsFromArgv(['--store', 'sqlite']), world)).toBe(0)
@@ -711,7 +712,7 @@ describe('init on a machine that already has projects names the directory it was
   const run = async (cwd: string, plan: Record<string, GitResult>, files: Record<string, string> = {}) => {
     const { world, logged, files: store } = harness({ gitPlan: plan, cwd })
     for (const [k, v] of Object.entries(files)) store.set(k, v)
-    world.projects = liftPort(async () => [{ project: 'widgets', owner: 'acme' }] as never)
+    world.projects = liftPort(async () => [{ project: 'widgets', owner: 'acme', removed: null }] as never)
     // Machine-only reruns take defaults without a terminal; --defaults also belongs to the project list.
     world.interactive = false
     expect(await initCommand(flagsFromArgv(['--store', 'sqlite']), world)).toBe(0)
@@ -769,7 +770,7 @@ describe('init on a machine that already has projects names the directory it was
       doctor: async () => ({ text: '1 failed', failed: true }),
       doctorNext: 'lingtai init',
     })
-    world.projects = liftPort(async () => [{ project: 'widgets', owner: 'acme' }] as never)
+    world.projects = liftPort(async () => [{ project: 'widgets', owner: 'acme', removed: null }] as never)
     // Machine-only reruns take defaults without a terminal; --defaults also belongs to the project list.
     world.interactive = false
     expect(await initCommand(flagsFromArgv(['--store', 'sqlite']), world)).toBe(0)
@@ -944,6 +945,7 @@ describe('lingtai init --github <owner>/<repo> runs the path lingtai add runs (#
     configHash: 'h',
     fromSha: null,
     refused: null,
+    removed: null,
     paused: null,
     removed: null,
     recipe: null,
@@ -1097,7 +1099,7 @@ describe('lingtai init asks the machine list from the top on every run (#1522)',
   it('a rerun on a machine with projects answering app with no App configured reaches the App step, without --project', async () => {
     const h = harness({ ghStatus: READY })
     h.machineFiles.set(CONFIG, 'database:\n  store: sqlite\ngithub:\n  auth: gh\nlimits:\n  day_usd: 100\n')
-    h.world.projects = liftPort(async () => [{ project: 'repo', name: 'repo', owner: null }] as never)
+    h.world.projects = liftPort(async () => [{ project: 'repo', name: 'repo', owner: null, removed: null }] as never)
     h.world.pressed = signalPort(async () => {})
     h.world.appeared = signalPort(
       (signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))),

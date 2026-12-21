@@ -83,7 +83,7 @@ describe('addProject (#971)', () => {
         home: HOME,
         ...WHO(),
 
-        projects: async () => [{ project: 'Chapter-Garden' } as ProjectState],
+        projects: async () => [{ project: 'Chapter-Garden', removed: null } as ProjectState],
         register: () => Effect.void,
       }).pipe(Effect.provideService(ProjectFiles, f)),
     )
@@ -156,7 +156,7 @@ describe('addProject under two tabs and a retry (#971)', () => {
       register: () =>
         Effect.promise(async () => {
           await new Promise((r) => setTimeout(r, 10))
-          registered.push({ project: FORM.project } as ProjectState)
+          registered.push({ project: FORM.project, removed: null } as ProjectState)
           void marker
         }),
     })
