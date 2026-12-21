@@ -45,11 +45,6 @@ export interface ArchivePort {
   lockKeys(): Effect.Effect<readonly string[], Error>
   /** Who holds `key`, or null for nobody. Fails when it cannot tell. */
   lockHolder(key: string): Effect.Effect<string | null, Error>
-  /**
-   * Deletes the key's lock files **while holding the lock itself**, so nothing can take it between the look and the
-   * unlink: `'held'` when somebody else has it (or is queued for it), and then nothing is touched.
-   */
-  deleteLock(key: string): Effect.Effect<'deleted' | 'held', Error>
 }
 
 /** What `removalCheck` found. */
@@ -237,14 +232,13 @@ export interface ArchiveReport {
   readonly notMoved: readonly string[]
   /** The archived env file, when it is there; its contents are never read. */
   readonly envFile: string | null
-  readonly locksDeleted: readonly string[]
-  /** Locks left whole: held, or not readable. */
+  /** The project's lock keys, left in place: a lock file is inode-backed and `lock.ts` forbids unlinking it. */
   readonly locksLeft: readonly string[]
 }
 
 /**
  * Moves what is left of a removed project into `join(home, archive)` at home-relative paths, sets the env file to
- * `0600`, and deletes the project's lock files. Never overwrites a destination, never copies: a failure stops the
+ * `0600`, and names the project's lock files, which it never unlinks. Never overwrites a destination, never copies: a failure stops the
  * move and is reported, and a second run finishes it.
  *
  * **Nothing here fails the Effect once the append is committed**: every error, wherever it happens, lands in
@@ -253,8 +247,8 @@ export interface ArchiveReport {
  * The chmod is not tied to this run's rename and not to the later moves: an env file at its destination is set to
  * `0600` whenever it is there, even when a later move failed, so archived secrets never stay readable.
  *
- * A lock is deleted by `port.deleteLock`, which takes the lock itself first: a lock taken between the check in
- * `removalCheck` and here is `'held'` and left whole, and nobody can take it while its files are being unlinked.
+ * Lock files are never unlinked (`packages/env/src/lock.ts`: a decision that opened the old inode could still acquire
+ * it while another holds the replacement). They are named so the output can say they stayed.
  */
 export function archiveProject(
   project: string,
@@ -310,23 +304,14 @@ export function archiveProject(
     if (chmodded instanceof Error) fail(`chmod ${env}`, chmodded)
     else envFile = chmodded
 
-    const locksDeleted: string[] = []
     const locksLeft: string[] = []
     if (failure === null) {
       const keys = yield* port.lockKeys().pipe(Effect.match({ onFailure: (e) => e, onSuccess: (k) => k }))
       if (keys instanceof Error) fail('the lock directory', keys)
       else {
-        for (const key of keys.filter((k) => lockKeyIsOf(k, project))) {
-          const result = yield* port.deleteLock(key).pipe(Effect.match({ onFailure: (e) => e, onSuccess: (r) => r }))
-          if (result instanceof Error) {
-            fail(`lock ${key}`, result)
-            break
-          }
-          if (result === 'deleted') locksDeleted.push(key)
-          else locksLeft.push(key)
-        }
+        locksLeft.push(...keys.filter((k) => lockKeyIsOf(k, project)))
       }
     }
-    return { moved, skipped, failure, notMoved, envFile, locksDeleted, locksLeft }
+    return { moved, skipped, failure, notMoved, envFile, locksLeft }
   })
 }

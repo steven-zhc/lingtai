@@ -3,7 +3,7 @@
  * every refusal (`removalCheck`, `removeProject`, `archiveProject`); this file holds the disk `ArchivePort` and what is
  * said. The env file's path is printed and its contents never are: nothing here can read it.
  */
-import { chmod, lstat, mkdir, readdir, rename, unlink } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readdir, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { lockDir, stateDir } from '@lingtai/env'
@@ -48,10 +48,9 @@ export const diskArchivePort = (): ArchivePort => ({
   // A symlink is moved as a link and `chmod` would follow it to a target that may be gone (a dangling or relocated
   // relative link) or that is not ours to change: the link has no mode of its own, so it is left as it is.
   chmod: (path, mode) =>
-    attempt(async () => {
-      if ((await lstat(path)).isSymbolicLink()) return
-      await chmod(path, mode)
-    }),
+    attempt(() => lstat(path)).pipe(
+      Effect.flatMap((st) => (st.isSymbolicLink() ? Effect.void : attempt(() => chmod(path, mode)))),
+    ),
   lockKeys: () =>
     attempt(() => readdir(lockDir())).pipe(
       Effect.catchIf(
@@ -68,22 +67,6 @@ export const diskArchivePort = (): ArchivePort => ({
       ]),
     ),
   lockHolder: (key) => attempt(() => createFileLocker({ dir: lockDir() }).holder(key)),
-  // The lock is taken for the unlink, so nothing can acquire it between the holder check and the delete; a key that is
-  // held, or has somebody queued, is left whole.
-  deleteLock: (key) =>
-    Effect.gen(function* () {
-      const taken = yield* attempt(() => createFileLocker({ dir: lockDir() }).tryLock(key, 'lingtai remove'))
-      if (!taken.ok) return 'held' as const
-      yield* Effect.forEach(LOCK_FILES, (ext) =>
-        attempt(() => unlink(join(lockDir(), `${encodeURIComponent(key)}${ext}`))).pipe(
-          Effect.catchIf(
-            (e) => (e as NodeJS.ErrnoException).code === 'ENOENT',
-            () => Effect.void,
-          ),
-        ),
-      ).pipe(Effect.ensuring(attempt(() => taken.lock.release()).pipe(Effect.ignore)))
-      return 'deleted' as const
-    }),
 })
 
 export interface RemoveOptions {
@@ -117,8 +100,7 @@ export function archiveLines(report: ArchiveReport, home: string, archive: strin
   }
   if (report.moved.length === 0 && report.skipped.length === archiveEntries('').length) out.push('nothing left to move')
   if (report.envFile !== null) out.push(`env file: ${report.envFile} (mode 600, contents not shown)`)
-  for (const k of report.locksDeleted) out.push(`deleted lock ${k}`)
-  for (const k of report.locksLeft) out.push(`left lock ${k} in place: something holds it or it could not be read`)
+  for (const k of report.locksLeft) out.push(`lock ${k} left in place (lock files are never unlinked)`)
   return out
 }
 

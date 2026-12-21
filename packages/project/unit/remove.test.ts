@@ -57,13 +57,6 @@ function fakePort(files: string[], locks: Record<string, string | null> = {}) {
     chmod: (p, mode) => Effect.sync(() => void calls.push(`chmod ${p} ${mode.toString(8)}`)),
     lockKeys: () => Effect.sync(() => [...lockSet.keys()]),
     lockHolder: (k) => Effect.sync(() => lockSet.get(k) ?? null),
-    deleteLock: (k) =>
-      Effect.sync(() => {
-        if (lockSet.get(k) != null) return 'held' as const
-        calls.push(`deleteLock ${k}`)
-        lockSet.delete(k)
-        return 'deleted' as const
-      }),
   }
   return { port, calls, present }
 }
@@ -189,7 +182,7 @@ describe('removeProject appends', () => {
 })
 
 describe('archiveProject', () => {
-  it('moves entries at home-relative paths, chmods the env file after its rename, deletes only foo`s locks', async () => {
+  it('moves entries at home-relative paths, chmods the env file after its rename, names only foo`s locks, unlinks none', async () => {
     const f = fakePort([`${HOME}/foo`, `${HOME}/env/foo.env`, `${HOME}/repos/foo.git`, `${HOME}/repos/foo-bar.git`], {
       'add:foo': null,
       'decide:ticket-foo-3': null,
@@ -206,12 +199,7 @@ describe('archiveProject', () => {
     expect(rename).toBeGreaterThan(-1)
     expect(f.calls.indexOf(`chmod ${HOME}/removed/foo/env/foo.env 600`)).toBeGreaterThan(rename)
     expect(f.present.has(`${HOME}/repos/foo-bar.git`)).toBe(true)
-    expect(f.calls.filter((c) => c.startsWith('deleteLock')).sort()).toEqual([
-      'deleteLock add:foo',
-      'deleteLock decide:ticket-foo-3',
-      'deleteLock merge:foo:main',
-      'deleteLock seed:foo:9',
-    ])
+    expect([...r.locksLeft].sort()).toEqual(['add:foo', 'decide:ticket-foo-3', 'merge:foo:main', 'seed:foo:9'])
     expect(Object.keys(f.port)).not.toContain('read')
   })
 
@@ -222,11 +210,10 @@ describe('archiveProject', () => {
     expect(f.calls.some((c) => c.startsWith('rename'))).toBe(false)
   })
 
-  it('leaves a held lock whole and names it', async () => {
+  it('leaves a lock whole and names it', async () => {
     const f = fakePort([], { 'seed:foo:1': 'pid 9' })
     const r = await run(archiveProject('foo', 'removed/foo', HOME, f.port))
     expect(r.locksLeft).toEqual(['seed:foo:1'])
-    expect(f.calls.some((c) => c.startsWith('deleteLock'))).toBe(false)
   })
 })
 
@@ -261,7 +248,7 @@ describe('archiveProject after the append', () => {
     expect(f.calls).toContain(`chmod ${HOME}/removed/foo/env/foo.env 600`)
   })
 
-  it('reports errors from the chmod, the lock directory and a lock delete instead of throwing', async () => {
+  it('reports errors from the chmod, and the lock directory instead of throwing', async () => {
     const env = `${HOME}/env/foo.env`
     const a = fakePort([env])
     const chmodFails: ArchivePort = { ...a.port, chmod: () => Effect.fail(new Error('EPERM')) }
@@ -272,21 +259,11 @@ describe('archiveProject after the append', () => {
     const b = fakePort([], { 'add:foo': null })
     const listFails: ArchivePort = { ...b.port, lockKeys: () => Effect.fail(new Error('EACCES')) }
     expect((await run(archiveProject('foo', 'removed/foo', HOME, listFails))).failure?.why).toBe('EACCES')
-    const deleteFails: ArchivePort = { ...b.port, deleteLock: () => Effect.fail(new Error('EACCES')) }
-    expect((await run(archiveProject('foo', 'removed/foo', HOME, deleteFails))).failure?.at).toBe('lock add:foo')
 
     const mkdirFails: ArchivePort = { ...b.port, mkdir: () => Effect.fail(new Error('EROFS')) }
     const r4 = await run(archiveProject('foo', 'removed/foo', HOME, mkdirFails))
     expect(r4.failure?.why).toBe('EROFS')
     expect(r4.notMoved).toHaveLength(6)
-  })
-
-  it('leaves a lock that was taken after the check, because the delete is asked to refuse a held one', async () => {
-    const f = fakePort([], { 'decide:ticket-foo-7': null })
-    const taken: ArchivePort = { ...f.port, deleteLock: () => Effect.succeed('held' as const) }
-    const r = await run(archiveProject('foo', 'removed/foo', HOME, taken))
-    expect(r.locksLeft).toEqual(['decide:ticket-foo-7'])
-    expect(r.locksDeleted).toEqual([])
   })
 })
 

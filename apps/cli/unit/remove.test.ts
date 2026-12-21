@@ -10,14 +10,13 @@ describe('archiveLines', () => {
     failure: null,
     notMoved: [],
     envFile: '/h/removed/foo/env/foo.env',
-    locksDeleted: ['add:foo'],
-    locksLeft: [],
+    locksLeft: ['add:foo'],
   }
   it('names the env file`s path and never its contents', () => {
     const text = archiveLines(report, '/h', 'removed/foo').join('\n')
     expect(text).toContain('/h/removed/foo/env/foo.env (mode 600, contents not shown)')
     expect(text).toContain('moved /h/foo → /h/removed/foo/foo')
-    expect(text).toContain('deleted lock add:foo')
+    expect(text).toContain('lock add:foo left in place')
   })
   it('says where a failed move stopped and that a second run finishes it', () => {
     const text = archiveLines(
