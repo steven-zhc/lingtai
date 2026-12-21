@@ -10,11 +10,14 @@ What you may have to do, in the order you meet it:
 
 1. On macOS, where `lingtai service` keeps the daemon: remove the old launchd jobs.
 2. Approve one new GitHub App permission, **Actions: write**.
-3. A recipe that names `file:` writes `ticket:` instead.
+3. A recipe that names `file:` writes `ticket:` instead, with the restart in the middle.
 
-Restart onto 0.17 (`lingtai restart "0.17"`) before step 3 and before turning
+Restart onto 0.17 (`lingtai restart "0.17"`) after taking the `file:` action out
+of the recipe (the first half of step 3) and before writing `ticket:` or turning
 acceptance on. A running daemon holds the code it started with, and a recipe
-naming a plugin that daemon does not know is refused every pass.
+naming a plugin that daemon does not know is refused every pass. The restart
+itself refuses while a recipe does not resolve, and 0.17 does not resolve one
+that still names `file:`, so the order matters.
 
 ## 1. Remove the old launchd jobs (macOS only)
 
@@ -34,9 +37,14 @@ lingtai service uninstall
 
 Then install 0.17 and run `lingtai service install`.
 
-If you have already upgraded, remove the old jobs by hand:
+If you have already upgraded, remove the old jobs by hand. First let the old
+daemon finish the pass it is in: launchd kills a job twenty seconds after
+`bootout`, and a pass can run for up to an hour. `lingtai service shutdown`
+cannot do this, because it names the new labels. `lingtai shutdown` asks
+whichever daemon holds the lock to finish its pass and exit, and waits for it:
 
 ```bash
+lingtai shutdown "removing the old launchd jobs"
 launchctl bootout gui/$(id -u)/ai.nextloom.lingtai.daemon
 launchctl bootout gui/$(id -u)/ai.nextloom.lingtai.board
 rm -f ~/Library/LaunchAgents/ai.nextloom.lingtai.*.plist
@@ -84,7 +92,20 @@ A recipe that names a `file:` action must change it. 0.16 accepted `file:`;
 0.17 refuses it by name at every step, and the message says to write
 `ticket: tickets/{{issue}}`. `lingtai doctor` does not rewrite it. 0.16's setup
 never wrote `file:`, so only a hand-written one is affected; if yours has none,
-skip this.
+skip this and just restart.
+
+The change comes in two halves, with the restart between them, because neither
+version will take the recipe whole. 0.17 does not resolve a recipe that names
+`file:`, doctor reports that as a failure, and `lingtai restart` refuses on it
+before it drains anything. The 0.16 daemon, for its part, does not know
+`ticket:` and refuses a recipe that names it.
+
+1. Delete the `file:` entry from the recipe.
+2. Run `lingtai restart "0.17"`.
+3. Write `ticket: tickets/{{issue}}` (or `ticket:` with no value, which is that
+   default) after the action that drafts the design.
+
+Done looks like: `lingtai doctor` has no failure for the project's recipe.
 
 ## What changes with nothing to do
 
