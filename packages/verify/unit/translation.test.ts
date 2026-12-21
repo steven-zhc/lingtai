@@ -227,7 +227,7 @@ function runResolved(cases: string, entries: StepEntry[], answers: ModelAnswer[]
     },
   }
   const page: Page = {
-    goto: () => Effect.succeed(null),
+    goto: () => Effect.succeed({ note: null, status: null }),
     setViewport: () => Effect.void,
     snapshot: () => Effect.succeed(SNAP),
     url: () => 'http://x/b',
