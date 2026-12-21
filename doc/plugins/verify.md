@@ -17,7 +17,7 @@ environment, runs the cases in a browser, and refuses the change when one does n
 
 **A red** is `acceptance-red`. Where the recipe declares a judge it rules each red line; where none, the red is treated as `red` and buys a fix round (`packages/domain/src/failure/respond.ts:975-976`). The causes are on [`judge.md`](judge.md). Two reruns differ: a red the port's second run did not repeat passes only when `cases.md` is not in the diff, and a diff that cannot be read is red (`packages/conductor/src/flaky-port.ts:49`); the judge's `flaky` cause is one more `build` run, once an attempt (`packages/conductor/src/proposed-route.ts:108`).
 
-**A blocked line** is one the judge rules `tooling`: neither passed nor failed. The ticket lands, the PR says *acceptance passed with lines blocked by tooling* (`packages/domain/src/pr-description.ts:87`), and the seed is filed in the project as a held `bug` (`packages/conductor/src/tooling-filing.ts:17`). A seed that does not take is a red line; a `given:` shell is sandboxed regardless. **Evidence** is kept in `runs/<project>/<runId>/verify/` for thirty days (`packages/domain/src/verify-files.ts:7`), then removed by reconcile (`packages/daemon/src/reconcile.ts:1076`). **An environment failure** (it would not start, Chromium is missing) is not a red: the pass waits for a person and buys no round. The day's lock (spend ceiling, usage limit, pause) is asked before each run; cases that meet it stop and the ticket goes back to the queue.
+**A blocked line** is one the judge rules `tooling`: neither passed nor failed. The ticket lands, the PR says *acceptance passed with lines blocked by tooling* (`packages/domain/src/pr-description.ts:87`), and the failure is filed as a held `bug` only where it can be: a failing seed is filed in the project, naming the seed, but a translation or runner failure is Lingtai's own, so in any other project no ticket is opened and the PR names it as a Lingtai issue (`packages/conductor/src/tooling-filing.ts:17`, `:302`). A seed that does not take is a red line; a `given:` shell is sandboxed regardless. **Evidence** is kept in `runs/<project>/<runId>/verify/` for thirty days (`packages/domain/src/verify-files.ts:7`), then removed by reconcile (`packages/daemon/src/reconcile.ts:1076`). **An environment failure** (it would not start, Chromium is missing) is not a red: the pass waits for a person and buys no round. The day's lock (spend ceiling, usage limit, pause) is asked before each run; cases that meet it stop and the ticket goes back to the queue.
 
 ## Where it may be declared
 
@@ -54,6 +54,8 @@ verify:
     web:
       runs-on: local
       run: ai
+      ports:
+        web: free
       setup: npm ci
       start: npm run demo
       env:
@@ -68,6 +70,8 @@ verify:
     web:
       runs-on: local
       run: ai
+      ports:
+        web: free
       setup: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
       env:
         DATABASE_URL: "sqlite:///{run:dir}/db.sqlite3"
