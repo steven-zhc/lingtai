@@ -1,6 +1,6 @@
 ---
 source: doc/plugins/run.md
-blob: 857c4b03bd33424aa849c2acf8a895af42946798
+blob: 741df9a793b5ec0831cf29a040434f1a6fd91920
 ---
 
 # `run:`
