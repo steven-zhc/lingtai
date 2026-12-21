@@ -59,6 +59,7 @@ describe('the project block', () => {
       'one label': `${open}\n\n**Express**\n\na\n\n${close}`,
       'labels swapped': `${open}\n\n**Django**\n\nb\n\n**Express**\n\na\n\n${close}`,
       'an empty part': `${open}\n\n**Express**\n\n**Django**\n\nb\n\n${close}`,
+      'an empty Django part': `${open}\n\n**Express**\n\na\n\n**Django**\n\n${close}`,
       'shell tabs inside': `${open}\n\n**Express**\n\n**zsh**\n\n\`\`\`sh\na\n\`\`\`\n\n**bash**\n\n\`\`\`sh\nb\n\`\`\`\n\n**fish**\n\n\`\`\`fish\nc\n\`\`\`\n\n**Django**\n\nb\n\n${close}`,
       'inside a panel': `<!-- site: panel -->\n\n${open}\n\n**Express**\n\na\n\n**Django**\n\nb\n\n${close}\n\n## Next`,
     }
@@ -104,13 +105,7 @@ describe('every published page', () => {
   const root = new URL('../../../doc/', import.meta.url)
   const files = (dir: string): string[] =>
     readdirSync(new URL(dir, root), { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory()
-        ? entry.name === 'design' || entry.name.startsWith('decisions') || entry.name === 'experiments'
-          ? []
-          : files(`${dir}${entry.name}/`)
-        : entry.name.endsWith('.md')
-          ? [`${dir}${entry.name}`]
-          : [],
+      entry.isDirectory() ? files(`${dir}${entry.name}/`) : entry.name.endsWith('.md') ? [`${dir}${entry.name}`] : [],
     )
   it('draws in both languages without a refused project block', () => {
     for (const file of files('')) {

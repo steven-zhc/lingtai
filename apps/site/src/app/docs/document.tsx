@@ -279,7 +279,7 @@ function remarkProjectTabs(source: string) {
         throw new Error(
           `${where(at)}: a project block needs one **${express}** and one **${django}** label, found ${a.length} and ${b.length}`,
         )
-      if (a[0] !== 0 || (b[0] ?? 0) < 2)
+      if (a[0] !== 0 || (b[0] ?? 0) < 2 || (b[0] ?? 0) === inside.length - 1)
         throw new Error(
           `${where(at)}: a project block runs **${express}** first, then **${django}**, each with something under it`,
         )
