@@ -27,7 +27,7 @@ In these cases an agent on its own is the better tool.
 
 - **Work you go back and forth on.** Tuning a page, say: change a little, look, change a little more.
 
-  *Why not:* you want an answer in seconds, and a ticket goes through [ten steps](concepts.md). Do that in Claude Code, in the conversation.
+  *Why not:* you want an answer in seconds, and a ticket goes through [nine steps and a router](concepts.md). Do that in Claude Code, in the conversation.
 
 - **A quick proof of concept.** You want to know whether a model or an idea works.
 
