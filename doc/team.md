@@ -39,30 +39,35 @@ refused submit returns the PR to the draft.
 
 From the submit on, four parties take turns; the sections below go through each turn.
 
-![You submit; Lingtai pushes the PR branch and opens a draft PR; GitHub's CI runs the checks, and when they fail you rerun the job on GitHub and choose Check again; once they pass Lingtai adds the summary and marks it ready; a reviewer who wants a change tells you, you open a pr-fix issue on GitHub, Lingtai takes it, and an agent pushes the fix as a new commit; the reviewer merges it; Lingtai closes the tickets and merges main into your branch.](img/pr-flow.svg)
+![You submit; Lingtai opens a draft PR; CI runs; when it fails Lingtai reruns once, then opens up to two pr-fixes, then waits for you; once green the PR is ready; a reviewer asks for a change through a pr-fix issue; the reviewer merges it.](img/pr-flow.svg)
 
-## CI waits
+## When CI is red
 
-The conductor pushes the PR's branch and opens a draft pull request on GitHub.
-If your fork has a workflow that runs on `pull_request`, the PR waits for every
-check on its head; if it has none, the PR page says there is no CI step. Nothing
-in the recipe is needed for that: `pr.ci.required` only narrows which checks
-count. When the checks pass, the PR is topped up with its summary and marked
-ready, on the head they passed. Run `lingtai pr` to follow it.
+The conductor pushes the PR's branch and opens a draft pull request. If your
+fork has a workflow that runs on `pull_request`, the PR waits for every check on
+its head; if it has none, the PR page says there is no CI step. `pr.ci.required`
+only narrows which checks count. When they pass, the PR gets its summary and is
+marked ready. Run `lingtai pr` to follow it.
 
-## Check again
+When a check fails, Lingtai re-runs the failed jobs once on the same commit. If
+that goes green, the failure was flaky and the PR goes on. If it is still red,
+Lingtai reads why and opens a `lingtai:pr-fix` ticket with the failure in its
+body, and an agent pushes the fix. It does this at most twice a PR; after that the PR
+waits for you, and says so. Under the GitHub App,
+re-running and reading logs needs the `Actions: write` permission.
 
-A check that failed for a reason outside the change, a flaky test or a runner
-that timed out, does not need a new ticket. Lingtai never reruns a workflow, so
-rerun the failed job on GitHub first. Then choose *Check again* on the PR's page
-on the board, or run the same thing from a terminal:
+*Check again* is for when Lingtai is waiting on you. A pr-fix that failed to
+open waits with the reason, and *Check again* tries it again. If Lingtai stopped
+after two pr-fixes, or its re-run was refused, and you judge the failure flaky,
+re-run the job on GitHub yourself and then choose *Check again* on the PR's
+page, or run the same thing from a terminal:
 
 ```sh
 lingtai pr retry
 ```
 
-It resumes watching the checks on the same head, and nothing is pushed. Without
-the rerun it reads the same failed result and waits again.
+It reads the checks on the same head again; nothing is pushed. If the failure
+is real, open a pr-fix from the PR's page instead.
 
 ## A review asks for a change
 
