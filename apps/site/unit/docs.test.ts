@@ -430,6 +430,8 @@ describe('the tutorial stays a first-run path', () => {
     const body = await readFile(path.join(docRoot, 'recipe.md'), 'utf8')
     expect(body).toContain('Using your own repository?')
     expect(body).not.toContain('<details')
+    expect(proseOf(body), 'the recipe chapter has become a manual').toBeLessThan(900)
+    expect(body).not.toContain('Chapter Garden')
   })
 })
 
