@@ -28,7 +28,7 @@ import { type MachineParts, makeVerifyMachine, readOf, unavailableOf } from '../
 const SNAP = '- button "Save" [ref=e1]\n- heading "Saved" [ref=e2]'
 
 const page: Page = {
-  goto: () => Effect.succeed(null),
+  goto: () => Effect.succeed({ note: null, status: null }),
   setViewport: () => Effect.void,
   snapshot: () => Effect.succeed(SNAP),
   url: () => 'http://127.0.0.1:1/',
@@ -814,9 +814,10 @@ describe('every use case starts from clean data (#1696)', () => {
             ...deps,
             browser: {
               useCase: (n, body) =>
-                body({ ...page, goto: (url: string) => Effect.sync(() => (bases.push(url), null)) }).pipe(
-                  Effect.map((value) => ({ value, trace: new Uint8Array([9]), traceError: null })),
-                ),
+                body({
+                  ...page,
+                  goto: (url: string) => Effect.sync(() => (bases.push(url), { note: null, status: null })),
+                }).pipe(Effect.map((value) => ({ value, trace: new Uint8Array([9]), traceError: null }))),
             },
           })) as unknown as MachineParts['runCases'],
       }),
