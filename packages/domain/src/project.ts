@@ -202,7 +202,10 @@ function splitSlug(slug: string): [owner: string | null, repo: string] {
   return cut === -1 ? [null, slug] : [slug.slice(0, cut), slug.slice(cut + 1)]
 }
 
-/** Whether this stream is configured and not removed. A removed stream was configured and answers false. */
+/**
+ * Whether this stream is configured and not removed. A removed stream answers false whether or not it was ever
+ * configured: removal also reaches a pending project, whose `configHash` is still null.
+ */
 export function isRegistered(state: ProjectState): boolean {
   return state.project !== null && state.configHash !== null && state.removed === null
 }

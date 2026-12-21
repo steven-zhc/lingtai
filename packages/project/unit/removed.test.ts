@@ -47,9 +47,10 @@ async function storeWith(...projects: { name: string; removed: boolean }[]) {
 describe('a removed project', () => {
   it('reduces as removed: neither registered nor pending, with the event`s seq and time', async () => {
     const { store } = await storeWith({ name: 'foo', removed: true })
-    const state = reduceProject(await store.read(projectStream('foo')))
-    expect(state.removed).toMatchObject({ by: 'human:me', archive: 'removed/foo' })
-    expect(state.removed?.at).toBeInstanceOf(Date)
+    const events = await store.read(projectStream('foo'))
+    const event = events.find((e) => e.type === 'ProjectRemoved')!
+    const state = reduceProject(events)
+    expect(state.removed).toEqual({ by: 'human:me', archive: 'removed/foo', seq: event.seq, at: event.at })
     expect(isRegistered(state)).toBe(false)
     expect(isPending(state)).toBe(false)
   })
@@ -89,10 +90,12 @@ describe('a removed project', () => {
 
   it('removedSentence names the project, the date, who, and the archive under the home', async () => {
     const { store } = await storeWith({ name: 'foo', removed: true })
-    const state = reduceProject(await store.read(projectStream('foo')))
+    const events = await store.read(projectStream('foo'))
+    const event = events.find((e) => e.type === 'ProjectRemoved')!
+    const state = reduceProject(events)
     const sentence = removedSentence('foo', state.removed!, HOME)
     expect(sentence).toContain('foo was removed on ')
-    expect(sentence).toContain(state.removed!.at.toISOString().slice(0, 10))
+    expect(sentence).toContain(event.at.toISOString().slice(0, 10))
     expect(sentence).toContain('human:me')
     expect(sentence).toContain(`${HOME}/removed/foo`)
     expect(sentence).toContain('choose another name')

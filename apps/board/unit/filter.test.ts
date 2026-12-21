@@ -1,3 +1,4 @@
+import type { ProjectState } from '@lingtai/domain'
 /**
  * Which projects the bar can be filtered to.
  *
@@ -12,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { filterOptions } from '../src/lib/board.ts'
+import { filterOptions, withoutRemoved } from '../src/lib/board.ts'
 
 describe('the projects the filter offers', () => {
   it('keeps a project whose cards outlived its registration', () => {
@@ -25,6 +26,16 @@ describe('the projects the filter offers', () => {
 
   it("names each project once, in the register's order", () => {
     expect(filterOptions(['lingtai', 'esctest'], ['esctest', 'lingtai'])).toEqual(['lingtai', 'esctest'])
+  })
+
+  it('does not offer a removed project whose cards are still on the board', () => {
+    const projects = [
+      { project: 'lingtai', removed: null },
+      { project: 'foo', removed: { by: 'me', archive: 'removed/foo', seq: 2n, at: new Date() } },
+    ] as unknown as ProjectState[]
+    const onBoard = withoutRemoved(['foo', 'lingtai'], projects)
+    expect(onBoard).toEqual(['lingtai'])
+    expect(filterOptions(['lingtai'], onBoard)).toEqual(['lingtai'])
   })
 
   it('offers nothing when nothing is registered and nothing has run', () => {
