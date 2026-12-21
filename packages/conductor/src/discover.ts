@@ -414,6 +414,11 @@ export interface Offered {
    * *why is this not moving* must not come to word it differently (`#100`).
    */
   dependenciesUnread: string | null
+  /**
+   * Every issue number the listing returned, runnable or not (#1872). Exact, because a ticket's absence from it is
+   * what says the issue is no longer open. Absent from an `Offered` built by hand, which then sweeps nothing.
+   */
+  listed?: number[]
 }
 
 /**
@@ -610,7 +615,13 @@ export function runnableNowEffect(options: RunnableNowOptions): Effect.Effect<Of
       catch: (error) => error,
     })
 
-    const result: Offered = { runnable: [], skipped: [], kindColors: {}, dependenciesUnread: null }
+    const result: Offered = {
+      runnable: [],
+      skipped: [],
+      kindColors: {},
+      dependenciesUnread: null,
+      listed: issues.map((issue) => issue.number),
+    }
 
     const unread: number[] = []
 

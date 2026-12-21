@@ -17,6 +17,7 @@ import { createSlots } from '../src/slots.ts'
 const seen = vi.hoisted(() => ({ opts: [] as Record<string, unknown>[] }))
 
 vi.mock('../src/queue.ts', () => ({
+  waitingOnAPersonEffect: () => Effect.succeed([]),
   selectRunnable: async () => [{ taskId: 'ticket-p-7', issue: '7', title: 't', kind: 'bug' }],
 }))
 vi.mock('../src/conduct.ts', async () => {

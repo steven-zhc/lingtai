@@ -1093,6 +1093,7 @@ describe('runnableNow in a team project: a blocker that landed on branch.persona
       // First wins, in listing order, though 1602 answered before 1601.
       kindColors: { feature: '111111' },
       dependenciesUnread: 'GitHub sent no dependency summary for #1606 — it is not held by a blocker',
+      listed: expect.any(Array),
     })
   })
 
