@@ -41,10 +41,10 @@ export interface ArchivePort {
   /** A rename, never a copy. `'gone'` when `from` does not exist any more. */
   rename(from: string, to: string): Effect.Effect<'moved' | 'gone', Error>
   /**
-   * Sets `path`'s mode, following a symlink to its target. `'set'` when a mode was applied; `'dangling'` when `path` is a
-   * link to nothing, so there is no file to protect and none was changed.
+   * Sets `path`'s own mode, never through a symlink. `'set'` when a mode was applied; `'link'` when `path` is a symlink,
+   * whose target lies outside the archive and is not this command's to change, so nothing was changed.
    */
-  chmod(path: string, mode: number): Effect.Effect<'set' | 'dangling', Error>
+  chmod(path: string, mode: number): Effect.Effect<'set' | 'link', Error>
   /** The decoded key of every lock in the lock directory. */
   lockKeys(): Effect.Effect<readonly string[], Error>
   /** Who holds `key`, or null for nobody. Fails when it cannot tell. */
@@ -236,15 +236,15 @@ export interface ArchiveReport {
   readonly notMoved: readonly string[]
   /** The archived env file, when it is there; its contents are never read. */
   readonly envFile: string | null
-  /** `'set'` when mode 600 was applied to `envFile`; `'dangling'` when it is a link to nothing and none was. */
-  readonly envMode: 'set' | 'dangling' | null
+  /** `'set'` when mode 600 was applied to `envFile`; `'link'` when it is a symlink (its target is never touched) and none was. */
+  readonly envMode: 'set' | 'link' | null
   /** The project's lock keys, left in place: a lock file is inode-backed and `lock.ts` forbids unlinking it. */
   readonly locksLeft: readonly string[]
 }
 
 /**
  * Moves what is left of a removed project into `join(home, archive)` at home-relative paths, sets the env file to
- * `0600` (through a symlink, to the file it names), and names the project's lock files, which it never unlinks. Never overwrites a destination, never copies: a failure stops the
+ * `0600` (a symlink is never followed: its target is outside the archive), and names the project's lock files, which it never unlinks. Never overwrites a destination, never copies: a failure stops the
  * move and is reported, and a second run finishes it.
  *
  * **Nothing here fails the Effect once the append is committed**: every error, wherever it happens, lands in

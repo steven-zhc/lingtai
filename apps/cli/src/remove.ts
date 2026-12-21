@@ -3,7 +3,8 @@
  * every refusal (`removalCheck`, `removeProject`, `archiveProject`); this file holds the disk `ArchivePort` and what is
  * said. The env file's path is printed and its contents never are: nothing here can read it.
  */
-import { chmod, lstat, mkdir, readdir, rename } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { lstat, mkdir, open, readdir, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { lockDir, stateDir } from '@lingtai/env'
@@ -45,13 +46,21 @@ export const diskArchivePort = (): ArchivePort => ({
         () => Effect.succeed('gone' as const),
       ),
     ),
-  // `chmod` follows a symlink: the link has no mode of its own, and the secrets are in its target. A link whose target
-  // is not there has nothing to protect, so it answers `'dangling'` and the caller says no mode was applied.
+  // Never through a symlink: its target is outside the archive (it may be a tracked file in the repository) and is not
+  // ours to change. Opening with `O_NOFOLLOW` refuses a link (`ELOOP`) atomically, so nothing can swap one in between a
+  // check and the chmod; the caller then says no mode was applied.
   chmod: (path, mode) =>
-    attempt(() => chmod(path, mode).then(() => 'set' as const)).pipe(
+    attempt(() =>
+      open(path, constants.O_RDONLY | constants.O_NOFOLLOW).then((handle) =>
+        handle
+          .chmod(mode)
+          .finally(() => handle.close())
+          .then(() => 'set' as const),
+      ),
+    ).pipe(
       Effect.catchIf(
-        (e) => (e as NodeJS.ErrnoException).code === 'ENOENT',
-        () => Effect.succeed('dangling' as const),
+        (e) => (e as NodeJS.ErrnoException).code === 'ELOOP',
+        () => Effect.succeed('link' as const),
       ),
     ),
   lockKeys: () =>
@@ -106,7 +115,7 @@ export function archiveLines(report: ArchiveReport, home: string, archive: strin
     out.push(
       report.envMode === 'set'
         ? `env file: ${report.envFile} (mode 600, contents not shown)`
-        : `env file: ${report.envFile} (a link to a file that is not there; no mode applied, contents not shown)`,
+        : `env file: ${report.envFile} (a symlink; its target is not touched and no mode applied, contents not shown)`,
     )
   }
   for (const k of report.locksLeft) out.push(`lock ${k} left in place (lock files are never unlinked)`)
