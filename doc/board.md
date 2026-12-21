@@ -56,7 +56,7 @@ The footer sits on the home page and on the ticket, PR, recipe, report, landed a
 
 Two columns. On the left, one attempt at a time under `← Attempt N of M →`, a dot per attempt coloured by how it ended; each step is a row with its actions as pills, the last row the record. On the right: the ticket, its figures, where it is now, and Discussion, whose box asks about the attempt shown (`Enter` sends, `Shift+Enter` breaks the line).
 
-Where acceptance ran, the `build` row shows its use cases. A failed one opens with its screenshot, and `allure-results.zip` downloads them all. Kept thirty days, then the link is gone.
+Where acceptance ran, the `build` row shows its use cases. A failed one opens with its screenshot,; `allure-results.zip` downloads all. Kept thirty days.
 
 ## Other pages
 
