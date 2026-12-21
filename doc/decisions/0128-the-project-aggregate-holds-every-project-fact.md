@@ -202,7 +202,7 @@ The streams that exist, and what each holds:
    The one fact still outside the log after this is the machine's own
    `~/.lingtai/config.yml`, which is not a project's (0104 §7).
 
-9. **A project is removed by one event, and every read of its streams starts after it.**
+9. **A project is removed by one event, and its name is never used again.**
    `lingtai remove <name>` ends a project. It refuses unless the project is
    paused, none of its tickets is claimed and no PR agent of it is in flight; a
    queued ticket does not hold it. The refusal names what is running. It never
@@ -211,34 +211,30 @@ The streams that exist, and what each holds:
    The event is `ProjectRemoved { project, by, archive }` on `prj-{project}`,
    appended through `@lingtai/project` (§7) at the version the checks read.
 
-   Every read of the project's streams — `prj-`, `ticket-`, `pr-`, `bkl-`,
-   `int-` — starts after its latest `ProjectRemoved`. The cut is applied once,
-   below every caller: in the stream reads, the snapshot read, the stream
-   listings and the log-wide queries. A stream is the project's by its parse,
-   never its prefix, and an `int-` lane by its events or its caller, since its
-   id cannot be split back. `pass-` and `chat-` streams need no cut: they are
-   reached through a ticket's events.
+   Nothing on the log is cut, hidden or rewritten. Every stream of the project
+   keeps every event, and a reader that needs its history reads it as before.
 
-   The cut keeps a stream's version. A read after it starts its reduce at the
-   version of the stream's last event before the cut, so the next append's
-   `expectedVersion` is the stream's real head. `head` is not cut.
+   A removed project is not registered and not pending. It is on no list of
+   projects, so the queue, the PR walk, `lingtai status`, `lingtai doctor` and
+   the board never reach it.
 
-   The same name added again is a new project. Its tickets start at #1 and its
-   PRs at 1, with no old attempts, findings or spend on its pages.
+   Its name is spent. `lingtai add` and the board refuse it, compared without
+   case as every added name is, and the refusal says the project was removed
+   and where its archive is. `@lingtai/project` refuses a `ProjectConfigured`
+   on a removed project's stream, so no path registers it again.
 
    Each projection acts when it reduces `ProjectRemoved`
    ([0100](0100-one-append-only-log.md) §13 — one writer, and a rebuild ends
    where the incremental reduce did). `task_view` and `finding_backlog` delete
-   the project's rows. `spend` and `ticket_report` keep theirs and mark them as
-   a removed life, so today's ceiling and `/report` keep counting money spent
-   and work landed, and a project's or a ticket's own reads skip them.
+   the project's rows. `spend` and `ticket_report` keep theirs unchanged, so
+   today's ceiling and `/report` keep counting money spent and work landed.
 
-   The project's files move under `<LINGTAI_HOME>/removed/<name>/`, or
-   `<name>-1`, `-2`, … when that exists, keeping each entry's path relative to
-   the home. The env file moves with mode 600 and is never printed. The
-   project's lock files are deleted. A ticket-table project's rows are written
-   there as JSON and deleted. Nothing is deleted from the archive. Moving its
-   entries back restores the files and not the history, which stays cut.
+   The project's files move under `<LINGTAI_HOME>/removed/<name>/`, keeping each
+   entry's path relative to the home. The env file moves with mode 600 and is
+   never printed. The project's lock files are deleted. A ticket-table
+   project's rows stay in the table, as its streams stay on the log. Nothing is
+   deleted from the archive. Moving its entries back restores the files and not
+   the project: the name stays spent.
 
    Removal never touches the repository, its branches, its GitHub issues and
    labels, or the App installation.
@@ -260,7 +256,7 @@ The streams that exist, and what each holds:
 - Whether the machine's `config.yml` becomes events of an installation
   aggregate.
 - Showing a project's recipe history on the board.
-- A `restore` command.
+- A `restore` command, which would give a removed project its name back.
 - A board *remove* button.
 - Project names that collide with a folder of the home.
 
