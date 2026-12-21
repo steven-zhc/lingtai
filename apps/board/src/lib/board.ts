@@ -1840,15 +1840,16 @@ async function readBoardStart(project?: string): Promise<{ queueAsk: Promise<Que
   // `registered` is loaded once and read twice: every registered project names
   // a filter the bar can offer, and only the ones the filter admits are asked
   // for their queue.
-  const [tasks, all, onBoard] = await Promise.all([
+  const [tasks, all, onBoardCards] = await Promise.all([
     timed('tasks.read', () => readTasks(project === undefined ? {} : { project })).catch(emptyIfUnbuilt),
     // Null is not `[]`: the queue goes quiet on a failed read as it always
     // did, but triage's status must not be derived from projects it was never
     // told about (#583).
     timed('projects.all', () => loadAllProjects()).catch(() => null),
-    timed('projects.onboard', () => onBoardProjects()),
+    timed('projects.onboard', () => cardProjects()),
   ])
   const { registered, pending } = splitRegister(all ?? [])
+  const onBoard = withoutRemoved(onBoardCards, all ?? [])
   const names = registered.map((p) => p.project).filter((p): p is string => p !== null)
 
   // Before the reducer, because the reducer needs what it learned: a card the backoff
@@ -2012,13 +2013,29 @@ export function emptyIfUnbuilt(err: unknown): TaskCard[] {
  * The same `does not exist` `loadBoard` reads as an empty board: before the
  * first run there is no table, and that is a state rather than a fault.
  */
-export async function onBoardProjects(): Promise<string[]> {
+async function cardProjects(): Promise<string[]> {
   try {
     return await readTaskProjects()
   } catch (err) {
     if (!/does not exist/i.test((err as Error).message)) throw err
     return []
   }
+}
+
+/**
+ * The projects with cards, less the removed ones. A removed project's cards stay in `task_view` until the projection
+ * is cleaned up (ADR 0128 §9), so the cards alone would put its name back in every project list; the log's `removed`
+ * state is what says it is gone. A failed read of the register leaves the names as the cards gave them.
+ */
+export async function onBoardProjects(): Promise<string[]> {
+  const [cards, all] = await Promise.all([cardProjects(), loadAllProjects().catch(() => [] as ProjectState[])])
+  return withoutRemoved(cards, all)
+}
+
+/** The names that are not a removed project's. Pure, so the union below can be held without a database. */
+export function withoutRemoved(names: readonly string[], projects: readonly ProjectState[]): string[] {
+  const removed = new Set(projects.filter((p) => p.removed !== null).map((p) => p.project))
+  return names.filter((name) => !removed.has(name))
 }
 
 /**

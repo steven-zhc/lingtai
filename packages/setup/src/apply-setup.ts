@@ -26,7 +26,14 @@
  */
 import type { ProjectState } from '@lingtai/domain'
 import { HOME_FOLDERS } from '@lingtai/env'
-import { type ChangeOptions, changeRecipe, draftRecipe, RecipeNotRecordedError, recipePath } from '@lingtai/project'
+import {
+  type ChangeOptions,
+  changeRecipe,
+  draftRecipe,
+  RecipeNotRecordedError,
+  recipePath,
+  removedSentence,
+} from '@lingtai/project'
 import { type RecipeChange, type Said } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
@@ -140,4 +147,15 @@ export function reservedNameRefusal(name: string): string | null {
 /** What `lingtai add` says of a project that is already added: where it is edited. */
 export function alreadyAddedSentence(name: string, home?: string): string {
   return `${name} is already added — its recipe is ${recipePath(name, home)}, and it is edited there`
+}
+
+/**
+ * The *removed* refusal for the project an add path found (ADR 0128 §9), or `null` when it was not removed — or when
+ * nothing was found. Every add path calls it on the `found` it already holds, ahead of every other branch, so a removed
+ * name is told why before anything is asked and whatever else it would have done (register again, rerun, write a
+ * recipe) never starts. The sentence is `removedSentence`, the one the floor in `changeRecipe` says too.
+ */
+export function removedRefusal(found: ProjectState | undefined, home?: string): string | null {
+  if (found === undefined || found.removed === null || found.project === null) return null
+  return removedSentence(found.project, found.removed, home)
 }

@@ -345,6 +345,7 @@ describe('lingtai status says the conductor\'s recorded refusal instead of "no r
     fromSha: 's',
     refused: { ref: null, detail, codeSha: null, at } as ProjectState['refused'],
     paused: null,
+    removed: null,
     recipe: null,
     sandboxObserved: null,
     highestPr: null,

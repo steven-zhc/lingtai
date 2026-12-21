@@ -142,5 +142,6 @@ export type SaveRecipeTextResult =
   /**
    * `stale`: the file is not what the page loaded. `missing`: there is no file. `invalid`: the resolver refused.
    * `mode-switch`: team → solo while work on `branch.personal` has not reached `main`, or a PR is open (0130 §1).
+   * `removed`: the project was removed (ADR 0128 §9), and nothing is written for it.
    */
-  | { ok: false; reason: 'stale' | 'missing' | 'invalid' | 'mode-switch'; message: string }
+  | { ok: false; reason: 'stale' | 'missing' | 'invalid' | 'mode-switch' | 'removed'; message: string }

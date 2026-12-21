@@ -1,3 +1,4 @@
+import { emptyProject, type ProjectState } from '@lingtai/domain'
 import { HOME_FOLDERS } from '@lingtai/env'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { recipePath, ProjectFiles } from '@lingtai/project'
@@ -702,6 +703,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
     fromSha: null,
     refused: null,
     paused: null,
+    removed: null,
     recipe: null,
     sandboxObserved: null,
     highestPr: null,
@@ -842,6 +844,27 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
     expect(await h.world.project.files.read(recipePath('Widgets'))).toBeNull()
   })
 
+  it('a removal that lands between the first read and the add lock is refused under the lock, and nothing is written (#1930)', async () => {
+    const h = await registeredHarness()
+    const removed: ProjectState = {
+      ...REGISTERED('acme'),
+      removed: { by: 'human:me', archive: 'removed/widgets', seq: 7n, at: new Date('2026-12-01T10:00:00Z') },
+    }
+    let reads = 0
+    // The first read finds a live project on another base, so this rerun registers again; the read under the lock
+    // finds it removed.
+    h.world.project.projects = liftPort(async () => [
+      ++reads === 1 ? { ...REGISTERED('acme'), base: 'release' } : removed,
+    ])
+    const code = await addFlow({ ...flagsFromArgv([...h.argv, '--defaults']), positional: 'acme/widgets' }, h.world)
+    expect(code).toBe(1)
+    expect(h.added).toEqual([])
+    expect(reads).toBeGreaterThan(1)
+    expect(h.errors.join('\n')).toContain('widgets was removed on 2026-12-01 by human:me')
+    expect(await h.world.project.store!.readAll(0n, 1000)).toEqual(h.logBefore)
+    expect(await h.world.project.files.read(recipePath('widgets'))).toBe(h.recipeBefore)
+  })
+
   it('an unchanged rerun still holds a contradicting --github-auth to the machine (#1497)', async () => {
     const h = await registeredHarness()
     const code = await addFlow(
@@ -873,6 +896,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
         fromSha: null,
         refused: null,
         paused: null,
+        removed: null,
         recipe: null,
         sandboxObserved: null,
         highestPr: null,
@@ -899,6 +923,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
         fromSha: null,
         refused: null,
         paused: null,
+        removed: null,
         recipe: null,
         sandboxObserved: null,
         highestPr: null,
@@ -1188,5 +1213,47 @@ describe('a project named after a folder of the home is refused before anything 
 
   it('does not claim nothing was written: init saves machine settings before it reaches a project', () => {
     expect(reservedNameRefusal('env')).not.toMatch(/nothing was written/i)
+  })
+})
+
+describe('a removed project is refused by lingtai add owner/repo, with and without a rerun (#1930)', () => {
+  const removedState = (owner: string | null): ProjectState => ({
+    ...emptyProject,
+    project: 'widgets',
+    owner,
+    base: 'main',
+    configHash: 'h',
+    removed: { by: 'human:me', archive: 'removed/widgets', seq: 7n, at: new Date('2026-12-01T10:00:00Z') },
+    version: 2,
+  })
+  const SENTENCE = `widgets was removed on 2026-12-01 by human:me — its files are in ${HOME}/removed/widgets; choose another name`
+
+  const run = (world: AddTestWorld, spelled: string) =>
+    Effect.runPromise(
+      githubProjectEffect(
+        `acme/${spelled}`,
+        { ...flagsFromArgv(['--mode', 'solo']).flags, github: `acme/${spelled}` },
+        [],
+        world,
+        { command: 'add', homeIsNew: false },
+      ).pipe(Effect.provideService(ProjectFiles, world.project.files)),
+    )
+
+  it.each([['acme'], [null]])('owner %s: refused in any case before a rerun, and nothing is written', async (owner) => {
+    for (const spelled of ['widgets', 'Widgets', 'WIDGETS']) {
+      const { world, asked, errors } = ttyHarness()
+      let added = 0
+      world.project.github.add = (async () => {
+        added++
+        return { ok: true }
+      }) as never
+      world.project.projects = liftPort(async () => [removedState(owner)])
+      expect(await run(world, spelled)).toEqual({ exit: 1 })
+      expect(errors).toEqual([SENTENCE])
+      expect(asked).toEqual([])
+      expect(added).toBe(0)
+      expect(await world.project.files.read(recipePath('widgets', HOME))).toBeNull()
+      expect(await world.project.store!.readAll(0n, 1000)).toEqual([])
+    }
   })
 })

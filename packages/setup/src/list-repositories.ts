@@ -54,7 +54,12 @@ export interface ListedRepository extends VisibleRepository {
    * `takenBy`. It is not this repository, and it is not offered either: `add`
    * would write this repository onto that project's stream.
    */
-  onboarded: 'registered' | 'pending' | 'unrecorded' | 'taken' | null
+  onboarded: 'registered' | 'pending' | 'unrecorded' | 'taken' | 'removed' | null
+  /**
+   * What the log says of the removal, when `onboarded` is `removed` (ADR 0128 §9): a reader says it with
+   * `removedSentence`. A removed name is refused whoever owns this repository.
+   */
+  removed?: { by: string; archive: string; at: Date }
   /** The owner of the project that already has this name, when `onboarded` is `taken`. */
   takenBy?: string
 }
@@ -112,11 +117,18 @@ function onboardedAs(
   repo: VisibleRepository,
   owners: ReadonlySet<string>,
   everyAnswered: boolean,
-): Pick<ListedRepository, 'onboarded' | 'takenBy'> {
+): Pick<ListedRepository, 'onboarded' | 'takenBy' | 'removed'> {
   // A project is keyed by the repository's name, whoever owns it — so the
   // match is on the name, and the owner only decides whether it is this one.
   const found = projects.find((p) => same(p.project, repo.repo))
   if (found === undefined) return { onboarded: null }
+  // Removed beats taken, as in `registerProject`: it is the stronger fact (ADR 0128 §9).
+  if (found.removed !== null) {
+    return {
+      onboarded: 'removed',
+      removed: { by: found.removed.by, archive: found.removed.archive, at: found.removed.at },
+    }
+  }
   if (found.owner !== null && !same(found.owner, repo.owner)) return { onboarded: 'taken', takenBy: found.owner }
   // `owner` is null on one registered before it was recorded, and then it only
   // says which repository it is when every read answered and one account has
