@@ -71,7 +71,8 @@ export const SITE_METADATA: Metadata = {
  */
 export function RootHtml({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   return (
-    <html lang={HTML_LANG[lang]} className={`${sans.variable} ${mono.variable}`}>
+    // A page with a project block sets `data-js` and `data-project` before React hydrates.
+    <html lang={HTML_LANG[lang]} className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
       <body>
         <Analytics lang={lang} />
         {children}
