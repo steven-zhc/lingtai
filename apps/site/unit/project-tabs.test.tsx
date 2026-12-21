@@ -92,9 +92,11 @@ describe('the project script', () => {
   const run = (getItem: () => string | null) => {
     const document = {
       documentElement: { dataset: {} as Record<string, string> },
-      addEventListener: (_: string, handler: (event: unknown) => void) => void clicks.push(handler),
+      addEventListener: (_: string, handler: (event: unknown) => void, capture?: boolean) =>
+        void (clicks.push(handler), captured.push(capture === true)),
     }
     const clicks: ((event: unknown) => void)[] = []
+    const captured: boolean[] = []
     const writes: string[] = []
     const localStorage = {
       getItem,
@@ -102,7 +104,7 @@ describe('the project script', () => {
       removeItem: () => writes.push('remove'),
     }
     new Function('document', 'localStorage', PROJECT_SCRIPT)(document, localStorage)
-    return { dataset: document.documentElement.dataset, writes, clicks }
+    return { dataset: document.documentElement.dataset, writes, clicks, captured }
   }
 
   it('puts a stored Django on <html> and writes nothing', () => {
@@ -132,6 +134,10 @@ describe('the project script', () => {
     clicks[0]?.({ target: radio('express') })
     expect(dataset.project).toBe('express')
     expect(writes).toEqual(['django', 'express'])
+  })
+
+  it('listens in the capture phase, so a click React stops during hydration still switches', () => {
+    expect(run(() => 'express').captured).toEqual([true])
   })
 
   it('is on a page with a project block and on no other', () => {

@@ -14,9 +14,11 @@ const READ = `var v=null;try{v=localStorage.getItem('${PROJECT_KEY}')}catch(e){}
  * block carries no script and reads nothing. A stored value that names no tab is
  * not trusted (and not erased); with storage unreadable the reader is on
  * Express. It also listens for a click on a project radio, so the tabs switch
- * before (or without) hydration; that click is the reader's own write.
+ * before (or without) hydration; that click is the reader's own write. The
+ * listener is in the capture phase: React's root capture handler may stop a
+ * click it cannot yet hydrate for, and a bubbling listener would never see it.
  */
-export const PROJECT_SCRIPT = `(function(){var d=document.documentElement;if('js' in d.dataset)return;${READ};${SET};document.addEventListener('click',function(e){var t=e.target;if(t&&t.matches&&t.matches('.project-tabs input[type=radio]')&&(t.value==='express'||t.value==='django')){d.dataset.project=t.value;try{localStorage.setItem('${PROJECT_KEY}',t.value)}catch(x){}}})})()`
+export const PROJECT_SCRIPT = `(function(){var d=document.documentElement;if('js' in d.dataset)return;${READ};${SET};document.addEventListener('click',function(e){var t=e.target;if(t&&t.matches&&t.matches('.project-tabs input[type=radio]')&&(t.value==='express'||t.value==='django')){d.dataset.project=t.value;try{localStorage.setItem('${PROJECT_KEY}',t.value)}catch(x){}}},true)})()`
 
 /** The same read for a block reached by client-side navigation, where an inline
  * script never runs; it too runs only for a page that has a block. */

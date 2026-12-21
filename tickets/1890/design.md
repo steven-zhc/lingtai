@@ -8,7 +8,7 @@ Cherry-pick `ace0bf685` from `agent/1890`. Leave out `3f53e15df`: that is attemp
   - `remarkProjectTabs(source)` and `PROJECT_TABS` go in `apps/site/src/app/docs/document.tsx`.
   - `PROJECT_KEY`, `PROJECTS` and `PROJECT_SCRIPT` go in a new `apps/site/src/app/docs/project-choice.ts`.
   - `ShellTabs` in `apps/site/src/app/docs/shell-tabs.tsx` gets an optional `project` mode.
-  - The `<head>` script goes in `RootHtml` (`apps/site/src/app/root.tsx`).
+  - The inline script is rendered by `Document` just before each project block, and `adoptProject` covers a block reached by client navigation. `RootHtml` only carries `suppressHydrationWarning`.
   - The CSS rules keyed on `html[data-project]` go at the end of `apps/site/src/app/site.css`.
   - The tests go in `apps/site/unit/project-tabs.test.tsx`.
 - **The plugin is its own, and `project` is not added to `BLOCKS`.**
@@ -37,14 +37,15 @@ Cherry-pick `ace0bf685` from `agent/1890`. Leave out `3f53e15df`: that is attemp
    - Its exclusion list is a second copy of what the site publishes, and that copy will drift. Prefer walking every `.md` under `doc/`. The only thing asserted is "does not throw", and only a raw top-level project marker can throw.
 3. **The PR description links `doc/design/docs-project-choice.html`** (*Done when*), and says the edge below is decided on purpose.
 
-## Decided: the head script runs on every page
+## Decided: only a page with a project block reads the choice
 
-The edge says *"a page with no project block: nothing is read or written."* The `<head>` script in `RootHtml` still reads once per full page load on every page, `/` included. That is deliberate, and it is not a finding:
+The edge says *"a page with no project block: nothing is read or written."* So there is no script in `RootHtml`, and **a maintainer must not put one there**: it would read storage on `/` and on every docs page without a block. The choice is read in two places, and both belong to a block:
 
-- **It has to run everywhere.** `(en)/layout.tsx` is the one root for `/` and `/docs/…` (`root.tsx:66-70`: *"There are two root layouts, `(en)/layout.tsx` and `(zh)/zh/layout.tsx`"*). Docs pages link to each other with `next/link` (`doc-page.tsx:124,131`, `doctree.tsx:26`). So `<html>` stays across a click from a page without a block to a page with one, and an inline script rendered only on pages with a block would never run. That page would show Express over a stored Django.
-- **What the edge holds to.** No component reads storage on a page without a block. The only write is the reader's own click, in `ShellTabs`' `choose`. The script trusts nothing it reads: a value other than `express` or `django` becomes `express`, and the stored value is left as it is.
+- **A full page load.** `Document` renders `PROJECT_SCRIPT` inline just before the page's first project block, so `data-js` and `data-project` are on `<html>` before that block's first frame, and CSS draws the chosen part. The script trusts nothing it reads: a value other than `express` or `django` becomes `express`, and the stored value is left as it is. It also listens, in the capture phase, for a click on a project radio, so the tabs switch before or without hydration; a bubbling listener would never see a click that React's root capture handler stops while it cannot yet hydrate.
+- **A client navigation.** `(en)/layout.tsx` is the one root for `/` and `/docs/…` (`root.tsx:66-70`) and docs pages link with `next/link` (`doc-page.tsx:124,131`, `doctree.tsx:26`), so `<html>` stays and an inline script in the new page's markup never runs. `ShellTabs`' `useLayoutEffect` calls `adoptProject`, which does the same read, once, and only for a page that has a block.
+- **The only write is the reader's own click**, in the script's listener and in `ShellTabs`' `choose`.
 - **The inline script is allowed.**
-  - `rich.tsx:7` says *"Never `dangerouslySetInnerHTML`"* about translated copy. The script is a module constant with no input, and attempt 1's comment says so.
+  - `rich.tsx:7` says *"Never `dangerouslySetInnerHTML`"* about translated copy. The script is a module constant with no input.
   - `apps/site/public/_headers` sets no Content-Security-Policy (it has rules for `/install.sh` and `/opengraph-image` only), so nothing blocks an inline script.
 - **`<html>` needs `suppressHydrationWarning`,** because the script sets `data-js` and `data-project` before React hydrates.
 
@@ -54,7 +55,7 @@ Which part shows and which tab is lit both follow `html[data-project]` when scri
 
 - **Lit tab.** The base rule `.shell-tab-list label:has(input:checked)` (`site.css:1141`) would light Express until hydration, because `ShellTabs` checks the first radio (`shell-tabs.tsx:35`, `defaultChecked={index === 0}`). Attempt 1's `html[data-js][data-project=…]` rules override it.
 - **Scripts off.** `html:not([data-js])` brings back the radios' own rule.
-- **Radios after hydration.** `ShellTabs` syncs them in a `useLayoutEffect`, for assistive technology only.
+- **Radios after hydration.** `ShellTabs` syncs them in a `useLayoutEffect` (which also runs `adoptProject` for a client navigation), so assistive technology and a reload agree with what CSS draws.
 
 `project` panels use `.pv` and never `.shell-panel`. So the `:checked` list at `site.css:1158-1162` is not extended, and the shell tabs and way tabs stay as they are (out of scope).
 

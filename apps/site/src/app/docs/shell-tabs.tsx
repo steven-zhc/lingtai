@@ -38,8 +38,9 @@ export function ShellTabs({
   const form = useRef<HTMLFormElement>(null)
   const examples = Children.toArray(children).filter(isValidElement)
 
-  // The head script has put the stored choice on <html> and CSS already draws
-  // it; this only brings the radios in line, for assistive technology.
+  // The block's inline script has put the stored choice on <html> and CSS
+  // already draws it; on a client navigation, where no script runs, adoptProject
+  // reads it here. Then the radios are brought in line with it.
   useLayoutEffect(() => {
     if (!project) return
     adoptProject()

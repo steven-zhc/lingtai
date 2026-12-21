@@ -2037,8 +2037,8 @@ footer.foot a {
   }
 }
 
-/* The example-project tabs (#1890): with scripts, the attribute the head script
-   set on <html> decides which part shows and which tab is lit, so a remembered
+/* The example-project tabs (#1890): with scripts, the attribute the block's
+   inline script (or adoptProject, after a client navigation) set on <html> decides which part shows and which tab is lit, so a remembered
    Django never flashes Express; without scripts, the radios decide. */
 .project-tabs {
   margin: 20px 0;
