@@ -17,7 +17,7 @@ A check runs once per attempt, not once per ticket, so its cost is its runtime m
 - **Add a new check only on a green base**, or every ticket queues behind it.
 - **For every check, make it fail once on purpose** and watch the attempt refuse.
 
-A [`verify:`](plugins/verify.md), written last at `build`, runs the ticket's acceptance script: a model carries out each use case's steps in an environment the recipe declares, and every model call is recorded as spend. Green passes, red buys a fix round, and an environment that does not work goes to a person with no round. It runs outside the sandbox, so a recipe with `sandbox.required: true` that names one is refused.
+A [`verify:`](plugins/verify.md), written last at `build`, runs the ticket's acceptance script. A model finds the element; code compares the value, so the model never decides a result. A red goes to the recipe's judge, line by line, or is answered as an ordinary red where none is declared. An environment that does not work goes to a person with no round. It runs on the host, and `sandbox.required` says nothing about it. It costs about $0.02 and 30–60 seconds at `build`, plus a small model call per `given:` line and the application's start. See [acceptance](acceptance.md).
 
 To stop for a person, declare a [`human:`](plugins/human.md) or [`watch:`](plugins/watch.md) at `proposed:`, never at `merge:`. A [`run:`](plugins/run.md) written at a step that is redone whole must be safe to run twice. Every key and where it may be written is in [Plugins](plugins/index.md).
 

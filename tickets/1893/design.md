@@ -1,0 +1,6 @@
+The ticket already settles the shape. These are the only points it leaves implicit:
+
+- **Which link is the test's.** The `(acceptance.md)` that `apps/site/unit/docs.test.ts:206` requires is the *Next* link at `doc/checks-and-spend.md:53`, not anything in paragraph 20. Leave line 53 alone. The chapter-9 link in the new paragraph is an extra one, to `acceptance.md`, and will not satisfy or break the test.
+- **What to keep from the old paragraph.** Keep the `[`verify:`](plugins/verify.md)` link, *written last at `build`*, and *an environment that does not work goes to a person with no round*. Those three are still true. Replace the model-carries-out clause, *red buys a fix round* and the `sandbox.required` refusal.
+- **Leave line 15 as it is.** *"It and `verify:` are the checks that cost model money"* (`doc/checks-and-spend.md:15`) is still true under the new cost sentence.
+- **Word count.** The old paragraph is about 75 words, so the new one should be no more than about 110. The page is at 765 and the cap is 800 (`docs.test.ts:193-194`). Check the count with `pnpm test` (the `checks-and-spend is chapter 8` case) rather than `wc`. The test counts with `proseOf`, which is not the same as counting the raw markdown.
