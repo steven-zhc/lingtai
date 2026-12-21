@@ -19,7 +19,7 @@ describe('archiveLines', () => {
     expect(text).toContain('moved /h/foo → /h/removed/foo/foo')
     expect(text).toContain('lock add:foo left in place')
   })
-  it('does not say mode 600 for an env link that points at nothing', () => {
+  it('does not say mode 600 for a dangling env link', () => {
     const text = archiveLines({ ...report, envMode: 'dangling' }, '/h', 'removed/foo').join('\n')
     expect(text).not.toContain('mode 600')
     expect(text).toContain('no mode applied')
