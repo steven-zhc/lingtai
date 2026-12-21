@@ -1221,3 +1221,23 @@ describe('lingtai init asks the machine list from the top on every run (#1522)',
     expect(lines(h.logged).join('\n')).toContain('from the environment')
   })
 })
+
+describe('init leaves a removed project out of the projects it lists (#1930)', () => {
+  const removed = { by: 'human:me', archive: 'removed/widgets', seq: 4n, at: new Date('2026-12-01T10:00:00Z') }
+
+  it('a machine whose only project was removed has no projects to name, and a live one beside it is the only one named', async () => {
+    const { world, logged } = harness({ gitPlan: {}, cwd: '/work/clone' })
+    world.projects = liftPort(
+      async () =>
+        [
+          { project: 'widgets', owner: 'acme', removed },
+          { project: 'gadgets', owner: 'acme', removed: null },
+        ] as never,
+    )
+    world.interactive = false
+    await initCommand(flagsFromArgv(['--store', 'sqlite']), world)
+    const out = lines(logged).join('\n')
+    expect(out).toContain('acme/gadgets')
+    expect(out).not.toContain('widgets')
+  })
+})

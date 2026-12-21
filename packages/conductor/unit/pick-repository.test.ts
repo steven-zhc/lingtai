@@ -131,6 +131,30 @@ describe('choose over the App list', () => {
     expect(!pending.ok && pending.why).not.toMatch(/pull request|landed|merge/i)
   })
 
+  it('a removed project is listed as removed whoever owns the repository, and the pick is refused with the removed sentence (#1930)', async () => {
+    const reader = fakeReader([{ id: 7, account: 'steven-zhc', repositories: ['lingtai', 'fresh'] }])
+    const removed: ProjectState = {
+      ...project('lingtai', 'someone-else', 'abc'),
+      removed: { by: 'human:steven', archive: 'removed/lingtai', seq: 6n, at: new Date('2026-12-01T10:00:00Z') },
+    }
+
+    const picker = await listRepositories({ reader, projects: [removed], installUrl: INSTALL })
+
+    expect(picker.installations[0]!.repositories.map((r) => [r.repo, r.onboarded])).toEqual([
+      ['lingtai', 'removed'],
+      ['fresh', null],
+    ])
+    const refused = choose(picker, 'steven-zhc/lingtai')
+    expect(refused).toMatchObject({
+      ok: false,
+      why: expect.stringContaining('lingtai was removed on 2026-12-01 by human:steven'),
+    })
+    expect(!refused.ok && refused.why).toContain('removed/lingtai')
+    expect(!refused.ok && refused.why).toContain('choose another name')
+    // `lingtai add` keeps going to its own refusal, which says the same sentence, rather than being skipped as already onboarded.
+    expect(alreadyOnboarded(picker, 'steven-zhc/lingtai')).toBe(false)
+  })
+
   it('lists the installations that answer when one of them does not', async () => {
     const reader = fakeReader(
       [
