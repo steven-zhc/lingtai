@@ -911,6 +911,7 @@ lingtai account lift github
 | remove everything under ~/.lingtai and the shim | [lingtai uninstall](#lingtai-uninstall) |
 | check everything that can be checked | [lingtai doctor](#lingtai-doctor) |
 | remove orphan worktrees and run logs no longer owed | [lingtai clean](#lingtai-clean) |
+| remove a project: archive its files under removed/<name> | [lingtai remove](#lingtai-remove) |
 | how far projections lag, and rebuild one | [lingtai projection](#lingtai-projection) |
 | the events this version writes, by step | [lingtai events](#lingtai-events) |
 | set the Claude, Copilot or Codex credential a sandboxed run holds | [lingtai token](#lingtai-token) |
@@ -1087,6 +1088,31 @@ lingtai clean [<project>] [--yes] [--no-color]
 ```sh
 lingtai clean
 lingtai clean lingtai --yes
+```
+
+### lingtai remove
+
+Remove a project: archive its files under removed/<name>.
+
+Changes state.
+
+```text
+lingtai remove <name> [--yes] [--no-color]
+  Refuses unless the project is paused, no ticket of it is claimed, no PR
+  agent of it is in flight and no lock of it is held, and while removed/<name>
+  exists before the removal; each refusal names what holds it. Then appends
+  ProjectRemoved, moves the project's files (recipe folder, env file, mirror,
+  worktrees, run logs, cache) into ~/.lingtai/removed/<name> at their
+  home-relative paths, sets the env file to mode 600 without printing it, and
+  deletes the project's lock files. The name is never used again. Run again
+  after an interruption, it finishes the move and appends nothing. The
+  repository, its branches, issues and labels are never touched.
+  --yes               do not ask
+```
+
+```sh
+lingtai remove lingtai
+lingtai remove lingtai --yes
 ```
 
 ### lingtai projection

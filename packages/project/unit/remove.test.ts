@@ -118,7 +118,7 @@ describe('removeProject refuses', () => {
     ])
     const a = await run(removeProject('foo', 'human:me', c.log, fakePort([]).port, HOME))
     expect(a).toMatchObject({ kind: 'refused', holders: [{ what: expect.stringContaining('foo#8') }] })
-    expect((a as { holders: { what: string }[] }).holders[0]!.what).toContain('r1')
+    expect((a as unknown as { holders: { what: string }[] }).holders[0]!.what).toContain('r1')
     expect((await c.store.read(projectStream('foo'))).length).toBe(2)
   })
 
