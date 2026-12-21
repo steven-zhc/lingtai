@@ -50,6 +50,19 @@ describe('the register, split', () => {
     expect(pending).toEqual([{ project: 'esctest-arriving', owner: 'steven-zhc', base: 'develop' }])
   })
 
+  it('puts a removed project in neither half, and leaves no remainder (#1930)', () => {
+    const removed: ProjectState = {
+      ...LIVE,
+      project: 'esctest-gone',
+      removed: { by: 'human:me', archive: 'removed/esctest-gone', seq: 9n, at: new Date('2026-12-01T10:00:00Z') },
+    }
+    const pendingRemoved: ProjectState = { ...ARRIVING, project: 'esctest-gone-2', removed: removed.removed }
+    const { registered, pending } = splitRegister([LIVE, ARRIVING, removed, pendingRemoved])
+
+    expect(registered.map((p) => p.project)).toEqual(['esctest-live'])
+    expect(pending.map((p) => p.project)).toEqual(['esctest-arriving'])
+  })
+
   /**
    * The one that matters. `projectFilter` answers `unreadable`, and
    * `queueFilters` turns that into a `problem`, which is a red line in the
