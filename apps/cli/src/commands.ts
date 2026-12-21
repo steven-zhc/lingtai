@@ -569,6 +569,18 @@ export const COMMANDS = [
     examples: ['lingtai clean', 'lingtai clean lingtai --yes'],
   }),
   define({
+    name: 'remove',
+    group: 'install and upkeep',
+    task: 'remove a project: archive its files under removed/<name>',
+    effect: 'changes',
+    usage: [
+      'lingtai remove <name> [--yes] [--no-color]',
+      "  Refuses unless the project is paused, no ticket of it is claimed, no PR agent of it is in flight and no lock of it is held, and while removed/<name> exists before the removal; each refusal names what holds it. Then appends ProjectRemoved, moves the project's files (recipe folder, env file, mirror, worktrees, run logs, cache) into ~/.lingtai/removed/<name> at their home-relative paths, sets the env file to mode 600 without printing it, and deletes the project's lock files. The name is never used again. Run again after an interruption, it finishes the move and appends nothing. The repository, its branches, issues and labels are never touched.",
+      '  --yes               do not ask',
+    ],
+    examples: ['lingtai remove lingtai', 'lingtai remove lingtai --yes'],
+  }),
+  define({
     name: 'account',
     group: 'daemon',
     task: "lift an account's limit",

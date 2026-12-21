@@ -1532,6 +1532,22 @@ const clean = Command.make(
     ),
 ).pipe(Command.withDescription(definitionOf('clean').task))
 
+const remove = Command.make(
+  'remove',
+  {
+    project: Argument.String('name'),
+    yes: Flag.Boolean('yes').pipe(Flag.withDefault(false)),
+    noColor,
+  },
+  (args) =>
+    daemonHandler(args, () =>
+      Effect.gen(function* () {
+        const { removeCommand } = yield* lift(() => import('./remove.ts'))
+        return yield* removeCommand(args.project, { yes: args.yes })
+      }),
+    ),
+).pipe(Command.withDescription(definitionOf('remove').task))
+
 const accountLift = Command.make(
   'lift',
   { account: Argument.String('account').pipe(Argument.optional), noColor },
@@ -1907,6 +1923,7 @@ export const root = Command.make('lingtai').pipe(
     shutdown,
     accountCommand,
     clean,
+    remove,
     pause,
     resume,
     ceilingCommand,

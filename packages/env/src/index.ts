@@ -1285,6 +1285,11 @@ export function stateDir(from: NodeJS.ProcessEnv = process.env): string {
   return from['LINGTAI_HOME'] ?? join(from['HOME'] ?? homedir(), '.lingtai')
 }
 
+/** Where `lingtai remove` archives a removed project: `<home>/removed/<name>` (#1933). */
+export function removedDir(from: NodeJS.ProcessEnv = process.env): string {
+  return join(stateDir(from), 'removed')
+}
+
 /**
  * The folders Lingtai itself makes directly under `stateDir()`, each with what it holds.
  *
@@ -1292,7 +1297,7 @@ export function stateDir(from: NodeJS.ProcessEnv = process.env): string {
  * project named after one would write its recipe into a folder Lingtai already
  * uses (#1929). `reservedNameRefusal` in `@lingtai/setup` reads this list, and
  * `unit/home-folders.test.ts` holds it to the folder names the code builds: a
- * folder added under the home must join it. `removed` has no builder yet (#1933).
+ * folder added under the home must join it.
  */
 export const HOME_FOLDERS: Readonly<Record<string, string>> = {
   browsers: 'the browsers the verifier downloads',
