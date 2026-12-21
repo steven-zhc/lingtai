@@ -97,7 +97,8 @@ lingtai version
 | 工具 | 哪一章用到 | 安装 |
 |---|---|---|
 | GitHub CLI(`gh`) | 教程中走 GitHub 的两篇,以及第 4 章 | [cli.github.com](https://cli.github.com/) |
-| Node.js(带 npm) | 教程,构建 Chapter Garden | [nodejs.org](https://nodejs.org/zh-cn/download) |
+| Node.js 24(带 npm) | 教程,选了 Express 版 LocalLibrary 时 | [nodejs.org](https://nodejs.org/zh-cn/download) |
+| Python 3.12 或更高版本 | 教程,选了 Django 版 LocalLibrary 时 | [python.org](https://www.python.org/downloads/) |
 
 ## 下一步
 
