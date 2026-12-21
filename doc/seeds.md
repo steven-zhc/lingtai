@@ -113,4 +113,4 @@ Seeds run in the sandbox, which [Safety](safety.md) describes. Every option is i
 
 ## Next
 
-[Safety](safety.md)
+[One ticket](one-ticket.md)
