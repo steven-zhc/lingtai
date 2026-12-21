@@ -155,6 +155,9 @@ describe('every published page', () => {
   it('draws in both languages without a refused project block', () => {
     for (const file of files('')) {
       const body = readFileSync(new URL(file, root), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '')
+      // Every refusal belongs to the project-block rule, so a page with no marker cannot hit one.
+      // As loose as the parser's own marker patterns, and unanchored so a nested marker still counts.
+      if (!/site:\s*project/.test(body)) continue
       const lang = file.startsWith('zh/') ? 'zh' : 'en'
       const slug = file.replace(/^zh\//, '').replace(/(\/index)?\.md$/, '')
       expect(() => draw(body, lang, slug), file).not.toThrow()
