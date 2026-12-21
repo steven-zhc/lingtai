@@ -245,6 +245,13 @@ export const taskViewProjection: Projection = {
         project text primary key,
         seq     bigint not null
       )`)
+      // The runs deleted with them: a run row carries the link to its project, so once it is gone a late
+      // event of that run could not be told from a run nothing started, and would write a row back.
+      yield* ctx.query(`
+      create table if not exists task_view_removed_run (
+        run_id text primary key,
+        seq    bigint not null
+      )`)
     }).pipe(Effect.withSpan('projector.task_view.create'))
   },
 
@@ -256,6 +263,7 @@ export const taskViewProjection: Projection = {
       yield* ctx.query('drop table if exists task_view_run')
       yield* ctx.query('drop table if exists task_view_ticket')
       yield* ctx.query('drop table if exists task_view_removed')
+      yield* ctx.query('drop table if exists task_view_removed_run')
     }).pipe(Effect.withSpan('projector.task_view.reset'))
   },
 
@@ -283,16 +291,20 @@ export const taskViewProjection: Projection = {
       const removed = new Set(
         (yield* ctx.query<{ project: string }>('select project from task_view_removed')).map((r) => r.project),
       )
+      const removedRuns = new Set(
+        (yield* ctx.query<{ run_id: string }>('select run_id from task_view_removed_run')).map((r) => r.run_id),
+      )
       for (const event of events) {
         cache.seq = event.seq
         if (event.type === 'ProjectRemoved') {
           const project = (event.data as PayloadOf<'ProjectRemoved'>).project
           removed.add(project)
-          yield* removeProject(cache, ctx, project, event.seq)
+          for (const runId of yield* removeProject(cache, ctx, project, event.seq)) removedRuns.add(runId)
         } else if (isTicketStream(event.streamId)) {
           if (removed.has(parseTicketStream(event.streamId)?.project ?? '')) continue
           yield* projectTicketEvent(cache, event)
         } else if (isAttemptStream(event.streamId)) {
+          if (removedRuns.has(event.streamId)) continue
           if (removed.size > 0) {
             const taskId =
               event.type === 'RunStarted'
@@ -313,11 +325,21 @@ export const taskViewProjection: Projection = {
  * `flush` writes them back. Matching is by `parseTicketStream`, which splits at the last hyphen, never by prefix:
  * removing `foo` must leave `foo-bar` whole.
  */
-function removeProject(cache: Cache, ctx: ProjectionContextPort, project: string, seq: bigint): Effect.Effect<void> {
+function removeProject(
+  cache: Cache,
+  ctx: ProjectionContextPort,
+  project: string,
+  seq: bigint,
+): Effect.Effect<string[]> {
   return Effect.gen(function* () {
+    const gone = new Set<string>()
     const mine = (taskId: string | null) => taskId !== null && parseTicketStream(taskId)?.project === project
     for (const taskId of cache.tasks.keys()) if (mine(taskId)) cache.tasks.delete(taskId)
-    for (const [runId, e] of cache.runs) if (mine(e.taskId)) cache.runs.delete(runId)
+    for (const [runId, e] of cache.runs)
+      if (mine(e.taskId)) {
+        cache.runs.delete(runId)
+        gone.add(runId)
+      }
     yield* ctx.query('delete from task_view where project = $1', [project])
     const staged = yield* ctx.query<{ task_id: string }>('select task_id from task_view_ticket')
     for (const r of staged)
@@ -326,11 +348,20 @@ function removeProject(cache: Cache, ctx: ProjectionContextPort, project: string
       'select run_id, task_id from task_view_run where task_id is not null',
     )
     for (const r of runs)
-      if (mine(r.task_id)) yield* ctx.query('delete from task_view_run where run_id = $1', [r.run_id])
+      if (mine(r.task_id)) {
+        yield* ctx.query('delete from task_view_run where run_id = $1', [r.run_id])
+        gone.add(r.run_id)
+      }
+    for (const runId of gone)
+      yield* ctx.query(
+        'insert into task_view_removed_run (run_id, seq) values ($1, $2) on conflict (run_id) do nothing',
+        [runId, seq.toString()],
+      )
     yield* ctx.query('insert into task_view_removed (project, seq) values ($1, $2) on conflict (project) do nothing', [
       project,
       seq.toString(),
     ])
+    return [...gone]
   })
 }
 

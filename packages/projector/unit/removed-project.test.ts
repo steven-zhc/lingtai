@@ -94,7 +94,7 @@ async function reduce(projection: Projection, events: readonly Envelope[], batch
 
 /** The tables a projection owns, minus the shared bookkeeping, which names a checkpoint and not a project. */
 const OWN: Record<string, string[]> = {
-  task_view: ['task_view', 'task_view_run', 'task_view_ticket'],
+  task_view: ['task_view', 'task_view_run', 'task_view_ticket', 'task_view_removed_run'],
   finding_backlog: ['finding_backlog', 'finding_backlog_run'],
 }
 const rowsOf = (t: Tables, names: string[]): Tables => Object.fromEntries(names.map((n) => [n, t[n] ?? []]))
@@ -111,7 +111,9 @@ for (const [projection, name] of [
     it('leaves none of the project rows, and foo-bar exactly as it would be without foo', async () => {
       const after = await reduce(projection, log)
       const without = await reduce(projection, fooBar)
-      expect(rowsOf(after, OWN[name]!)).toEqual(rowsOf(without, OWN[name]!))
+      // The removed set is the one thing foo leaves behind, so it is not compared.
+      const rows = OWN[name]!.filter((n) => !n.endsWith('_removed_run'))
+      expect(rowsOf(after, rows)).toEqual(rowsOf(without, rows))
       // foo-bar really has rows, or the comparison above proves nothing.
       expect(after[name]!.length).toBeGreaterThan(0)
       expect(after[`${name}_removed`]!.map((r) => r.project)).toEqual(['foo'])
@@ -129,6 +131,16 @@ for (const [projection, name] of [
       const all = rowsOf(await reduce(projection, log), own)
       // The checkpoint moves past a dropped event, so only the projection's own tables are compared.
       for (const batch of [1, 3, withLate.length])
+        expect(rowsOf(await reduce(projection, withLate, batch), own)).toEqual(all)
+    })
+
+    it('drops a late event of a run deleted with the project, in one batch and across batches', async () => {
+      const run = makeStream('pass-foo-1')
+      const failed = run('RunFailed', { kind: 'timeout', detail: 'late' })
+      const withLate = [...log, failed]
+      const own = [...OWN[name]!, `${name}_removed`]
+      const all = rowsOf(await reduce(projection, log), own)
+      for (const batch of [1, withLate.length])
         expect(rowsOf(await reduce(projection, withLate, batch), own)).toEqual(all)
     })
 

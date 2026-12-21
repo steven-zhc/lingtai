@@ -56,6 +56,7 @@ const EXPECTED: [string, [string, string[]][]][] = [
       ['task_view_run', ['run_id', 'task_id', 'run']],
       ['task_view_ticket', ['task_id', 'ticket']],
       ['task_view_removed', ['project', 'seq']],
+      ['task_view_removed_run', ['run_id', 'seq']],
     ],
   ],
   [
