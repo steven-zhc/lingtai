@@ -2,7 +2,7 @@
  * `ProjectRemoved` (ADR 0128 §9, #1930): a removed project is on no list, and `registerProject` and `changeRecipe` —
  * the floor under every add path — refuse its name before they write or append anything.
  */
-import { emptyProject, isPending, isRegistered, projectStream, reduceProject } from '@lingtai/domain'
+import { type Envelope, emptyProject, isPending, isRegistered, projectStream, reduceProject } from '@lingtai/domain'
 import type { Log } from '@lingtai/event-store'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { type RecipeFiles } from '@lingtai/recipe'
@@ -45,12 +45,24 @@ async function storeWith(...projects: { name: string; removed: boolean }[]) {
 }
 
 describe('a removed project', () => {
-  it('reduces as removed: neither registered nor pending, with the event`s seq and time', async () => {
-    const { store } = await storeWith({ name: 'foo', removed: true })
-    const events = await store.read(projectStream('foo'))
-    const event = events.find((e) => e.type === 'ProjectRemoved')!
-    const state = reduceProject(events)
-    expect(state.removed).toEqual({ by: 'human:me', archive: 'removed/foo', seq: event.seq, at: event.at })
+  it('reduces as removed: neither registered nor pending, with the event`s own seq and time', () => {
+    const env = (seq: bigint, version: number, type: string, data: unknown, at: Date): Envelope => ({
+      seq,
+      streamId: projectStream('foo'),
+      version,
+      type,
+      schemaVer: 1,
+      data,
+      actor: 'human:me',
+      causation: null,
+      at,
+    })
+    const at = new Date('2026-12-20T09:30:00Z')
+    const state = reduceProject([
+      env(40n, 1, 'ProjectConfigured', configured('foo').data, new Date('2026-12-01T00:00:00Z')),
+      env(907n, 2, 'ProjectRemoved', removal('foo').data, at),
+    ])
+    expect(state.removed).toEqual({ by: 'human:me', archive: 'removed/foo', seq: 907n, at })
     expect(isRegistered(state)).toBe(false)
     expect(isPending(state)).toBe(false)
   })
