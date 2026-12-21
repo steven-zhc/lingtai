@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-labelledby="title description">
 <title id="title">How a sentence becomes a run</title>
-<desc id="description">A use case written in plain words in the ticket, a sold-out book sits last on the shelf with a muted badge, is written by the cases agent into four kinds of line in cases.md: given makes the data with a seed, do acts in a real browser, check asserts a value and is red when wrong, look has a model read the screenshot and reports a note that never fails the case. Each step takes a screenshot; the result is an Allure report and a trace.zip.</desc>
+<desc id="description">A use case written in plain words in the ticket, LocalLibrary's copy list shows the overdue copy first, in red, saying Overdue, is written by the cases agent as plain sentences and translated into four kinds of step in cases.steps.json: given makes the data with a seed, do acts in a real browser, check asserts a value and is red when wrong, look has a model read the screenshot and reports a note that never fails the case. Each step takes a screenshot; the result is an Allure report and a trace.zip.</desc>
 <style>
 :root{--fg:#0f181c;--mute:#51636a;--line:#8aa0a6;--fill:rgba(11,106,112,.06);--acc:#0b6a70;--accf:rgba(11,106,112,.14);--bg:#fff;--warn:#a33029;--warnf:rgba(163,48,41,.08)}
 @media (prefers-color-scheme:dark){:root{--fg:#dde6e8;--mute:#93a7ad;--line:#5d757b;--fill:rgba(84,198,204,.07);--acc:#54c6cc;--accf:rgba(84,198,204,.16);--bg:#0f181c;--warn:#e8857c;--warnf:rgba(232,133,124,.10)}}
@@ -36,13 +36,13 @@ text{font:13px ui-sans-serif,system-ui,-apple-system,"PingFang SC","Noto Sans CJ
 </defs>
 <rect class="acc" x="16" y="100" width="180" height="124" rx="8"/>
 <use href="#i-ticket" x="30" y="112" width="22" height="22" style="color:var(--acc)"/><text class="h" x="60" y="128">In the ticket</text>
-<text class="s" x="30" y="156">A sold-out book sits</text>
-<text class="s" x="30" y="174">last on the shelf, with</text>
-<text class="s" x="30" y="192">a muted badge</text>
+<text class="s" x="30" y="156">The copy list shows the</text>
+<text class="s" x="30" y="174">overdue copy first, in</text>
+<text class="s" x="30" y="192">red, saying Overdue</text>
 <path class="lna" marker-end="url(#a)" d="M196 164 H262"/>
 <use href="#i-bot" x="219" y="132" width="20" height="20" style="color:var(--acc)"/><text class="s c" x="229" y="186">cases</text><text class="s c" x="229" y="200">agent</text>
 <rect class="zone" x="266" y="16" width="214" height="300" rx="10"/>
-<use href="#i-file" x="278" y="24" width="18" height="18" style="color:var(--fg)"/><text class="m h" x="302" y="38">cases.md</text>
+<use href="#i-file" x="278" y="24" width="18" height="18" style="color:var(--fg)"/><text class="m h" x="302" y="38">cases.steps.json</text>
 <rect class="box" x="280" y="52" width="186" height="52" rx="6"/>
 <text class="m h" x="294" y="74">given:</text><text class="s" x="294" y="93">the data the page needs</text>
 <rect class="box" x="280" y="116" width="186" height="52" rx="6"/>
@@ -59,7 +59,7 @@ text{font:13px ui-sans-serif,system-ui,-apple-system,"PingFang SC","Noto Sans CJ
 <use href="#i-cursor" x="540" y="122" width="20" height="20" style="color:var(--fg)"/><text class="h" x="566" y="137">Real browser</text><text class="s" x="542" y="157">open, click, type</text>
 <path class="ln" marker-end="url(#a)" d="M466 206 H526"/>
 <rect class="no" x="528" y="180" width="216" height="52" rx="6"/>
-<use href="#i-target" x="540" y="186" width="20" height="20" style="color:var(--warn)"/><text class="h" x="566" y="201">Assertion</text><text class="s" x="542" y="221">wrong value: red, a fix round</text>
+<use href="#i-target" x="540" y="186" width="20" height="20" style="color:var(--warn)"/><text class="h" x="566" y="201">Assertion</text><text class="s" x="542" y="221">wrong value: red, judged</text>
 <path class="ln dash" marker-end="url(#a)" d="M466 270 H526"/>
 <rect class="box" x="528" y="244" width="216" height="52" rx="6"/>
 <use href="#i-eye" x="540" y="250" width="20" height="20" style="color:var(--fg)"/><text class="h" x="566" y="265">A model looks</text><text class="s" x="542" y="285">reports a note, never red</text>
