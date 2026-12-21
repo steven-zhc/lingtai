@@ -12,8 +12,9 @@ lands.
 `~/.lingtai`, so a project called `locallibrary` has
 `~/.lingtai/locallibrary/recipe.yml`.
 
-It is **outside your repository**, so a change to it never appears in a diff; the
-[sandbox](safety.md) keeps an agent from editing it. **Nothing writes the file
+It is **outside your repository**, so a change to it never appears in a diff. Only
+the [sandbox](safety.md) keeps an agent from editing it, and the excerpt below
+has no `sandbox:` block, so its agents could. **Nothing writes the file
 from the log**: if it is missing, attempts stop until you put one back.
 
 ## What a choice becomes
@@ -126,8 +127,8 @@ source:
 To switch the implementer, change the `agent:` on the `implement` entry; it wins
 over `runtime.agent`.
 
-`runtime.limits` is absent, and that is fine: a key you leave out takes its
-default, and `lingtai doctor` prints each value. See [the reference](reference.md).
+A key you leave out, like `runtime.limits` here, takes its default;
+`lingtai doctor` prints each value. See [the reference](reference.md).
 
 ## Declared, or the default
 
@@ -141,7 +142,7 @@ same thing, and a step with nothing declared runs its built-in default:
 | `implement` | one agent, on `runtime.agent` |
 | `merge` | lands the branch on the landing branch |
 | `prepared`, `design`, `build`, `review`, `end` | nothing runs |
-| `proposed` | no one is asked; an attempt that got past review goes on to `merge` |
+| `proposed` | a red build goes back for a fix; findings, a moved base and a request for input wait for a person, who may stop it before `merge` |
 
 - **Writing anything at a step replaces its default.** A `run:` under `merge:`
   also means the landing is no longer there.
@@ -192,8 +193,10 @@ as its install, and with `manage.py` at the root also `.venv/bin/python manage.p
 ## Triage
 
 `triage:` names the agent that reads a hold no rule can answer, such as a ticket
-that is too big. Setup writes it for a new project; delete the block to turn
-triage off, and every hold then waits for you. Recipes that already exist are
+that is too big. Setup writes it for a new project, unless the implement agent
+cannot triage (copilot, antigravity) and claude-code is not signed in: then there
+is no `triage:`, setup says so, and every hold waits for you until you add one.
+Delete the block to turn triage off. Recipes that already exist are
 never given one.
 
 ## Every other key
