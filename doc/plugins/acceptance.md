@@ -2,56 +2,61 @@
 
 | | |
 |---|---|
-| **Does** | Has an agent write the ticket's acceptance cases from its body, parses them, and commits them alone at `verify.cases` once the implementer has finished. |
-| **Write it at** | `implement` — beside the `agent:` that writes the change. Both start together; the cases are committed after the implementer's last commit, and only when it passed. |
+| **Does** | Has an agent write the ticket's acceptance cases as `<ticket folder>/cases.md` and their translation `cases.steps.json`, and commits both alone once the implementer has passed. |
+| **Write it at** | `implement` — beside the `agent:` that writes the change. |
 | **Needs** | `acceptance: <runtime>`, the agent that writes the cases, and a `verify:` block in the recipe. |
-| **Refuses** | A recipe with no `verify:` block, an implement-only runtime, and any step but `implement` (`design` is refused by name: it moved). |
-| **Watch out** | It never returns a design document, so the drafter's is what `implement` is briefed with. Cases a person already wrote at the path are kept and no agent runs. |
+| **Refuses** | A recipe with no `verify:` block, any step but `implement`, and `verify.cases`, which is refused by name (`packages/recipe/src/resolve.ts:622-626`). |
+| **Watch out** | The check that translates the cases is not optional: if its call cannot run, the step does not finish. Cases a person already wrote at the path are kept and no agent runs. |
 
-Reads the ticket's body, the recipe's `verify.example` and the frontmatter of every `SEED.md` under
-`verify.seeds`, and asks the runtime for the cases as its reply (`packages/actions/src/acceptance-action.ts:362-378`).
-It is shown the design note (when `design` wrote one) and never an implementation or a browser. The agent does not write in the worktree: the action
-parses the reply, and only cases that parse are written and committed as `test(acceptance): the cases for #<n>`
-(`packages/conductor/src/keep-port.ts:68`), with `--only` on that one path.
-
-The cases are a Markdown file, one `## ` heading per use case, each line a step that begins `given:`, `do:`,
-`check:` or `look:`. **A case that needs state before it starts begins with `given: <seed> <sentence>`**: it chooses
-one of the project's seeds by name and says in a sentence what state this case needs. A seed makes one kind of data, so the line names the lowest and its `needs` chain runs first, each seed already taken skipped ([reference](../reference.md#how-a-given-line-runs)); a case that needs none has no
-`given:` (`acceptance-action.ts:114-138`). The grammar, the seed directory and what a seed is are in the
-[reference](../reference.md#where-acceptance-cases-run--verify-the-recipes).
+Reads the ticket's body, the recipe's `verify.example` and the frontmatter of every `SEED.md` under `verify.seeds`, and
+asks the runtime for the cases as its reply. It is shown the design note and never an implementation or a browser. The
+agent writes nothing in the worktree: only cases that pass the check are written and committed, as
+`test(acceptance): the cases for #<n>` (`packages/conductor/src/keep-port.ts:68`).
 
 ## What it does
 
-- **Cases that do not parse** are sent back once, with the parser's refusals quoted, in a session of its own.
-  Unparsable twice, the step does not finish and no round is bought. A `given:` naming a seed the project
-  does not have is one of the refusals, and the reply lists the seeds there are (`acceptance-action.ts:226-250`).
-- **A question** instead of cases ends the step `asked`, as a drafter's does.
-- **Cases already at the path** are read from git: the last commit that touched it. If its subject is
-  `test(acceptance): the cases for #<n>` it is this action's own from an earlier run, and is written again from the
-  body and committed only if it changed. Any other subject is a person's, and the action passes with *cases were
-  already written*, running no agent (`acceptance-action.ts:346-359`). A person's cases are not parsed here; `verify`
-  at `build` reports on them. A history that cannot be read does not finish: it is never taken for "absent".
-- **A small model checks the cases before they are committed, as a best effort** (`verify.checkModel`,
-  `acceptance-action.ts:105`, `:612`; 0132 §7): every step must be one the runner can do, so a `do:` asking for a key,
-  a hover, a scroll, a second tab, an upload or a command line is refused with the steps named. The refusal goes back
-  once; a second is an environment failure, a person's, and buys no round. **A check that times out, errors or answers
-  unreadably does not block**: the cases are committed and the evidence says `check skipped: <why>` (`casesCheckOf`,
-  `acceptance-action.ts:382`). A commit is not proof the runner can do every step; expect an unsupported one as a red.
-- **It runs beside the implementer at `implement`.** The two start together, and the cases agent never sees the code
-  (`recipe.ts:1585`, `:1823-1829`, 0132 §7). Lingtai commits the cases alone after the implementer's last commit,
-  once the check passed or was skipped. **Spend** is one `RunSpent`, summing every run.
-- **`do: open /path at <W>×<H>`** sets the window first (`at <W>` keeps height 720); the default is 1280×720
-  (`packages/verify/src/window.ts:1`).
-- **On a red `verify:` both agents run again, each on its own files.** The fixer changes the code, and a step it believes
-  is wrong it answers with `Disputed`, which goes to the cases agent rather than to a person. The cases agent answers
-  *the cases stand*, or *line N changes, because the ticket says …* with the quotation; a change without one is refused.
-  A changed file is checked as above and committed alone as `test(acceptance): the cases for #<n>, round <k>`; a round
-  where neither changed anything reaches a person (0132 §7). **The round's evidence does not carry `check skipped`**:
-  a skipped check there still commits the changed cases, and the result says only that they were committed
-  (`acceptance-action.ts:687`); nothing in it tells you the check did not run.
+- **The file** is at the folder the `ticket:` action names at `design` (`resolve.ts:623`). One `## ` heading per use
+  case, each line one step written as a plain sentence. Only `given: <seed> —— <sentence>` keeps its word: it chooses a
+  seed by name, and its `needs` chain runs first ([reference](../reference.md#how-a-given-line-runs)). A case that
+  needs no state has no `given:`. A heading's example title is stripped (`withoutExampleTitle`,
+  `packages/actions/src/acceptance-action.ts:1606`).
+- **The translation** `cases.steps.json` sits beside the cases (`packages/verify/src/translation.ts:15-21`), one entry
+  per sentence keyed by its hash. A sentence that says several things gets several steps (`translation.ts:23-28`). The
+  PR's body shows each sentence beside its steps, which is where a person catches a mistranslation
+  (`packages/domain/src/pr-description.ts:29-33`). The implementer may not touch either file.
+- **One small-model call** (`verify.checkModel`) translates every sentence and refuses any that is not one step the
+  runner can do, with the sentences named. What a `do:` may do is `RULES` in `translation.ts`: one action on one
+  element, with uploads refused (`UPLOAD_REFUSAL`). The refusal goes back to the agent once. A failure of the call is
+  not a skip: the step does not finish (`acceptance-action.ts:927-930`, `:1632`).
+- **Cases that do not parse, steps the runner cannot do, or a check call that could not run** end the step as the
+  environment's: twice means it does not finish and no round is bought. What happened is in the log, on the
+  `implement` step's `StepEnded`: *the acceptance agent twice wrote cases …* (`acceptance-action.ts:1698-1724`).
+- **Coverage** runs only when the ticket's body has a `## Use cases` section (`useCasesOf`, `acceptance-action.ts:1036`),
+  whatever its label. Once the form check passes, a second call lists the use-case claims no step checks; they go back
+  to the agent once. If the second answer is worse the first is committed. It never fails the cases: the evidence
+  says `use case "<title>": "<claim>" has no step`, or `the coverage check could not run: <why>`
+  (`coverageNote`, `:548-552`).
+- **A case's own rows.** The agent finds a case's rows by a value its `given:` lines chose and compares them with
+  each other; it never counts the whole list or picks a row by position unless the ticket asks (`CASE_WRITING_RULES`,
+  `translation.ts:479-491`), because the application may already hold demo data.
+- **The design's `seeds:` list.** A seed named in the frontmatter `seeds:` of the ticket's design note, as committed,
+  is one the implementer may change; any other seed stays refused (`packages/conductor/src/designed-seeds.ts:7-11`).
+- **Cases already at the path** are read from git. A last commit subject of `test(acceptance): the cases for #<n>` is
+  this action's own and is rewritten and committed only if it changed; any other is a person's, and the action passes
+  running no agent (`whoWrote`, `:1756`). A history that cannot be read does not finish.
+- **A question** instead of cases ends the step `asked`; spend is one `RunSpent`. `do: open /path at <W>×<H>` sets the
+  window first, default 1280×720 (`packages/verify/src/window.ts:1`).
+- **After a red `verify:`** the cases agent is given the cases with numbered lines, their translations, what
+  `verify:` printed and the fixer's objection (`casesReviewText`, `:578-640`). It answers `stand`; `change`, as edits
+  by line number, each with a `quote` copied word for word from the ticket (one quote not in the ticket refuses every
+  edit); or `retranslate`. An edit may not drop the only step for a claim, it replaces it. Only lines whose
+  translation is missing are checked again. The change is committed as
+  `test(acceptance): the cases for #<n>, round <k>` (`packages/actions/src/case-review.ts:60-61`); a round where
+  nothing changed reaches a person.
 
 ## Where it may be declared
-`implement` only, beside the `agent:`. At `design` it is refused by name (`recipe.ts:1829`): it moved.
+
+`implement` only, beside the `agent:`. Anywhere else the recipe is refused by name (`recipe.ts:1833-1836`).
 
 ## Parameters
 
@@ -62,55 +67,51 @@ one of the project's seeds by name and says in a sentence what state this case n
 
 ## Examples
 
+The Express LocalLibrary's recipe (`doc/milestone/0.17.0/acceptance-zh.md:461-466`):
+
 ```yaml
 implement:
-  - name: build it
+  - name: write the change
     agent: claude-code
+    prompt: ""
   - name: cases
     acceptance: claude-code
 ```
 
+Its ticket's first use case, *An overdue copy is first, red, and says Overdue*
+(`acceptance-zh.md:506-507`), became these lines of `cases.md`, under a heading of the same title. The row is picked by position only because the use
+case says *first*:
+
+```markdown
+- given: bookinstance —— a copy of the book Foundation by Isaac Asimov with imprint Upcoming Copy, status Loaned, due back 2099-12-31, which is far in the future.
+- given: bookinstance —— a copy of the book Foundation by Isaac Asimov with imprint Overdue Copy, status Loaned, due back 2020-01-15, which is long past.
+- Open /catalog/bookinstances.
+- Check that the first line of the copy list contains "Overdue Copy".
+- Check that the first line of the copy list says "Overdue".
+```
+
 ## What it refuses
 
-Declared at `build:` (or `design:`), the recipe is refused when it resolves, before a worktree or any money, by a
-sentence saying the cases are written beside the implementer, which is `implement`.
+A step but `implement` (a `build:` entry, say) is refused when the recipe resolves, before a worktree or any money:
 
-### When no seed fits
+> the ticket's acceptance cases are written by an agent that starts beside the implementer and never sees its code, so
+> that what they check is what the ticket asked for rather than what was built — `acceptance:` moved from `design` to
+> `implement:`, where it is declared beside the `agent:` and both start together
 
-An agent asked for a case whose state no seed makes neither invents a seed's name nor leaves the case out. It
-answers with one fence instead of cases (`acceptance-action.ts:204-220`):
+A `verify.cases:` key is refused the same way:
 
-````
-```missing-seed
-the state a case needs and no seed makes
-```
-````
+> verify.cases: the cases are `cases.md` in the ticket's folder, which a `ticket:` action at `design` names
+> (`ticket: tickets/{{issue}}`, and that is the default where none is written) — remove `verify.cases`
 
-- On a `spec` ticket `implement` stops for a person and the board says *missing test data* with the state. The
-  remedy is a seed, or a param on the seed that makes that kind of data (`lingtai seed write "<the state>"`, then
-  `lingtai seed merge <name>`) and `lingtai requeue #<n>`, since the answer is redone in a worktree that has it (`acceptance-action.ts:221-224`).
-- On a `brief` ticket it is a decline, below, with the missing state as the reason. An empty fence is refused.
+### When no seed fits, and on a `brief` ticket
 
-### Declining, on a `brief` ticket
+A case whose state no seed makes is answered with a ```` ```missing-seed ```` fence holding that state (`acceptance-action.ts:204-220`). On a `spec` ticket `implement` stops for a person, who adds a seed
+(`lingtai seed write "<the state>"`, then `lingtai seed merge <name>`) and runs `lingtai requeue #<n>`.
 
-A `brief` ticket (0132 §8) may get no cases. Its prompt says so, and the agent then answers with a single fence
-instead of the cases:
-
-````
-```no-cases
-why nothing here can be checked by a person in a browser
-```
-````
-
-- The action passes, commits nothing, and records the reason on the step's result (`declined`). `verify`
-  reads it from the attempt's last such step, only where no cases file exists, and fills the reason of *Acceptance
-  not passed* on the PR (`packages/actions/src/verify-action.ts:247-263`). Cases at `verify.cases` always win: they
-  mean cases exist.
-- On a `spec` ticket, or one whose mode is unknown, the same answer is refused like cases that do not parse:
-  the agent is asked once more, and a second refusal is `AnswerUnreadable`. An empty reason is refused everywhere
-  (`acceptance-action.ts:296-300`).
-- The PR links a screenshot (#1650) only where `board.host` names an address reachable from elsewhere; unset,
-  `0.0.0.0`, `::`, `localhost` and loopback print the path, since a loopback link is dead on the code host.
+A `brief` ticket may get no cases: the agent answers with a ```` ```no-cases ```` fence holding the reason, and the
+action passes committing nothing. `verify` reads the reason only where no cases file exists and puts it on the PR as
+*Acceptance not passed* (`packages/actions/src/verify-action.ts:247-263`). Cases in the ticket folder always win. On a
+`spec` ticket the same answer is refused like cases that do not parse; an empty reason is refused everywhere.
 
 ## Related
 
