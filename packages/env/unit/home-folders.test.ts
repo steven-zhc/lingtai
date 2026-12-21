@@ -14,7 +14,7 @@
  * made cleverer to catch those; a folder built that way joins the list by hand.
  *
  * **One direction only:** every folder found must be listed, but not every
- * listed folder must be found — `removed` has no builder until #1933.
+ * listed folder must be found.
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'

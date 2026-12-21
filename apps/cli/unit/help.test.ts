@@ -35,6 +35,7 @@ const ADR_GROUPS: Record<(typeof GROUPS)[number], string[]> = {
     'uninstall',
     'doctor',
     'clean',
+    'remove',
     'projection',
     'events',
     'token',
