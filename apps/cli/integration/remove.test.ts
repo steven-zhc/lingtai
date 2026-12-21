@@ -46,3 +46,15 @@ it('archives a dangling env symlink and finishes, and a second run has nothing l
   const again = await Effect.runPromise(archiveProject('foo', 'removed/foo', home, diskArchivePort()))
   expect(again.failure).toBeNull()
 })
+
+it('an env symlink to a file inside the archive sets that file to 0600, on every run', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'lingtai-remove-'))
+  mkdirSync(join(home, 'foo'))
+  writeFileSync(join(home, 'foo', 'secrets.env'), 'SECRET=1', { mode: 0o644 })
+  mkdirSync(join(home, 'env'))
+  symlinkSync('../foo/secrets.env', join(home, 'env', 'foo.env'))
+  const report = await Effect.runPromise(archiveProject('foo', 'removed/foo', home, diskArchivePort()))
+  expect(report.failure).toBeNull()
+  expect(report.envMode).toBe('set')
+  expect(statSync(join(home, 'removed', 'foo', 'foo', 'secrets.env')).mode & 0o777).toBe(0o600)
+})

@@ -41,10 +41,11 @@ export interface ArchivePort {
   /** A rename, never a copy. `'gone'` when `from` does not exist any more. */
   rename(from: string, to: string): Effect.Effect<'moved' | 'gone', Error>
   /**
-   * Sets `path`'s own mode, never through a symlink. `'set'` when a mode was applied; `'link'` when `path` is a symlink,
-   * whose target lies outside the archive and is not this command's to change, so nothing was changed.
+   * Sets `path`'s mode. A symlink is followed only to a real target inside `within` (the archive root), which the
+   * archive owns. `'set'` when a mode was applied; `'link'` when `path` is a symlink dangling or pointing outside
+   * `within`, which is not this command's to change, so nothing was changed.
    */
-  chmod(path: string, mode: number): Effect.Effect<'set' | 'link', Error>
+  chmod(path: string, mode: number, within: string): Effect.Effect<'set' | 'link', Error>
   /** The decoded key of every lock in the lock directory. */
   lockKeys(): Effect.Effect<readonly string[], Error>
   /** Who holds `key`, or null for nobody. Fails when it cannot tell. */
@@ -236,7 +237,7 @@ export interface ArchiveReport {
   readonly notMoved: readonly string[]
   /** The archived env file, when it is there; its contents are never read. */
   readonly envFile: string | null
-  /** `'set'` when mode 600 was applied to `envFile`; `'link'` when it is a symlink (its target is never touched) and none was. */
+  /** `'set'` when mode 600 was applied to `envFile`; `'link'` when it is a symlink dangling or pointing outside the archive (its target is never touched) and none was. */
   readonly envMode: 'set' | 'link' | null
   /** The project's lock keys, left in place: a lock file is inode-backed and `lock.ts` forbids unlinking it. */
   readonly locksLeft: readonly string[]
@@ -244,7 +245,7 @@ export interface ArchiveReport {
 
 /**
  * Moves what is left of a removed project into `join(home, archive)` at home-relative paths, sets the env file to
- * `0600` (a symlink is never followed: its target is outside the archive), and names the project's lock files, which it never unlinks. Never overwrites a destination, never copies: a failure stops the
+ * `0600` (a symlink is followed only to a target inside the archive; one pointing outside is left alone), and names the project's lock files, which it never unlinks. Never overwrites a destination, never copies: a failure stops the
  * move and is reported, and a second run finishes it.
  *
  * **Nothing here fails the Effect once the append is committed**: every error, wherever it happens, lands in
@@ -305,7 +306,7 @@ export function archiveProject(
     const env = join(root, 'env', `${project}.env`)
     let envMode: ArchiveReport['envMode'] = null
     const chmodded = yield* port.exists(env).pipe(
-      Effect.flatMap((there) => (there ? port.chmod(env, 0o600) : Effect.succeed(null))),
+      Effect.flatMap((there) => (there ? port.chmod(env, 0o600, root) : Effect.succeed(null))),
       Effect.match({ onFailure: (e) => e, onSuccess: (r) => r }),
     )
     if (chmodded instanceof Error) fail(`chmod ${env}`, chmodded)

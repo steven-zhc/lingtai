@@ -4,8 +4,8 @@
  * said. The env file's path is printed and its contents never are: nothing here can read it.
  */
 import { constants } from 'node:fs'
-import { lstat, mkdir, open, readdir, rename } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, mkdir, open, readdir, realpath, rename } from 'node:fs/promises'
+import { join, sep } from 'node:path'
 
 import { lockDir, stateDir } from '@lingtai/env'
 import { createFileLocker } from '@lingtai/env/lock'
@@ -46,23 +46,31 @@ export const diskArchivePort = (): ArchivePort => ({
         () => Effect.succeed('gone' as const),
       ),
     ),
-  // Never through a symlink: its target is outside the archive (it may be a tracked file in the repository) and is not
-  // ours to change. Opening with `O_NOFOLLOW` refuses a link (`ELOOP`) atomically, so nothing can swap one in between a
-  // check and the chmod; the caller then says no mode was applied.
-  chmod: (path, mode) =>
-    attempt(() =>
-      open(path, constants.O_RDONLY | constants.O_NOFOLLOW).then((handle) =>
-        handle
-          .chmod(mode)
-          .finally(() => handle.close())
-          .then(() => 'set' as const),
-      ),
-    ).pipe(
-      Effect.catchIf(
-        (e) => (e as NodeJS.ErrnoException).code === 'ELOOP',
-        () => Effect.succeed('link' as const),
-      ),
-    ),
+  // Never through a symlink as such: `O_NOFOLLOW` refuses a link (`ELOOP`) atomically, so nothing can swap one in
+  // between a check and the chmod. A link whose real target lies inside the archive (`within`) is archive-owned, so the
+  // mode is set on that target, opened the same way; one that points outside (it may be a tracked file in the
+  // repository) or dangles is not ours to change, and the caller says no mode was applied.
+  chmod: (path, mode, within) =>
+    attempt(async () => {
+      const set = (p: string) =>
+        open(p, constants.O_RDONLY | constants.O_NOFOLLOW).then((handle) =>
+          handle
+            .chmod(mode)
+            .finally(() => handle.close())
+            .then(() => 'set' as const),
+        )
+      try {
+        return await set(path)
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ELOOP') throw e
+      }
+      const [target, root] = await Promise.all([realpath(path).catch(() => null), realpath(within).catch(() => null)])
+      if (target === null || root === null || !target.startsWith(root + sep)) return 'link' as const
+      return set(target).catch((e: NodeJS.ErrnoException) => {
+        if (e.code === 'ELOOP') return 'link' as const
+        throw e
+      })
+    }),
   lockKeys: () =>
     attempt(() => readdir(lockDir())).pipe(
       Effect.catchIf(
@@ -115,7 +123,7 @@ export function archiveLines(report: ArchiveReport, home: string, archive: strin
     out.push(
       report.envMode === 'set'
         ? `env file: ${report.envFile} (mode 600, contents not shown)`
-        : `env file: ${report.envFile} (a symlink; its target is not touched and no mode applied, contents not shown)`,
+        : `env file: ${report.envFile} (a symlink to somewhere outside the archive; its target is not touched and no mode applied, contents not shown)`,
     )
   }
   for (const k of report.locksLeft) out.push(`lock ${k} left in place (lock files are never unlinked)`)
