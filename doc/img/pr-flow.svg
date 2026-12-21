@@ -46,7 +46,8 @@ text{font:13px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:
 <path class="m" d="M344 426H556"/>
 <text class="lab" x="450.0" y="418">open a pr-fix with the failure (at most two)</text>
 <path class="mp" stroke-dasharray="5 4" d="M336 468H124"/>
-<text class="lab" x="230.0" y="460">then it waits on you: Check again</text>
+<text class="lab" x="230.0" y="456">then it waits on you</text>
+<text class="lab" x="230.0" y="480">re-run first, then Check again</text>
 <rect class="fr" x="24" y="590" width="852" height="186" rx="6"/>
 <text class="frt" x="34" y="606">changes asked for</text>
 <path class="m" d="M344 526H556"/>

@@ -49,25 +49,25 @@ its head; if it has none, the PR page says there is no CI step. `pr.ci.required`
 only narrows which checks count. When they pass, the PR gets its summary and is
 marked ready. Run `lingtai pr` to follow it.
 
-When a check fails, Lingtai re-runs the failed jobs once on the same commit. If
+When a check fails, Lingtai re-runs the failed jobs once. If
 that goes green, the failure was flaky and the PR goes on. If it is still red,
 Lingtai reads why and opens a `lingtai:pr-fix` ticket with the failure in its
 body, and an agent pushes the fix. It does this at most twice a PR; after that the PR
-waits for you, and says so. Under the GitHub App,
+waits for you. If it cannot read why (a log that timed out), it opens nothing and waits
+for you. Under the GitHub App,
 re-running and reading logs needs the `Actions: write` permission.
 
-*Check again* is for when Lingtai is waiting on you. A pr-fix that failed to
-open waits with the reason, and *Check again* tries it again. If Lingtai stopped
-after two pr-fixes, or its re-run was refused, and you judge the failure flaky,
-re-run the job on GitHub yourself and then choose *Check again* on the PR's
-page, or run the same thing from a terminal:
+*Check again* only reads the checks on the same head again: it re-runs no job,
+reads no log twice and does not lift the limit of two. Use it when a pr-fix
+failed to open, or after you re-run a failed job on GitHub yourself because you
+judge the failure flaky. Choose it on the PR's page, or from a terminal:
 
 ```sh
 lingtai pr retry
 ```
 
-It reads the checks on the same head again; nothing is pushed. If the failure
-is real, open a pr-fix from the PR's page instead.
+If Lingtai stopped after two pr-fixes or could not read the failure, and the
+failure is real, open a pr-fix from the PR's page instead.
 
 ## A review asks for a change
 

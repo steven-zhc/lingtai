@@ -24,7 +24,7 @@ Do not write that *Check again* re-reads a log that could not be read. On the sa
   - GitHub → Lingtai: *green: flaky, the PR goes on*
   - a Lingtai self-loop (the `M… h34v18h-31` shape at `:38`/`:62`): *still red: read why*
   - Lingtai → GitHub: *open a pr-fix with the failure (at most two)*
-  - one dashed `mp` row Lingtai → You: *then it waits on you: Check again*
+  - one dashed `mp` row Lingtai → You: *then it waits on you*, with a second line *re-run first, then Check again* (Check again re-runs nothing and does not lift the limit of two)
 - **The rest of the drawing.** The frame grows by about two rows (42px a row). Shift every `y` below it, both frames and the four lifelines `:22-25`, by that amount, and raise `viewBox` height (now `822`) to match.
 - **The description.** Keep `<desc>` word-for-word the same as the markdown alt text, as it is today. They are one sentence in two places.
 - **Leave alone:** `team-flow.svg`, `pr-flow-zh.svg` and the Chinese page.
