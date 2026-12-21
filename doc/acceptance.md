@@ -75,7 +75,7 @@ A red is `acceptance-red`. A judge declared in the recipe gives each failed line
 
 - `code`: the implementer fixes it.
 - `cases`: the cases agent changes the line.
-- `tooling`: no agent; the line is filed as a held bug and the attempt goes on.
+- `tooling`: no agent; in Lingtai's own repository the line is filed as a held bug, elsewhere it is only marked as a Lingtai issue, and the attempt goes on.
 - `flaky`: the cases run once more.
 
 With no judge declared, both agents go round, as for any red. [One ticket, start to finish](tutorial/index.md) walks a real one.
@@ -105,11 +105,14 @@ Three recipe lines; setup writes none of them:
 ```yaml
 steps:
   implement:
-    - acceptance: claude-code
+    - name: cases
+      acceptance: claude-code
   build:
-    - verify: web
+    - name: acceptance
+      verify: web
   proposed:
-    - judge: claude-code
+    - name: judge
+      judge: claude-code
       when: acceptance-red
 ```
 
