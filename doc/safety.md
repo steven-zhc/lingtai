@@ -17,7 +17,7 @@ An agent Lingtai launches can run inside one sandbox boundary: [`srt`](https://g
 
 - **Network.** The built-in hosts (Anthropic, OpenAI, `claude.ai`, npm, GitHub) plus the project's `network.allow`, and nothing else. A Copilot run, and no other, also reaches `*.githubcopilot.com` and writes `~/.copilot`. A refused connection shows on the task page's Sandbox tab, and if the run then fails the step stops for you with no fix round (a run that succeeds anyway goes on); telemetry hosts such as `sentry.io` are refused and not shown.
 
-- **Wrapped.** Claude Code, Codex, every `run:` command and the base check. Not wrapped: a subscriber, and the merge lane's own `git`, which pushes and merges.
+- **Wrapped.** Only agents: Claude Code, Codex and every model run with tools, a seed's shell included. That shell reaches only this run's declared ports through the proxy; a `/tcp` port opens every port on the machine, and `seeds.log` says so. Not wrapped: every `run:`, the base check, the verify environment's `setup`, `start` and `reset`, a subscriber, and the merge lane's own `git`. Each gets `PATH`, `HOME`, `TMPDIR`, `LANG`, `USER`, `LOGNAME` and the names the recipe declares, never a `LINGTAI_*` name; one declared is refused when the recipe resolves.
 
 ## Turning it on
 
