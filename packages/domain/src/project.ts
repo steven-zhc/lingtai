@@ -50,6 +50,12 @@ export interface ProjectState {
   paused: { by: string; seq: bigint; at: Date } | null
 
   /**
+   * Set by `ProjectRemoved` (ADR 0128 §9), and never cleared: a removed project's name is not used again. The seq and
+   * time are the event's, so *when* needs no clock. A removed state is neither registered nor pending.
+   */
+  removed: { by: string; archive: string; seq: bigint; at: Date } | null
+
+  /**
    * The declared recipe on record. Null is *not recorded yet*, never an empty
    * recipe. The seq and time are the event's, so *since when* needs no clock.
    */
@@ -86,6 +92,7 @@ export const emptyProject: ProjectState = {
   fromSha: null,
   refused: null,
   paused: null,
+  removed: null,
   recipe: null,
   sandboxObserved: null,
   highestPr: null,
@@ -154,6 +161,13 @@ export function reduceProjectEvent(state: ProjectState, event: Envelope): Projec
     case 'ProjectResumed':
       return { ...state, ...at, paused: null }
 
+    case 'ProjectRemoved': {
+      // A second removal changes nothing: the first stands.
+      if (state.removed !== null) return { ...state, ...at }
+      const d = event.data as PayloadOf<'ProjectRemoved'>
+      return { ...state, ...at, removed: { by: d.by, archive: d.archive, seq: event.seq, at: event.at } }
+    }
+
     case 'ProjectPrNumbered': {
       const d = event.data as PayloadOf<'ProjectPrNumbered'>
       return { ...state, ...at, highestPr: Math.max(state.highestPr ?? 0, d.n) }
@@ -188,9 +202,12 @@ function splitSlug(slug: string): [owner: string | null, repo: string] {
   return cut === -1 ? [null, slug] : [slug.slice(0, cut), slug.slice(cut + 1)]
 }
 
-/** Whether this stream has ever been configured. */
+/**
+ * Whether this stream is configured and not removed. A removed stream answers false whether or not it was ever
+ * configured: removal also reaches a pending project, whose `configHash` is still null.
+ */
 export function isRegistered(state: ProjectState): boolean {
-  return state.project !== null && state.configHash !== null
+  return state.project !== null && state.configHash !== null && state.removed === null
 }
 
 /**
@@ -203,13 +220,14 @@ export function isRegistered(state: ProjectState): boolean {
  * the recipe, an installation removed since. The reducer cannot know which, and
  * does not have to — it only draws the line.
  *
- * The complement of `isRegistered` over the streams that exist, and it is that
- * rather than a flag on purpose (#163): the two are one line drawn once, so a
- * project cannot be both and cannot be neither. The daemon asks the first
- * question and the board asks both.
+ * The complement of `isRegistered` over the streams that exist and are not
+ * removed, and it is that rather than a flag on purpose (#163): the two are one
+ * line drawn once, so a live project cannot be both and cannot be neither. A
+ * removed stream is neither (ADR 0128 §9). The daemon asks the first question
+ * and the board asks both.
  */
 export function isPending(state: ProjectState): boolean {
-  return state.project !== null && state.configHash === null
+  return state.project !== null && state.configHash === null && state.removed === null
 }
 
 /** What one pass saw of a project: refused, and why — or looked at and not refused. */

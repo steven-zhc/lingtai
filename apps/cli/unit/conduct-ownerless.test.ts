@@ -54,6 +54,7 @@ const LOCAL_PROJECT: ProjectState = {
   fromSha: '0'.repeat(40),
   refused: null,
   paused: null,
+  removed: null,
   recipe: null,
   sandboxObserved: null,
   highestPr: null,

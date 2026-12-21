@@ -40,6 +40,7 @@ import {
   gapRemedyLines,
   parseSlug,
 } from '@lingtai/github'
+import { removedSentence } from '@lingtai/project'
 import { type Picker, same } from '@lingtai/setup'
 import { Effect } from 'effect'
 
@@ -145,9 +146,11 @@ export function choose(picker: Picker, input: string): Choice {
             ? `${found.slug} is already onboarded.`
             : found.onboarded === 'pending'
               ? `${found.slug} is already on its way in — its recipe is on this machine, and it is waiting for Recheck on the board's pending card to register it.`
-              : found.onboarded === 'taken'
-                ? taken(found)
-                : unrecorded(found),
+              : found.onboarded === 'removed'
+                ? removedSentence(found.repo, found.removed!)
+                : found.onboarded === 'taken'
+                  ? taken(found)
+                  : unrecorded(found),
         fix: null,
         gaps: [],
       }

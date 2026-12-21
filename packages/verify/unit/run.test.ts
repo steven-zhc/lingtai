@@ -31,6 +31,7 @@ interface PageOpts {
   gotoFails?: string
   gotoUnsettled?: boolean
   gotoNote?: string
+  gotoStatus?: number
   actFails?: string
   /** What the page's visible text reads; a page check compares against it. */
   text?: string
@@ -44,7 +45,7 @@ function fakePage(opts: PageOpts = {}) {
     goto: (u) => {
       log.push(`goto ${u}`)
       return opts.gotoFails === undefined
-        ? Effect.succeed(opts.gotoNote ?? null)
+        ? Effect.succeed({ note: opts.gotoNote ?? null, status: opts.gotoStatus ?? null })
         : Effect.fail(
             new PageError({
               message: opts.gotoFails,
@@ -775,6 +776,18 @@ describe('the base', () => {
     expect(r.summary.results.map((u) => u.status)).toEqual(['passed'])
     expect(r.written[0]!.steps[0]!.message).toBe(note)
   })
+  it.each([404, 500])('an open whose page answers %i is failed, naming the status and the URL', async (status) => {
+    const r = await run('## a\n- do: open /x', { page: { gotoStatus: status } })
+    expect(r.summary.results.map((u) => u.status)).toEqual(['failed'])
+    const msg = r.written[0]!.steps[0]!.message
+    expect(msg).toContain(String(status))
+    expect(msg).toContain('http://x/x')
+  })
+  it('an open that answers 200 keeps its busy note and passes', async () => {
+    const r = await run('## a\n- do: open /x', { page: { gotoStatus: 200, gotoNote: 'still aria-busy: 1' } })
+    expect(r.summary.results.map((u) => u.status)).toEqual(['passed'])
+    expect(r.written[0]!.steps[0]!.message).toBe('still aria-busy: 1')
+  })
   it('a net failure after the base answered once is an ordinary broken use case', async () => {
     const good = fakePage().page
     const flaky = fakePage({ gotoFails: 'net::ERR_ABORTED' }).page
@@ -970,7 +983,7 @@ describe('between cases (#1696)', () => {
             f.page.goto = (url: string) =>
               Effect.sync(() => {
                 gotos.push(url)
-                return null
+                return { note: null, status: null }
               })
             return f.page
           }),

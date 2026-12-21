@@ -13,6 +13,7 @@ import {
   alreadyAdded,
   machineSnapshotRows,
   alreadyAddedSentence,
+  removedRefusal,
   type Answers,
   applySetup,
   keptSentence,
@@ -378,6 +379,12 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
   // An owner never recorded (`filter.ts`'s "re-run lingtai add <owner>/<repo>") asks nothing, writes no recipe and only registers again.
   const repo = slugRepo(slug)
   const found = repo === null ? undefined : alreadyAdded(yield* world.project.projects(), repo)
+  // A removed project's name is never used again (ADR 0128 §9): refused before a rerun, an owner repair or a question.
+  const removedFirst = removedRefusal(found, world.project.home)
+  if (removedFirst !== null) {
+    world.error(removedFirst)
+    return { exit: 1 }
+  }
   // A new project named after a folder of the home is refused before anything is asked or written (#1929); a registered one is not refused retroactively.
   const reserved = repo === null || found !== undefined ? null : reservedNameRefusal(repo)
   if (reserved !== null) {
@@ -679,18 +686,22 @@ function addWithSetup(
           ),
     ),
     Effect.flatMap((projects) =>
-      rerun || (alreadyAdded(projects, answers.project) === undefined && reservedNameRefusal(answers.project) === null)
-        ? applySetup(
-            { by: world.by, store: world.store },
-            answers,
-            world.github.add(opts, log).pipe(
-              Effect.mapError((err) => (err instanceof Error ? err : new Error(String(err)))),
-              Effect.flatMap((result) => (result.ok ? Effect.succeed(result) : Effect.fail(new Declined(result)))),
+      // Ahead of `rerun`: a removal that landed between the first read and this lock is still refused (ADR 0128 §9).
+      removedRefusal(alreadyAdded(projects, answers.project), world.home) !== null
+        ? Effect.fail(new SetupWriteError(removedRefusal(alreadyAdded(projects, answers.project), world.home)!))
+        : rerun ||
+            (alreadyAdded(projects, answers.project) === undefined && reservedNameRefusal(answers.project) === null)
+          ? applySetup(
+              { by: world.by, store: world.store },
+              answers,
+              world.github.add(opts, log).pipe(
+                Effect.mapError((err) => (err instanceof Error ? err : new Error(String(err)))),
+                Effect.flatMap((result) => (result.ok ? Effect.succeed(result) : Effect.fail(new Declined(result)))),
+              ),
+            )
+          : Effect.fail(
+              new SetupWriteError(reservedNameRefusal(answers.project) ?? alreadyAddedSentence(answers.project)),
             ),
-          )
-        : Effect.fail(
-            new SetupWriteError(reservedNameRefusal(answers.project) ?? alreadyAddedSentence(answers.project)),
-          ),
     ),
   )
   return exclusiveAdd(answers.project, guarded, world.locker).pipe(

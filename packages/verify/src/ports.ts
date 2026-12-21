@@ -134,8 +134,12 @@ export const UPLOAD_REFUSAL = 'Uploading a file is not built yet: refuse the lin
 
 /** One page, as narrow as the runner's rules need: readiness lives inside `goto` and `act`. */
 export interface Page {
-  /** The note, when the page went on still `aria-busy`; null when it settled clean. */
-  goto(url: string): Effect.Effect<string | null, PageError>
+  /**
+   * `note`: set when the page went on still `aria-busy`; null when it settled clean.
+   * `status`: the main document's final HTTP status after redirects; null when
+   * Playwright returned no `Response` (a same-document navigation).
+   */
+  goto(url: string): Effect.Effect<{ note: string | null; status: number | null }, PageError>
   /** Resizes the window; it holds until the next call, and a new use case starts at `DEFAULT_VIEWPORT`. */
   setViewport(width: number, height: number): Effect.Effect<void, PageError>
   snapshot(): Effect.Effect<string, PageError>

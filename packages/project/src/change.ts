@@ -29,7 +29,7 @@ import { parse as parseYaml } from 'yaml'
 import { recordFileRecipe } from './commands.ts'
 import { draftRecipe } from './draft.ts'
 import { ProjectFiles, filesEffect } from './files.ts'
-import { recipePath, resolveLocalRecipeEffect } from './local.ts'
+import { recipePath, removedSentence, resolveLocalRecipeEffect } from './local.ts'
 import { draftIn, isTeamSource, listPrs } from './pr.ts'
 import { defaultStore, readProjectStateEffect } from './state.ts'
 
@@ -135,7 +135,15 @@ export const changeRecipe = Effect.fn('project.change-recipe')(function* (
 ) {
   const store = options.store ?? (yield* defaultStore())
   // Before anything is written: a failed read of the log fails the change.
-  yield* readProjectStateEffect(project, store)
+  const state = yield* readProjectStateEffect(project, store)
+  // A removed project's name is never used again (ADR 0128 §9): the floor under every add path.
+  if (state.removed !== null) {
+    return {
+      ok: false,
+      reason: 'removed',
+      message: removedSentence(project, state.removed, options.home),
+    } as SaveRecipeTextResult
+  }
 
   const files = filesEffect(yield* ProjectFiles)
   const path = recipePath(project, options.home ?? stateDir())

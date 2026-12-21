@@ -43,7 +43,14 @@ import {
   proposeSetup,
   type RuntimeFound,
 } from '@lingtai/setup'
-import { applySetup, keptSentence, liveTrialBuild, reservedNameRefusal, SetupWriteError } from '@lingtai/setup'
+import {
+  applySetup,
+  keptSentence,
+  liveTrialBuild,
+  removedRefusal,
+  reservedNameRefusal,
+  SetupWriteError,
+} from '@lingtai/setup'
 import {
   END_ACTIONS,
   ENV_PLANT_AT,
@@ -552,6 +559,9 @@ function runLocalBranch(
     // overwrite that file (#394 finding 4).
     const registered = yield* world.projects()
     const found = registered.find((p) => p.project !== null && p.project.toLowerCase() === name.toLowerCase())
+    // A removed project's name is never used again (ADR 0128 §9), owner or not: refused before a recipe is drafted.
+    const removedName = removedRefusal(found, world.home)
+    if (removedName !== null) return { refused: `${removedName}. ${world.kept}` }
     // A new project named after a folder of the home is refused before anything is asked or written (#1929).
     const reserved = found === undefined ? reservedNameRefusal(name) : null
     if (reserved !== null) return { refused: `${reserved}. ${world.kept}` }
@@ -1014,6 +1024,8 @@ function runGithubBranch(
       // would be written onto the existing project's stream.
       const { owner: givenOwner, repo: givenRepo } = parseSlug(givenSlug)
       const holder = (yield* world.projects()).find((p) => p.project?.toLowerCase() === givenRepo.toLowerCase())
+      const removedGiven = removedRefusal(holder, world.home)
+      if (removedGiven !== null) return { refused: removedGiven }
       if (holder !== undefined && holder.owner !== null && holder.owner.toLowerCase() !== givenOwner.toLowerCase()) {
         return { refused: taken({ slug: givenSlug, repo: givenRepo, takenBy: holder.owner }) }
       }

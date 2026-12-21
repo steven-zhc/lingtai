@@ -62,6 +62,7 @@ const project = (name: string, owner: string | null): ProjectState => ({
   fromSha: null,
   refused: null,
   paused: null,
+  removed: null,
   recipe: null,
   sandboxObserved: null,
   highestPr: null,
@@ -734,5 +735,49 @@ describe('runGithubBranch on a gh machine (#708)', () => {
     h.world.github.auth = () => 'gh'
     const result = await chooseFirstProject(h.world, { github: 'acme/widgets', 'github-app': 'create' })
     expect(result).toMatchObject({ refused: expect.stringContaining('github.auth is gh') })
+  })
+})
+
+describe('a removed project is refused by --local and by init with a slug (#1930)', () => {
+  const removedProject = (name: string, owner: string | null): ProjectState => ({
+    ...project(name, owner),
+    configHash: 'hash',
+    removed: { by: 'human:me', archive: `removed/${name}`, seq: 4n, at: new Date('2026-12-01T10:00:00Z') },
+  })
+  const sentence = (name: string) =>
+    `${name} was removed on 2026-12-01 by human:me — its files are in ${HOME}/removed/${name}; choose another name`
+
+  it.each([['acme'], [null]])(
+    '--local on a directory whose name was removed (owner %s) is refused in any case, before a draft',
+    async (owner) => {
+      for (const dir of ['widgets', 'Widgets', 'WIDGETS']) {
+        const { world, asked, registered, files } = harness({
+          git: { [`/${dir}::rev-parse --show-toplevel`]: ok(`/${dir}\n`) },
+          projects: [removedProject('widgets', owner)],
+        })
+        const result = await chooseFirstProject(world, { local: `/${dir}`, mode: 'solo' })
+        expect(result).toEqual({ refused: expect.stringContaining(sentence('widgets')) })
+        expect(asked).toEqual([])
+        expect(registered).toEqual([])
+        expect(files.replaced).toEqual({})
+      }
+    },
+  )
+
+  it('init with a slug on a gh machine refuses a removed name, in any case, whoever owns the repository', async () => {
+    for (const slug of ['acme/widgets', 'acme/Widgets', 'other/WIDGETS']) {
+      let added = 0
+      const h = harness({
+        projects: [removedProject('widgets', 'acme')],
+        add: async () => {
+          added++
+          return { ok: true, updated: false, warnings: [], reach: { kind: 'gh', login: 'me' } }
+        },
+      })
+      h.world.github.auth = () => 'gh'
+      const result = await chooseFirstProject(h.world, { github: slug })
+      expect(result).toEqual({ refused: sentence('widgets') })
+      expect(added).toBe(0)
+    }
   })
 })

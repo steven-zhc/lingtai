@@ -54,6 +54,7 @@ const PROJECT: ProjectState = {
   fromSha: 'deadbeef',
   refused: null,
   paused: null,
+  removed: null,
   recipe: null,
   sandboxObserved: null,
   highestPr: null,
