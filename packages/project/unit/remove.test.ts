@@ -59,8 +59,10 @@ function fakePort(files: string[], locks: Record<string, string | null> = {}) {
     lockHolder: (k) => Effect.sync(() => lockSet.get(k) ?? null),
     deleteLock: (k) =>
       Effect.sync(() => {
+        if (lockSet.get(k) != null) return 'held' as const
         calls.push(`deleteLock ${k}`)
         lockSet.delete(k)
+        return 'deleted' as const
       }),
   }
   return { port, calls, present }
@@ -135,6 +137,7 @@ describe('removeProject refuses', () => {
       [ev('PrSubmitRequested', { by: 'x' }), inProgress],
       [
         ev('PrSubmitRequested', { by: 'x' }),
+        ev('PrClosed', { headSha: 'h' }),
         ev('SyncRoundStarted', { merging: 'main', commit: 'c', start: 's', round: 1 }),
       ],
     ]) {
@@ -224,6 +227,66 @@ describe('archiveProject', () => {
     const r = await run(archiveProject('foo', 'removed/foo', HOME, f.port))
     expect(r.locksLeft).toEqual(['seed:foo:1'])
     expect(f.calls.some((c) => c.startsWith('deleteLock'))).toBe(false)
+  })
+})
+
+describe('archiveProject after the append', () => {
+  it('skips a source another removal moved between the two looks', async () => {
+    const f = fakePort([`${HOME}/foo`])
+    let looks = 0
+    const exists = f.port.exists
+    const port: ArchivePort = {
+      ...f.port,
+      exists: (p) =>
+        p === `${HOME}/foo` && ++looks === 2
+          ? Effect.sync(() => false)
+          : p === `${HOME}/removed/foo/foo`
+            ? Effect.succeed(true)
+            : exists(p),
+    }
+    const r = await run(archiveProject('foo', 'removed/foo', HOME, port))
+    expect(r.failure).toBeNull()
+    expect(r.skipped).toContain('foo')
+  })
+
+  it('chmods an env file already moved even when a later move fails', async () => {
+    const f = fakePort([`${HOME}/env/foo.env`, `${HOME}/repos/foo.git`])
+    const port: ArchivePort = {
+      ...f.port,
+      rename: (from, to) => (from.endsWith('foo.git') ? Effect.fail(new Error('EXDEV')) : f.port.rename(from, to)),
+    }
+    const r = await run(archiveProject('foo', 'removed/foo', HOME, port))
+    expect(r.failure?.at).toBe('repos/foo.git')
+    expect(r.moved).toEqual(['env/foo.env'])
+    expect(f.calls).toContain(`chmod ${HOME}/removed/foo/env/foo.env 600`)
+  })
+
+  it('reports errors from the chmod, the lock directory and a lock delete instead of throwing', async () => {
+    const env = `${HOME}/env/foo.env`
+    const a = fakePort([env])
+    const chmodFails: ArchivePort = { ...a.port, chmod: () => Effect.fail(new Error('EPERM')) }
+    const r1 = await run(archiveProject('foo', 'removed/foo', HOME, chmodFails))
+    expect(r1.moved).toEqual(['env/foo.env'])
+    expect(r1.failure?.why).toBe('EPERM')
+
+    const b = fakePort([], { 'add:foo': null })
+    const listFails: ArchivePort = { ...b.port, lockKeys: () => Effect.fail(new Error('EACCES')) }
+    expect((await run(archiveProject('foo', 'removed/foo', HOME, listFails))).failure?.why).toBe('EACCES')
+    const deleteFails: ArchivePort = { ...b.port, deleteLock: () => Effect.fail(new Error('EACCES')) }
+    expect((await run(archiveProject('foo', 'removed/foo', HOME, deleteFails))).failure?.at).toBe('lock add:foo')
+
+    const mkdirFails: ArchivePort = { ...b.port, mkdir: () => Effect.fail(new Error('EROFS')) }
+    const r4 = await run(archiveProject('foo', 'removed/foo', HOME, mkdirFails))
+    expect(r4.failure?.why).toBe('EROFS')
+    expect(r4.notMoved).toHaveLength(6)
+  })
+
+  it('leaves a lock that was taken after the check, because the delete is asked to refuse a held one', async () => {
+    const f = fakePort([], { 'decide:ticket-foo-7': null })
+    const taken: ArchivePort = { ...f.port, deleteLock: () => Effect.succeed('held' as const) }
+    const r = await run(archiveProject('foo', 'removed/foo', HOME, taken))
+    expect(r.locksLeft).toEqual(['decide:ticket-foo-7'])
+    expect(r.locksDeleted).toEqual([])
   })
 })
 

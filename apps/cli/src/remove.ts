@@ -3,7 +3,7 @@
  * every refusal (`removalCheck`, `removeProject`, `archiveProject`); this file holds the disk `ArchivePort` and what is
  * said. The env file's path is printed and its contents never are: nothing here can read it.
  */
-import { chmod, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readdir, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { lockDir, stateDir } from '@lingtai/env'
@@ -29,8 +29,9 @@ const LOCK_FILES = ['.lock', '.held', '.who', '.queue'] as const
 
 /** The real disk. `rename` is a rename and nothing else: `EXDEV` is a failure, never a copy. */
 export const diskArchivePort = (): ArchivePort => ({
+  // `lstat`: a dangling symlink is an entry that exists, and `rename` moves the link itself.
   exists: (path) =>
-    attempt(() => stat(path).then(() => true)).pipe(
+    attempt(() => lstat(path).then(() => true)).pipe(
       Effect.catchIf(
         (e) => (e as NodeJS.ErrnoException).code === 'ENOENT',
         () => Effect.succeed(false),
@@ -61,15 +62,22 @@ export const diskArchivePort = (): ArchivePort => ({
       ]),
     ),
   lockHolder: (key) => attempt(() => createFileLocker({ dir: lockDir() }).holder(key)),
+  // The lock is taken for the unlink, so nothing can acquire it between the holder check and the delete; a key that is
+  // held, or has somebody queued, is left whole.
   deleteLock: (key) =>
-    Effect.forEach(LOCK_FILES, (ext) =>
-      attempt(() => unlink(join(lockDir(), `${encodeURIComponent(key)}${ext}`))).pipe(
-        Effect.catchIf(
-          (e) => (e as NodeJS.ErrnoException).code === 'ENOENT',
-          () => Effect.void,
+    Effect.gen(function* () {
+      const taken = yield* attempt(() => createFileLocker({ dir: lockDir() }).tryLock(key, 'lingtai remove'))
+      if (!taken.ok) return 'held' as const
+      yield* Effect.forEach(LOCK_FILES, (ext) =>
+        attempt(() => unlink(join(lockDir(), `${encodeURIComponent(key)}${ext}`))).pipe(
+          Effect.catchIf(
+            (e) => (e as NodeJS.ErrnoException).code === 'ENOENT',
+            () => Effect.void,
+          ),
         ),
-      ),
-    ).pipe(Effect.asVoid),
+      ).pipe(Effect.ensuring(attempt(() => taken.lock.release()).pipe(Effect.ignore)))
+      return 'deleted' as const
+    }),
 })
 
 export interface RemoveOptions {

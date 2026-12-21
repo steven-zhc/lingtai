@@ -45,8 +45,11 @@ export interface ArchivePort {
   lockKeys(): Effect.Effect<readonly string[], Error>
   /** Who holds `key`, or null for nobody. Fails when it cannot tell. */
   lockHolder(key: string): Effect.Effect<string | null, Error>
-  /** Deletes the key's lock files. */
-  deleteLock(key: string): Effect.Effect<void, Error>
+  /**
+   * Deletes the key's lock files **while holding the lock itself**, so nothing can take it between the look and the
+   * unlink: `'held'` when somebody else has it (or is queued for it), and then nothing is touched.
+   */
+  deleteLock(key: string): Effect.Effect<'deleted' | 'held', Error>
 }
 
 /** What `removalCheck` found. */
@@ -244,10 +247,14 @@ export interface ArchiveReport {
  * `0600`, and deletes the project's lock files. Never overwrites a destination, never copies: a failure stops the
  * move and is reported, and a second run finishes it.
  *
- * The chmod is not tied to this run's rename: a run that died between the two leaves an env file at its destination
- * with its old mode, so it is applied whenever the file is there. A held lock is left whole and named (holder check
- * then unlink still has a window; what makes it enough is that the project is paused and removed, so nothing new
- * should take its keys).
+ * **Nothing here fails the Effect once the append is committed**: every error, wherever it happens, lands in
+ * `failure` so the caller can print what moved and what did not.
+ *
+ * The chmod is not tied to this run's rename and not to the later moves: an env file at its destination is set to
+ * `0600` whenever it is there, even when a later move failed, so archived secrets never stay readable.
+ *
+ * A lock is deleted by `port.deleteLock`, which takes the lock itself first: a lock taken between the check in
+ * `removalCheck` and here is `'held'` and left whole, and nobody can take it while its files are being unlinked.
  */
 export function archiveProject(
   project: string,
@@ -257,18 +264,28 @@ export function archiveProject(
 ): Effect.Effect<ArchiveReport, Error> {
   return Effect.gen(function* () {
     const root = join(home, archive)
-    yield* port.mkdir(root)
     const moved: string[] = []
     const skipped: string[] = []
     const entries = archiveEntries(project)
     let failure: ArchiveReport['failure'] = null
     let notMoved: string[] = []
-    for (const [i, rel] of entries.entries()) {
+    const fail = (at: string, e: Error) => {
+      failure ??= { at, why: e.message }
+    }
+
+    const made = yield* port.mkdir(root).pipe(Effect.match({ onFailure: (e) => e, onSuccess: () => null }))
+    if (made !== null) {
+      fail(archive, made)
+      notMoved = entries
+    }
+    for (const [i, rel] of made === null ? entries.entries() : []) {
       const from = join(home, rel)
       const to = join(root, rel)
       const step = Effect.gen(function* () {
         if (!(yield* port.exists(from))) return 'skipped' as const
         if (yield* port.exists(to)) {
+          // Another removal may have moved it between the two looks: a source that is gone is that, not a collision.
+          if (!(yield* port.exists(from))) return 'skipped' as const
           return yield* Effect.fail(new Error(`${to} already exists; ${from} left where it is`))
         }
         yield* port.mkdir(join(to, '..'))
@@ -276,7 +293,7 @@ export function archiveProject(
       })
       const outcome = yield* step.pipe(Effect.match({ onFailure: (e) => e, onSuccess: (r) => r }))
       if (outcome instanceof Error) {
-        failure = { at: rel, why: outcome.message }
+        fail(rel, outcome)
         notMoved = entries.slice(i)
         break
       }
@@ -285,26 +302,28 @@ export function archiveProject(
     }
 
     let envFile: string | null = null
-    if (failure === null) {
-      const env = join(root, 'env', `${project}.env`)
-      if (yield* port.exists(env)) {
-        yield* port.chmod(env, 0o600)
-        envFile = env
-      }
-    }
+    const env = join(root, 'env', `${project}.env`)
+    const chmodded = yield* port.exists(env).pipe(
+      Effect.flatMap((there) => (there ? port.chmod(env, 0o600).pipe(Effect.as(env)) : Effect.succeed(null))),
+      Effect.match({ onFailure: (e) => e, onSuccess: (r) => r }),
+    )
+    if (chmodded instanceof Error) fail(`chmod ${env}`, chmodded)
+    else envFile = chmodded
 
     const locksDeleted: string[] = []
     const locksLeft: string[] = []
     if (failure === null) {
-      const keys = yield* port.lockKeys()
-      for (const key of keys.filter((k) => lockKeyIsOf(k, project))) {
-        const who = yield* port
-          .lockHolder(key)
-          .pipe(Effect.match({ onFailure: () => 'unreadable', onSuccess: (w) => w }))
-        if (who !== null) locksLeft.push(key)
-        else {
-          yield* port.deleteLock(key)
-          locksDeleted.push(key)
+      const keys = yield* port.lockKeys().pipe(Effect.match({ onFailure: (e) => e, onSuccess: (k) => k }))
+      if (keys instanceof Error) fail('the lock directory', keys)
+      else {
+        for (const key of keys.filter((k) => lockKeyIsOf(k, project))) {
+          const result = yield* port.deleteLock(key).pipe(Effect.match({ onFailure: (e) => e, onSuccess: (r) => r }))
+          if (result instanceof Error) {
+            fail(`lock ${key}`, result)
+            break
+          }
+          if (result === 'deleted') locksDeleted.push(key)
+          else locksLeft.push(key)
         }
       }
     }
