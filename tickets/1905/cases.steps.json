@@ -1,0 +1,137 @@
+[
+  {
+    "hash": "648c761e2cadb69dcf04d13b9bff215c0df7753ef745817b7b6c0efa4fc3ebc1",
+    "sentence": "Open /docs/acceptance.",
+    "step": "do: open /docs/acceptance"
+  },
+  {
+    "hash": "e5a045189a9f65f05bb7fccb4c680c22f9ecadfb5b32248cbddff8b8e521b139",
+    "sentence": "Check that the page says \"When a case is red\".",
+    "step": "check: the page contains \"When a case is red\""
+  },
+  {
+    "hash": "45f55b59a55ec6118fcf30bc06119fea8ede617c1db29f9722452d6877245424",
+    "sentence": "Check that the page says \"copy list\".",
+    "step": "check: the page contains \"copy list\""
+  },
+  {
+    "hash": "8375b186a266c6303c62549034e3fba9449dabf1792615c4934b36d15154f918",
+    "sentence": "Check that the page does not say \"sold-out\".",
+    "step": "check: the page does not contain \"sold-out\""
+  },
+  {
+    "hash": "d5575e06e684fb78db25603354a047e84dd643edb9767f193b5720690a4549fd",
+    "sentence": "Check that the page does not say \"Dune\".",
+    "step": "check: the page does not contain \"Dune\""
+  },
+  {
+    "hash": "a846c689b31debb68cfe0b3b55b374feba6aafd034d7cfc9fcb385db55895763",
+    "sentence": "Check that the heading \"When a case is red\" is on the page.",
+    "step": "check: the heading \"When a case is red\" = \"When a case is red\""
+  },
+  {
+    "hash": "dd4f3224c044d9e001b82c7ad574f3b022d65f14cf7a73382428641afe230bd6",
+    "sentence": "Check that the page says \"acceptance-red\".",
+    "step": "check: the page contains \"acceptance-red\""
+  },
+  {
+    "hash": "67d04ea17cba3bfdc4ec628375700bfc20b96631118253b61d72d7a0202b19e0",
+    "sentence": "Check that the page says \"code\".",
+    "step": "check: the page contains \"code\""
+  },
+  {
+    "hash": "3f77c5db04e66ffcc06a3615cfda41887127ec24479abb0bf1be71b15ffe45ff",
+    "sentence": "Check that the page says \"cases\".",
+    "step": "check: the page contains \"cases\""
+  },
+  {
+    "hash": "49f9281e15156fc077a15fc2b6a506744c6398e1ba86b32c6eff4c1f899fc3fd",
+    "sentence": "Check that the page says \"tooling\".",
+    "step": "check: the page contains \"tooling\""
+  },
+  {
+    "hash": "8c40ac3add74ebbb9795f5f9e833ac8165e829104736cada29c9faf4b94e1a3c",
+    "sentence": "Check that the page says \"flaky\".",
+    "step": "check: the page contains \"flaky\""
+  },
+  {
+    "hash": "48d54e91bd7b23b22034f0e2703bcc04fd38121d80c216343ef4e76e55c43670",
+    "sentence": "Click the \"Express\" tab of the project choice block.",
+    "step": "do: click the \"Express\" tab of the project choice block"
+  },
+  {
+    "hash": "f3ab7c529f1c0bb0eb52ecc4a88da401739de3e8398fcae4547293566a4c934d",
+    "sentence": "Check that the page says \"An overdue copy is first, red, and says Overdue\".",
+    "step": "check: the page contains \"An overdue copy is first, red, and says Overdue\""
+  },
+  {
+    "hash": "6b8cd7b719b443552665d673145b3306d9e2c84b5d6b113a345fa99b8b5c110b",
+    "sentence": "Check that the page says \"Overdue Copy\".",
+    "step": "check: the page contains \"Overdue Copy\""
+  },
+  {
+    "hash": "a97c2f1a009253541aaada6aaea17c4cf6bdd1fbc5286c29676c42920c459e89",
+    "sentence": "Check that the page says \"2020-01-15\".",
+    "step": "check: the page contains \"2020-01-15\""
+  },
+  {
+    "hash": "17bd845d0a2f2dd36d3d2e80bdb623cd763bca546e03f377d25b4c6a141d844c",
+    "sentence": "Check that the page says \"2099-12-31\".",
+    "step": "check: the page contains \"2099-12-31\""
+  },
+  {
+    "hash": "49b5a63f8f7c40b2efdd7c8e5e2f488ea887b100946229e3944a05683fb829c9",
+    "sentence": "Click the \"Django\" tab of the project choice block.",
+    "step": "do: click the \"Django\" tab of the project choice block"
+  },
+  {
+    "hash": "13b6811dd01a36aef69bee21eb112eb758200ce40432d46d74800e9b95a31864",
+    "sentence": "Check that the page says \"A book with some copies available says how many\".",
+    "step": "check: the page contains \"A book with some copies available says how many\""
+  },
+  {
+    "hash": "092868a4b4d2a0e8225593343ef971ecf2418ae4f9953b60c8cacd147f84a0a7",
+    "sentence": "Check that the page says \"given:\".",
+    "step": "check: the page contains \"given:\""
+  },
+  {
+    "hash": "84e6a118810aed9715823048ce117fa7687381aa101f955d7a4336e53bed3656",
+    "sentence": "Check that the page says \"verify run --env\".",
+    "step": "check: the page contains \"verify run --env\""
+  },
+  {
+    "hash": "2c1dc3cfbd1b90723d9cbaa8331b4e8cdf689b37eb6960b9e58e80ffb72e3353",
+    "sentence": "Check that the page says \"sandbox.required: true\".",
+    "step": "check: the page contains \"sandbox.required: true\""
+  },
+  {
+    "hash": "846982d6cba1c6f6452f53ade1c12d95e809dab60848d305a4810b37b1d2d266",
+    "sentence": "Check that the page says \"verify:\".",
+    "step": "check: the page contains \"verify:\""
+  },
+  {
+    "hash": "a9ad131c90164a078f7d73c077413aa9747ea2369685dc0cdf492ae4fde7d8d7",
+    "sentence": "Check that the page says \"acceptance: claude-code\".",
+    "step": "check: the page contains \"acceptance: claude-code\""
+  },
+  {
+    "hash": "36644a089a2a255695735b8a94899fcaaecc1e2e0fa69df22176c68933a7da4f",
+    "sentence": "Check that the page says \"verify: web\".",
+    "step": "check: the page contains \"verify: web\""
+  },
+  {
+    "hash": "174ac5ce121f27023e0e6ccc1d5e6f2cb68aefdc3c93c1626017db13179fc35a",
+    "sentence": "Check that the page says \"judge: claude-code\".",
+    "step": "check: the page contains \"judge: claude-code\""
+  },
+  {
+    "hash": "f46d086720fddbf41d643448075116f26197abd3ed7e00d0c4bd7b97b0eb8b11",
+    "sentence": "Check that the page says \"when: acceptance-red\".",
+    "step": "check: the page contains \"when: acceptance-red\""
+  },
+  {
+    "hash": "7b067a02798f1d9b19d4fa353dc8b91f816a01a5d7c71a1acd08bd07408e4ad6",
+    "sentence": "Look at the drawing of a sentence being translated into steps: does it show a sentence about LocalLibrary's copy list rather than a bookstore shelf?",
+    "step": "look: does the drawing of a sentence being translated into steps show a sentence about LocalLibrary's copy list rather than a bookstore shelf?"
+  }
+]

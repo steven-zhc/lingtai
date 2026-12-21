@@ -2036,3 +2036,63 @@ footer.foot a {
     transform: translateX(-50%);
   }
 }
+
+/* The example-project tabs (#1890): with scripts, the attribute the block's
+   inline script (or adoptProject, after a client navigation) set on <html> decides which part shows and which tab is lit, so a remembered
+   Django never flashes Express; without scripts, the radios decide. */
+.project-tabs {
+  margin: 20px 0;
+}
+.project-tabs .shell-tab-list {
+  align-items: flex-end;
+}
+.project-tabs .shell-tab-list label {
+  font-family: var(--sans);
+  font-size: 13.5px;
+}
+.project-tabs .shell-tab-list label small {
+  font: 400 11px var(--mono);
+  color: var(--muted);
+  margin-left: 6px;
+}
+.project-tabs .holds {
+  margin-left: auto;
+  padding: 0 2px 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.project-tabs .pv > :first-child {
+  margin-top: 12px;
+}
+.project-tabs pre {
+  margin-top: 8px;
+}
+.project-tabs > .pv[data-p='django'] {
+  display: none;
+}
+html[data-project='django'] .project-tabs > .pv[data-p='express'] {
+  display: none;
+}
+html[data-project='django'] .project-tabs > .pv[data-p='django'] {
+  display: block;
+}
+html[data-js][data-project='express'] .project-tabs label:has(input[value='express']),
+html[data-js][data-project='django'] .project-tabs label:has(input[value='django']) {
+  color: var(--accent-ink);
+  border-bottom-color: var(--accent);
+}
+html[data-js][data-project='express'] .project-tabs label:has(input[value='django']),
+html[data-js][data-project='django'] .project-tabs label:has(input[value='express']) {
+  color: var(--muted);
+  border-bottom-color: transparent;
+}
+html[data-js][data-project='express'] .project-tabs label:has(input[value='django']):hover,
+html[data-js][data-project='django'] .project-tabs label:has(input[value='express']):hover {
+  color: var(--ink);
+}
+html:not([data-js]) .project-tabs:has(input[value='django']:checked) > .pv[data-p='express'] {
+  display: none;
+}
+html:not([data-js]) .project-tabs:has(input[value='django']:checked) > .pv[data-p='django'] {
+  display: block;
+}

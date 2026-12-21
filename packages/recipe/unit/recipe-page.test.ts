@@ -13,12 +13,15 @@ import { resolveSource } from '../src/resolve.ts'
 const page = fileURLToPath(new URL('../../../doc/recipe.md', import.meta.url))
 
 describe('doc/recipe.md', () => {
-  it('opens with a recipe that resolves, held at proposed and checked at build', async () => {
+  it('opens with a recipe that resolves, judged at proposed and checked at build', async () => {
     const text = await readFile(page, 'utf8')
     const fence = /```yaml\n([\s\S]*?)```/.exec(text)
     expect(fence, 'the page has no yaml excerpt').not.toBeNull()
     const { recipe } = resolveSource(fence![1]!, 'doc/recipe.md', 'doc/recipe.md')
-    expect(recipe.steps.proposed.some((a) => 'human' in a)).toBe(true)
-    expect(recipe.steps.build.filter((a) => 'run' in a)).toHaveLength(2)
+    expect(recipe.steps.proposed.some((a) => 'judge' in a && a.when === 'acceptance-red')).toBe(true)
+    expect(recipe.steps.design.some((a) => 'ticket' in a)).toBe(true)
+    expect(recipe.steps.implement.some((a) => 'acceptance' in a)).toBe(true)
+    expect(recipe.steps.build.filter((a) => 'run' in a)).toHaveLength(1)
+    expect('verify' in recipe.steps.build.at(-1)!).toBe(true)
   })
 })

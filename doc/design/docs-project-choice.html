@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Option A — tabs on every block</title>
+<script>
+/* What the real page would inline in <head>: read the stored choice before
+   the first paint, so a reader who chose Django never sees Express flash. */
+(function () {
+  var KEY = 'lingtai.project', v = null;
+  try { v = localStorage.getItem(KEY); } catch (e) {}
+  if (v !== 'express' && v !== 'django') v = 'express';   // a value that names no tab is not trusted
+  document.documentElement.dataset.js = '';
+  document.documentElement.dataset.project = v;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../apps/board/src/app/globals.css">
+<link rel="stylesheet" href="../../apps/site/src/app/site.css">
+<link rel="stylesheet" href="../../apps/site/src/app/home.css">
+<style>
+html { --font-sans: 'IBM Plex Sans'; --font-mono: 'IBM Plex Mono'; }
+:root { --mark: url("../../apps/site/public/logo.png"); }
+@media (prefers-color-scheme: dark) { :root { --mark: url("../../apps/site/public/logo-dark.png"); } }
+/* which variant shows: with scripts, the stored choice on <html>; default Express */
+.pv[data-p='django'] { display: none; }
+html[data-project='django'] .pv[data-p='express'] { display: none; }
+html[data-project='django'] .pv[data-p='django'] { display: block; }
+/* mock-only note: not part of the design */
+.mock-note { position: fixed; right: 16px; bottom: 16px; z-index: 50; width: 300px;
+  background: #fffbe6; color: #3a3000; border: 1px dashed #b8860b; border-radius: 4px;
+  padding: 10px 12px; font: 12px/1.5 var(--sans); box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+.mock-note b { display: block; margin-bottom: 4px; }
+.mock-note button { font: 12px var(--sans); margin: 6px 6px 0 0; padding: 2px 8px; cursor: pointer; }
+.mock-note code { font-size: 11px; }
+
+.project-tabs { margin: 20px 0; }
+.project-tabs .shell-tab-list { align-items: flex-end; }
+.project-tabs .shell-tab-list label { font-family: var(--sans); font-size: 13.5px; }
+.project-tabs .shell-tab-list label small { font: 400 11px var(--mono); color: var(--muted); margin-left: 6px; }
+.project-tabs .holds { margin-left: auto; padding: 0 2px 8px; font-size: 11px; color: var(--muted); }
+.project-tabs .pv > p:first-child { margin-top: 12px; }
+.project-tabs pre { margin-top: 8px; }
+/* scripts off: the radios alone decide */
+html:not([data-js]) .project-tabs:has(input[value='django']:checked) .pv[data-p='express'] { display: none; }
+html:not([data-js]) .project-tabs:has(input[value='django']:checked) .pv[data-p='django'] { display: block; }
+</style>
+</head>
+<body>
+<header class="bar"><a class="brand" href="#"><span class="mark" aria-hidden="true"></span>Lingtai</a><details class="docs-menu"><summary>Docs</summary></details><span class="spacer"></span><a href="#">中文</a><a href="#">GitHub</a></header>
+<main><div class="wrap doc-wrap"><section style="padding-top:32px"><p class="kicker"><a href="#">Documentation</a></p>
+<div class="doc-layout">
+<nav class="doctree" aria-label="Documentation"><details open=""><summary>The book</summary><ul><li><a href="#">1 · Tutorial</a></li><li><a href="#">2 · Team mode</a></li><li><a href="#">3 · Connect GitHub</a></li><li><a href="#">4 · Concepts</a></li><li><a href="#">5 · The board</a></li><li><a href="#">6 · Writing a ticket</a></li><li><a href="#">7 · When something fails</a></li><li><a href="#">8 · Recipe</a></li><li><a href="#">9 · Acceptance</a></li><li><a href="#" aria-current="page">10 · Seeds</a></li><li><a href="#">11 · One ticket, start to finish</a></li><li><a href="#">12 · Checks and spend</a></li><li><a href="#">13 · Safety</a></li></ul></details><details><summary>Reference</summary><ul><li><a href="#">CLI</a></li></ul></details><details><summary>Plugins</summary><ul><li><a href="#">Plugins</a></li></ul></details></nav>
+<article><div class="prose">
+<h1>Seeds</h1>
+<p class="subtitle"><em>The data a test needs, made from one sentence</em></p>
+
+<p>The hardest part of an end-to-end test is often not the test but the data before it. A page in a
+<a href="#">case</a> that shows <em>a book with two copies on loan</em> needs an author, that book and its
+copies in the database first, all agreeing with each other.</p>
+<h2 id="start-the-example">Start the example<a class="anchor" href="#start-the-example">#</a></h2>
+<p>This chapter uses the LocalLibrary you chose in the tutorial. Clone it and register it:</p>
+<form class="shell-tabs project-tabs"><fieldset class="shell-tab-list"><legend class="visually-hidden">Choose your example project</legend><label><input type="radio" name="proj-1" value="express" data-project-radio checked><span>Express<small>Node · MongoDB</small></span></label><label><input type="radio" name="proj-1" value="django" data-project-radio ><span>Django<small>Python · SQLite</small></span></label><span class="holds">Your choice holds on every page</span></fieldset><div class="pv" data-p="express"><p>Node 26 and npm. The app keeps its data in an in-memory MongoDB, so there is nothing else to install.</p>
+<pre><code class="hljs language-sh">git clone https://github.com/steven-zhc/express-locallibrary-tutorial.git
+cd express-locallibrary-tutorial
+npm ci
+lingtai init --local .
+</code></pre></div><div class="pv" data-p="django"><p>Python 3.12. The app keeps its data in a SQLite file beside it, so there is nothing else to install.</p>
+<pre><code class="hljs language-sh">git clone https://github.com/steven-zhc/django-locallibrary-tutorial.git
+cd django-locallibrary-tutorial
+python -m venv .venv &amp;&amp; . .venv/bin/activate
+pip install -r requirements.txt
+lingtai init --local .
+</code></pre></div></form>
+<h2 id="one-kind-of-data-one-seed">One kind of data, one seed<a class="anchor" href="#one-kind-of-data-one-seed">#</a></h2>
+<p>A seed is a folder with a <code>SEED.md</code>. It says which kind of data it makes, and two commands:
+how to make it and how to tell it was made. Both can be any command, so the scripts your project already
+has are used as they are.</p>
+<form class="shell-tabs project-tabs"><fieldset class="shell-tab-list"><legend class="visually-hidden">Choose your example project</legend><label><input type="radio" name="proj-2" value="express" data-project-radio checked><span>Express<small>Node · MongoDB</small></span></label><label><input type="radio" name="proj-2" value="django" data-project-radio ><span>Django<small>Python · SQLite</small></span></label><span class="holds">Your choice holds on every page</span></fieldset><div class="pv" data-p="express"><p>The command creates the book through the app's own form, as a person would:</p>
+<pre><code class="hljs language-sh">---
+name: book
+description: A book by one author, with no copies yet.
+needs: [author]
+params:
+  title: the book's title, for example The Dispossessed
+run: node seeds/book/make.ts
+taken-if: node seeds/book/taken.ts
+---
+
+<span class="hljs-comment"># make.ts posts the form:</span>
+curl -s -X POST localhost:3000/catalog/book/create \
+  --data-urlencode "title=$title" --data-urlencode "author=$author_id"
+</code></pre></div><div class="pv" data-p="django"><p>The command creates the book through the ORM, in <code>manage.py shell</code>:</p>
+<pre><code class="hljs language-sh">---
+name: book
+description: A book by one author, with no copies yet.
+needs: [author]
+params:
+  title: the book's title, for example The Dispossessed
+run: python seeds/book/make.py
+taken-if: python seeds/book/taken.py
+---
+
+<span class="hljs-comment"># make.py runs, in manage.py shell:</span>
+Book.objects.create(title=os.environ[<span class="hljs-string">"title"</span>],
+                    author=Author.objects.get(pk=author_id))
+</code></pre></div></form>
+<p><code>needs:</code> lists the seeds that must run first: <code>book</code> needs <code>author</code>,
+and <code>copy</code> needs <code>book</code>. All the seeds together are the application's data model, and one that runs.</p>
+<h2 id="try-one">Try one<a class="anchor" href="#try-one">#</a></h2>
+<p>The command is the same for both projects, so it is not a choice block:</p>
+<pre><code class="hljs language-sh">lingtai seed run <span class="hljs-string">"a book with two copies on loan"</span>
+</code></pre>
+<p>It starts a fresh environment, runs the chain, says made or skipped for each seed, and leaves the
+application at that state until Ctrl+C.</p>
+<h2 id="next">Next<a class="anchor" href="#next">#</a></h2>
+<p>Next: <a href="#">One ticket, start to finish</a> — the same project, from issue to merge.</p>
+</div>
+<nav class="source" aria-label="Chapters" style="display:flex;justify-content:space-between;gap:16px"><span><a href="#">← 9 · Acceptance</a></span><span><a href="#" id="next-link">11 · One ticket, start to finish →</a></span></nav>
+</article>
+<nav class="contents" aria-label="Contents"><p class="kicker">Contents</p><ul><li><a href="#start-the-example">Start the example</a></li><li><a href="#one-kind-of-data-one-seed">One kind of data, one seed</a></li><li><a href="#try-one">Try one</a></li><li><a href="#next">Next</a></li></ul></nav>
+</div></section></div></main>
+<footer class="foot"><div class="wrap foot-layout"><p><b>Lingtai runs on one machine of yours.</b> It keeps its state in a local SQLite file by default, alongside a clone of each repository it manages and the agent processes it starts.</p><p><b>Built in the open.</b> Source, releases, and issues live on <a class="link" href="#">GitHub</a>.</p></div></footer>
+<div class="mock-note"><b>MOCK — Option A — tabs on every block</b><p style="margin:0">每个块自带 Express / Django 标签页（与 shell tabs 同款）。点任一块的标签，本页所有块一起切换，并记住到其他页面。</p><div>Stored choice: <code id="mock-state"></code></div><button id="mock-reload">Reload (= open another page)</button><button id="mock-reset">Clear choice</button></div>
+<script>
+function choose(p) {
+  try { localStorage.setItem('lingtai.project', p); } catch (e) {}
+  document.documentElement.dataset.project = p;
+  document.querySelectorAll('input[data-project-radio]').forEach(function (r) { r.checked = r.value === p; });
+  var s = document.getElementById('mock-state'); if (s) s.textContent = p;
+}
+document.querySelectorAll('input[data-project-radio]').forEach(function (r) {
+  r.checked = r.value === document.documentElement.dataset.project;
+  r.addEventListener('change', function () { if (r.checked) choose(r.value); });
+});
+document.querySelectorAll('[data-choose]').forEach(function (b) {
+  b.addEventListener('click', function (e) { e.preventDefault(); choose(b.dataset.choose); });
+});
+document.getElementById('mock-state').textContent = document.documentElement.dataset.project;
+document.getElementById('mock-reset').addEventListener('click', function () {
+  try { localStorage.removeItem('lingtai.project'); } catch (e) {} location.reload();
+});
+document.getElementById('mock-reload').addEventListener('click', function () { location.reload(); });
+</script>
+</body></html>

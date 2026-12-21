@@ -10,43 +10,75 @@ Lingtai's acceptance holds one standard: the ticket.
 
 When a case goes red, either the code is wrong or the case is. If whoever writes the code may also change the cases, there is always a way to turn red into green.
 
-The implementer may not edit the cases. If it thinks a step is wrong, all it can do is mark the step `Disputed` and send it to the cases agent. The cases agent may keep the step or change it, but a line it changes must quote the ticket word for word; a quote that does not match is refused.
-
-The spec comes only from the ticket. The code never rewrites it.
+The implementer may not edit the cases. If it thinks a line is wrong, all it can do is mark it `Disputed`; the judge rules again with that objection. A cases agent that changes a line must quote the ticket word for word, or the change is refused.
 
 ## The one setting the test cannot see the answer
 
-At `implement`, the cases agent starts beside the implementer. It reads the ticket and never sees the code. It turns each use case into steps that can run, in `tickets/<n>/cases.md`. The expected values are derived from the ticket, so a wrong implementation does not make the cases wrong with it.
+At `implement`, the cases agent starts beside the implementer. It reads the ticket and never sees the code, so a wrong implementation does not make the cases wrong with it.
 
 ![The implementer and the cases agent both start from the ticket, with a wall between them; at build the cases run against the code in a real browser.](img/acceptance-roles.svg)
 
 ## Use cases are plain words in the ticket
 
-A `feature` ticket carries a `## Use cases` section: what a person does on a page and what they see, such as *a sold-out book sits last on the shelf, and its sold out badge is grey, not red*. No selectors, no assertions, and no `given:`, `do:`, `check:` or `look:` lines: deriving those is the cases agent's job. [Tickets](tickets.md) says how to write them.
+A `feature` ticket carries a `## Use cases` section: what a person does on a page and what they see. No selectors, no assertions, and no `given:` lines: the cases agent writes those. [Tickets](tickets.md) says how.
 
 ## A case, walked through
 
-From that use case, the cases agent writes:
+The agent writes each use case as plain sentences in `tickets/<n>/cases.md`: only `given:` keeps its word, and a [seed](seeds.md) makes that data. Lingtai translates every sentence to one of four kinds of step in `cases.steps.json`: make data, act, check a value, or have a model look at a screenshot.
+
+![A use case in LocalLibrary's ticket becomes plain sentences, translated to four kinds of step: given, do, check and look.](img/acceptance-sentence.svg)
+
+Write a date far from today, fixed: never today's or a relative one. The Express ticket said *last month* and *next week*; its case says 2020 and 2099, so it stays true.
+
+<!-- site: project -->
+
+**Express**
+
+The use case: *with two copies on loan, one due back next week and one due last month, the copy list shows the overdue one first, in red, saying Overdue.*
 
 ```markdown
-## UC1: a sold-out book sits last on the shelf, with a muted badge
-- given: book —— store "corner", "Dune" in stock and "Emma" sold out
-- do: open /shelf
-- check: the title of the last book on the shelf = "Emma"
-- check: the badge on Emma's card = "sold out"
-- look: Emma's card is told apart from Dune's at a glance by a muted "sold out" badge
+## UC1: An overdue copy is first, red, and says Overdue
+- given: bookinstance —— a copy of the book Foundation by Isaac Asimov with imprint Upcoming Copy, status Loaned, due back 2099-12-31, which is far in the future.
+- given: bookinstance —— a copy of the book Foundation by Isaac Asimov with imprint Overdue Copy, status Loaned, due back 2020-01-15, which is long past.
+- Open /catalog/bookinstances.
+- Check that the first line of the copy list contains "Overdue Copy".
+- Check that the first line of the copy list says "Overdue".
+- Look at the first line of the copy list: is it red?
+- Look at the line of the copy list containing "Upcoming Copy": is it not red?
+- Check that the line of the copy list containing "Upcoming Copy" does not say "Overdue".
 ```
 
-A case is one heading and one line per step:
+**Django**
 
-- `given:` says in a sentence what data the page needs, and a [seed](seeds.md) makes it.
-- `do:` acts on the page: open it, click, type.
-- `check:` asserts a value; a wrong one is red.
-- `look:` has a model read the screenshot and say whether the page reads right. It is reported as an observation and never fails the case.
+The use case: *a book with three copies, two available and one on loan, says how many are available on its page.*
 
-![A use case in the ticket becomes four kinds of line in cases.md: given, do, check and look.](img/acceptance-sentence.svg)
+```markdown
+## UC1: A book with some copies available says how many
+- given: bookinstance —— a copy of the book Foundation by Isaac Asimov (genre Science Fiction), imprint "Gnome Press 1951", status Available.
+- given: bookinstance —— a second copy of Foundation by Isaac Asimov (genre Science Fiction), imprint "Panther 1960", status Available.
+- given: bookinstance —— a third copy of Foundation by Isaac Asimov (genre Science Fiction), imprint "Bantam 1991", status On loan, due back 2027-02-01.
+- Open /.
+- Click the link to the list of all books.
+- Click the title "Foundation" in the list of books.
+- Check that the page says "2 of 3 copies available".
+- Check that the page does not say "Next one back".
+- Look at the page: is the line "2 of 3 copies available" above the heading "Copies" and the list of copies?
+```
 
-At `build` Lingtai starts the application and runs every step in a real browser. All green, and the change moves on. A red buys a fix round, and the fixer's brief quotes the failed step. Before it refuses, the red is run once more in a fresh environment.
+<!-- /site: project -->
+
+At `build` Lingtai starts the application and runs every line in a real browser. All green, and the change moves on.
+
+## When a case is red
+
+A red is `acceptance-red`. A judge declared in the recipe gives each failed line one cause:
+
+- `code`: the implementer fixes it.
+- `cases`: the cases agent changes the line.
+- `tooling`: no agent, and the attempt goes on. A seed's fault is filed as a held bug in your own project, for you to repair; any other is filed in Lingtai's repository, or elsewhere only marked as a Lingtai issue.
+- `flaky`: the cases run once more.
+
+With no judge declared, both agents go round, as for any red. [One ticket, start to finish](tutorial/index.md) walks a real one.
 
 ## spec and brief
 
@@ -57,25 +89,42 @@ At `build` Lingtai starts the application and runs every step in a real browser.
 
 A label you put on the ticket wins over this rule.
 
-An environment that will not start, or a missing Chromium, is not red: it goes to a person and buys no round. A pause or the day's ceiling mid-run judges nothing, and the ticket goes back to the queue.
+An environment that will not start, or a missing Chromium, is not red: it goes to a person and buys no round.
 
 ## Running it outside a pass
 
-`lingtai verify run <cases.md>` runs a file without a pass. Give it `--base <url>` for an app you started, or `--env <name>` to start the recipe's environment. It writes Allure results, a screenshot per step and a `trace.zip`.
+`lingtai verify run <cases.md>` runs a file without a pass, and exits 1 when a case is red. It writes Allure results, a screenshot per step and a `trace.zip`.
 
-By hand no seed is declared, so a `given:` line is broken and `check: style` steps are skipped. Reach the state with `lingtai seed run "<sentence>"` first, then run cases that carry no `given:`.
+- `--env <name>` starts the recipe's environment and runs each `given:` line's seed, as a pass does.
+- `--base <url>` takes an app you started: a `given:` line fails there and names `--env`.
 
 ## Turning it on
 
-Three pieces, all in the recipe:
+Three recipe lines; setup writes none of them:
 
-- write `verify: web` as the last action at `build:`, after the `run:` checks, so a red unit test saves the cases' cost;
-- write `acceptance: claude-code` beside the `agent:` at `implement:`;
-- declare an environment named `web` under `verify.environments`: how to set it up, start it and tell it is ready.
+```yaml
+steps:
+  implement:
+    - name: cases
+      acceptance: claude-code
+  build:
+    - name: acceptance
+      verify: web
+  proposed:
+    - name: judge
+      judge: claude-code
+      when: acceptance-red
+```
 
-`lingtai verify init` drafts the environment and writes it only on your yes, keeping a backup. `lingtai verify install` fetches Chromium ahead of time. The shapes are in [`verify:`](plugins/verify.md) and [`acceptance:`](plugins/acceptance.md).
+Once, for the browser, the environment and the seeds (a `seed write` per kind of data):
 
-`verify:` runs outside [the sandbox](safety.md), so a recipe with `sandbox.required: true` that names it is refused. Evidence and cost are in [Checks and spend](checks-and-spend.md).
+```sh
+lingtai verify install
+lingtai verify init
+lingtai seed write "<a kind of data>"
+```
+
+`verify:` runs outside [the sandbox](safety.md), as every `run:` does, and `sandbox.required: true` does not refuse it: that setting promises only that no *agent* runs unsandboxed. Shapes: [`verify:`](plugins/verify.md), [`acceptance:`](plugins/acceptance.md). Cost: [Checks and spend](checks-and-spend.md).
 
 ## Next
 
