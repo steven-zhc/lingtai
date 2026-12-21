@@ -142,7 +142,7 @@ same thing, and a step with nothing declared runs its built-in default:
 | `implement` | one agent, on `runtime.agent` |
 | `merge` | lands the branch on the landing branch |
 | `prepared`, `design`, `build`, `review`, `end` | nothing runs |
-| `proposed` | a red build goes back for a fix; findings, a moved base and a request for input wait for a person, who may stop it before `merge` |
+| `proposed` | a red build goes back for a fix, and a moved base is merged in and checked again, unasked; findings, a conflict and a request for input wait for a person. Otherwise it lands unattended |
 
 - **Writing anything at a step replaces its default.** A `run:` under `merge:`
   also means the landing is no longer there.
