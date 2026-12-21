@@ -120,7 +120,9 @@ warm, 538 ms cold and up to 3.3 s on a busy machine.
    ([0100](0100-one-append-only-log.md) §5) therefore needs no step for snapshots,
    and a forgotten one cannot return a pre-reset state (a pause, a standing
    shutdown). A restore of the same events keeps them usable, which is right: it
-   is the same log.
+   is the same log. A snapshot whose stream version is at or before its
+   project's latest `ProjectRemoved` is void the same way
+   ([0128](0128-the-project-aggregate-holds-every-project-fact.md) §9).
 
 9. **Snapshots live beside the log, in every store, and are disposable.** One
    table, `stream_snapshots`, in the same database as `events`, created on first
