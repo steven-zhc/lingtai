@@ -139,4 +139,29 @@ describe('a ticket closed outside while it waits on a person', () => {
     const { store } = await seed(40, { blocked: true })
     expect(await sweep(store, { waiting: Effect.fail(new Error('down')) }).run()).toEqual([])
   })
+
+  it('logs and goes on to the next candidate when a stream read rejects (a defect, not a typed failure)', async () => {
+    const { store, id } = await seed(41, { blocked: true })
+    const real = store.read.bind(store)
+    let reads = 0
+    const flaky = {
+      ...store,
+      read: async (stream: string, ...rest: never[]) => {
+        if (++reads === 1) throw new Error('connection reset')
+        return real(stream, ...rest)
+      },
+    } as typeof store
+    const s = sweep(flaky, { waiting: Effect.succeed([40, 41]), close: unlocked(store) })
+
+    expect(await s.run()).toEqual([41])
+    expect(s.lines.join('\n')).toContain('#40 left as it was — connection reset')
+    expect(await types(store, id)).toContain('TicketClosed')
+  })
+
+  it('closes nothing, and does not fail, when the waiting list rejects', async () => {
+    const { store } = await seed(40, { blocked: true })
+    const s = sweep(store, { waiting: Effect.promise(() => Promise.reject(new Error('db down'))) })
+    expect(await s.run()).toEqual([])
+    expect(s.lines.join('\n')).toContain('could not read what is waiting — db down')
+  })
 })

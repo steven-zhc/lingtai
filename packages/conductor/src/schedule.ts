@@ -260,7 +260,9 @@ export function runQueue(options: ScheduleOptions): Effect.Effect<ScheduleResult
           source: options.discovery ?? options.client,
           reason: selectionOf(options.recipe).tickets === 'db' ? 'closed in the ticket table' : 'closed on GitHub',
           state: options.project,
-          client: options.client,
+          // A look, not a wait (0126 §2): a rate limit here fails the close's label sync and the sweep moves on,
+          // where `client` would sleep and hold every later project's schedule.
+          client: options.discovery ?? options.client,
           ...(options.store === undefined ? {} : { store: options.store }),
           log,
         })

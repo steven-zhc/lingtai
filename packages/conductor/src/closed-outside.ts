@@ -1,6 +1,6 @@
 import { type ProjectState, reduceTicket, ticketStream } from '@lingtai/domain'
 import { type EventStore, eventStore } from '@lingtai/event-store'
-import { Effect } from 'effect'
+import { Cause, Effect } from 'effect'
 
 import { closeEffect, type CloseOptions, type CloseOutcome } from './close.ts'
 import type { TicketSource } from './discover.ts'
@@ -47,9 +47,9 @@ export function sweepClosedOutside(options: SweepClosedOutsideOptions): Effect.E
     const listed = new Set(options.listed)
 
     const waiting = yield* options.waiting.pipe(
-      Effect.catch((error: unknown) => {
+      keepGoing((error) => {
         say(`closed outside: could not read what is waiting — ${whyOf(error)}`)
-        return Effect.succeed<readonly number[]>([])
+        return []
       }),
     )
     const closedNow: number[] = []
@@ -76,9 +76,9 @@ export function sweepClosedOutside(options: SweepClosedOutsideOptions): Effect.E
           say(`closed outside: #${issue} not closed (${outcome.reason ?? 'refused'}) — ${outcome.detail}`)
         return outcome.ok
       }).pipe(
-        Effect.catch((error: unknown) => {
+        keepGoing((error) => {
           say(`closed outside: #${issue} left as it was — ${whyOf(error)}`)
-          return Effect.succeed(false)
+          return false
         }),
       )
       if (done) {
@@ -89,6 +89,21 @@ export function sweepClosedOutside(options: SweepClosedOutsideOptions): Effect.E
     return closedNow
   })
 }
+
+/**
+ * A failure of any kind — typed or a defect — answered with `onError`, an interruption let through. The store's reads
+ * and the projection's arrive as defects (`Effect.promise`), which `Effect.catch` would let abort the whole sweep.
+ */
+const keepGoing =
+  <B>(onError: (error: unknown) => B) =>
+  <A, E>(self: Effect.Effect<A, E>): Effect.Effect<A | B> =>
+    self.pipe(
+      Effect.catchCause((cause): Effect.Effect<B> =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.failCause(cause as Cause.Cause<never>)
+          : Effect.succeed(onError(Cause.squash(cause))),
+      ),
+    )
 
 function whyOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
