@@ -21,6 +21,7 @@ export const projectState = (name = 'repo', owner: string | null = null): Projec
   fromSha: 'sha',
   refused: null,
   paused: null,
+  removed: null,
   recipe: null,
   sandboxObserved: null,
   highestPr: null,

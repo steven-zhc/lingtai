@@ -690,6 +690,7 @@ export const STREAMS = {
   ProjectRefused: ['prj-'],
   ProjectRecovered: ['prj-'],
   ProjectPaused: ['prj-'],
+  ProjectRemoved: ['prj-'],
   ProjectResumed: ['prj-'],
   PrDraftTicketAdded: ['pr-'],
   PrSubmitRequested: ['pr-'],

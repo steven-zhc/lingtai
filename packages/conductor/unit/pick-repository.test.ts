@@ -83,6 +83,7 @@ const project = (name: string, owner: string | null, configHash: string | null):
   fromSha: null,
   refused: null,
   paused: null,
+  removed: null,
   recipe: null,
   sandboxObserved: null,
   highestPr: null,

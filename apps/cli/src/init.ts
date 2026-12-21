@@ -589,7 +589,8 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
     // Where `init` was run, when the machine already has projects: what the closing block is built from (#756).
     let here: Here | null = null
     if (!explicitChoice) {
-      const registered = yield* world.projects()
+      // A removed project is on no list (ADR 0128 §9); a pending one still is, so this is not `loadProjectsEffect`.
+      const registered = (yield* world.projects()).filter((p) => p.removed === null)
       if (registered.length > 0 && decidedAuth.pending) {
         projectFlags = { ...flags, project: 'github' }
       } else if (registered.length > 0) {

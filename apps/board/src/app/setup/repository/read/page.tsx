@@ -13,7 +13,7 @@ import { BOARD_RETRY_POLICY, RetryPolicy } from '@lingtai/env'
 import { loadAllProjects } from '@lingtai/project'
 import { verdictOf } from '@lingtai/recipe'
 import { alreadyAdded, defaultPersonalBranch, LINGTAI_BASE, machineName } from '@lingtai/setup'
-import { alreadyAddedSentence, reservedNameRefusal, type SetupTarget } from '@lingtai/setup'
+import { alreadyAddedSentence, removedRefusal, reservedNameRefusal, type SetupTarget } from '@lingtai/setup'
 import { Effect } from 'effect'
 
 import { SetupBar } from '@/app/global-bars.tsx'
@@ -82,6 +82,15 @@ export default async function Read({ searchParams }: { searchParams: Promise<Par
   const project = projectNameOf(target.target)
   const label = target.target.kind === 'github' ? `${target.target.owner}/${target.target.repo}` : target.target.path
   const projects = await loadAllProjects().catch(() => [])
+  const removed = removedRefusal(alreadyAdded(projects, project))
+  if (removed !== null) {
+    return frame(
+      label,
+      <p className="note wiz-fail">
+        {removed}. <a href="/setup/repository">Choose another</a>.
+      </p>,
+    )
+  }
   if (alreadyAdded(projects, project) !== undefined) {
     return frame(
       label,

@@ -6,15 +6,23 @@ import type { ListedRepository, RepositoryList } from '@lingtai/setup'
 
 import type { Group, ListView, Row } from './pick-model.ts'
 
+/** The removed sentence on the row, in place of *already added*; the archive is relative to the home (ADR 0128 §9). */
+const removedNote = (r: ListedRepository): string =>
+  r.removed === undefined
+    ? 'removed'
+    : `removed on ${r.removed.at.toISOString().slice(0, 10)} — its files are in ${r.removed.archive}; choose another name`
+
 const rowOf = (r: ListedRepository): Row => ({
   slug: r.slug,
   private: r.private,
   disabled:
     r.onboarded === null
       ? null
-      : r.onboarded === 'taken'
-        ? `taken by ${r.takenBy ?? 'another owner'}`
-        : 'already added',
+      : r.onboarded === 'removed'
+        ? removedNote(r)
+        : r.onboarded === 'taken'
+          ? `taken by ${r.takenBy ?? 'another owner'}`
+          : 'already added',
 })
 
 /** The list reduced to rows and sentences — plain data a client component can take. */ export function viewOf(

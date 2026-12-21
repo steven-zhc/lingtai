@@ -16,7 +16,7 @@ import {
   parseSlug,
   permissionGaps,
 } from '@lingtai/github'
-import { registerProject, recipePath, HOST_FOR_SAVING, loadProject } from '@lingtai/project'
+import { registerProject, recipePath, removedSentence, HOST_FOR_SAVING, loadProject } from '@lingtai/project'
 import { branchOf, type ResolvedRecipe } from '@lingtai/recipe'
 /**
  * `lingtai add <owner>/<repo>` — the whole of onboarding.
@@ -507,6 +507,10 @@ export const addEffect = Effect.fn('onboard.add')(function* (
   // The owner guard runs inside `registerProject`, on the read whose version the append uses, so two adds of one
   // name by two owners cannot write over the first's identity.
   const registered = yield* registerProject(repo, data, { store: eventStore })
+  if (registered.kind === 'removed') {
+    log(removedSentence(repo, registered.removed))
+    return { ok: false } as Added
+  }
   if (registered.kind === 'taken') {
     log(taken({ slug: options.slug, repo, takenBy: registered.holder }))
     return { ok: false } as Added
@@ -561,6 +565,8 @@ export const addLocalEffect = Effect.fn('onboard.addLocal')(function* (
     }),
   )
   const registered = yield* registerProject(options.project, data, { store: eventStore })
+  if (registered.kind === 'removed')
+    return yield* Effect.die(new Error(removedSentence(options.project, registered.removed)))
   // `owner: null` has no identity to guard, so `taken` cannot be the answer here.
   if (registered.kind === 'taken')
     return yield* Effect.die(new Error(`${options.project} is held by ${registered.holder}`))

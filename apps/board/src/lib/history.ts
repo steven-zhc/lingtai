@@ -555,6 +555,7 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
   ProjectRefused: (d) => `${need(d, 'project')} was refused: ${clip(d['detail'])}`,
   ProjectRecovered: (d) => `${need(d, 'project')} recovered`,
   ProjectPaused: (d) => `${personName(need(d, 'by'))} paused ${need(d, 'project')}`,
+  ProjectRemoved: (d) => `${personName(need(d, 'by'))} removed ${need(d, 'project')}`,
   ProjectResumed: (d) => `${personName(need(d, 'by'))} resumed ${need(d, 'project')}`,
   ProjectPrNumbered: () => 'The project numbered a new PR',
   ProjectPrHosted: (d) => `PR #${need(d, 'number')} opened on GitHub`,
