@@ -114,13 +114,18 @@ export function otherOwner(state: ProjectState, owner: string): string | null {
   return holder !== null && holder.toLowerCase() !== owner.toLowerCase() ? holder : null
 }
 
-/** What `registerProject` did: refused for another owner, or appended — with the stream as it stood before. */
+/**
+ * What `registerProject` did: refused because the project was removed or for another owner, or appended — with the
+ * stream as it stood before.
+ */
 export type RegisterAnswer =
+  | { kind: 'removed'; removed: NonNullable<ProjectState['removed']> }
   | { kind: 'taken'; holder: string }
   | { kind: 'registered'; before: ProjectState; priorEvents: number }
 
 /**
- * Appends `ProjectConfigured`. **The owner guard decides on the read whose version the append uses**, so a lost race
+ * Appends `ProjectConfigured`. **A removed project answers `removed` before the owner guard** (ADR 0128 §9): removed is
+ * the stronger fact. **Both guards decide on the read whose version the append uses**, so a lost race
  * re-runs it on the re-read: two adds of one name by two owners leave the winner's identity in place.
  * A `null` owner (a local project) has no identity to guard.
  */
@@ -133,6 +138,7 @@ export const registerProject = (
     Effect.gen(function* () {
       const events = yield* readProjectEvents(project, options.store)
       const before = reduceProject(events)
+      if (before.removed !== null) return { kind: 'removed', removed: before.removed } as RegisterAnswer
       const holder = data.owner === null ? null : otherOwner(before, data.owner)
       if (holder !== null) return { kind: 'taken', holder } as RegisterAnswer
       yield* Effect.tryPromise({

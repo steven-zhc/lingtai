@@ -2823,6 +2823,20 @@ export const ProjectRecovered = z.object({
 export const ProjectPaused = z.object({ project: z.string().min(1), by: z.string() })
 
 /**
+ * A project was removed by hand (ADR 0128 §9): it is on no project list, and its name is never added again.
+ *
+ * `archive` is the folder the project's files were moved into, relative to the home (`removed/<name>`). Nothing on
+ * the log is cut: the stream stays whole and a reader that wants the old life reads it.
+ *
+ * @summary A project was removed: it leaves every list and its name is refused for good.
+ */
+export const ProjectRemoved = z.object({
+  project: z.string().min(1),
+  by: z.string(),
+  archive: z.string().min(1),
+})
+
+/**
  * A person asked for their personal branch to be submitted as a PR (0130 §5): the first event of `pr-{project}-{n}`.
  *
  * Carries nothing but who: the daemon serves it, and decides everything else from the log and the mirror, so a
@@ -3655,6 +3669,7 @@ export const EVENTS = {
   ProjectRefused,
   ProjectRecovered,
   ProjectPaused,
+  ProjectRemoved,
   ProjectResumed,
   ProjectPrNumbered,
   ProjectPrHosted,
@@ -3807,6 +3822,7 @@ export const EVENT_AT = {
   ProjectRefused: ['outside'],
   ProjectRecovered: ['outside'],
   ProjectPaused: ['outside'],
+  ProjectRemoved: ['outside'],
   ProjectResumed: ['outside'],
   ProjectPrNumbered: ['outside'],
   ProjectPrHosted: ['outside'],

@@ -82,6 +82,7 @@ const project = (name: string, owner: string | null, configHash: string | null):
   fromSha: null,
   refused: null,
   paused: null,
+  removed: null,
   recipe: null,
   sandboxObserved: null,
   highestPr: null,
@@ -262,6 +263,17 @@ describe('listRepositories on a gh machine', () => {
 
     const taken = await listGh(fakeGh([entry('lingtai')]), { projects: [project('lingtai', 'acme', 'abc')] })
     expect(taken.kind === 'gh' && taken.repositories[0]).toMatchObject({ onboarded: 'taken', takenBy: 'acme' })
+
+    // Removed beats taken (ADR 0128 §9): the stronger fact, whoever owns the repository.
+    const removed: ProjectState = {
+      ...project('lingtai', 'acme', 'abc'),
+      removed: { by: 'human:me', archive: 'removed/lingtai', seq: 5n, at: new Date('2026-12-01T00:00:00Z') },
+    }
+    const gone = await listGh(fakeGh([entry('lingtai')]), { projects: [removed] })
+    expect(gone.kind === 'gh' && gone.repositories[0]).toMatchObject({
+      onboarded: 'removed',
+      removed: { by: 'human:me', archive: 'removed/lingtai' },
+    })
 
     const uncapped = await listGh(fakeGh([entry('lingtai')]), { projects: [project('lingtai', null, 'abc')] })
     expect(uncapped.kind === 'gh' && uncapped.repositories[0]!.onboarded).toBe('registered')

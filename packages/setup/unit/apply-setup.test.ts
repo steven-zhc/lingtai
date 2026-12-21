@@ -5,7 +5,7 @@ import { type RecipeChange, type RecipeFiles, resolveSource } from '@lingtai/rec
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { alreadyAdded, alreadyAddedSentence, applySetup, previewSetup } from '../src/apply-setup.ts'
+import { alreadyAdded, alreadyAddedSentence, applySetup, previewSetup, removedRefusal } from '../src/apply-setup.ts'
 
 const HOME = '/home/me/.lingtai'
 const path = recipePath('repo', HOME)
@@ -168,5 +168,46 @@ describe('applySetup — the registration fails (#968)', () => {
       ),
     ).rejects.toThrow('refused')
     expect(store.get(path)).toContain('main: main')
+  })
+})
+
+describe('a removed project (ADR 0128 §9, #1930)', () => {
+  const removed = { by: 'human:me', archive: 'removed/repo', seq: 3n, at: new Date('2026-12-01T10:00:00Z') }
+
+  it('removedRefusal says it for a removed state in any case, and is null otherwise', () => {
+    const held: ProjectState = { ...emptyProject, project: 'repo', removed }
+    for (const name of ['repo', 'Repo', 'REPO']) {
+      expect(removedRefusal(alreadyAdded([held], name), HOME)).toBe(
+        `repo was removed on 2026-12-01 by human:me — its files are in ${HOME}/removed/repo; choose another name`,
+      )
+    }
+    expect(removedRefusal(undefined)).toBeNull()
+    expect(removedRefusal({ ...held, removed: null })).toBeNull()
+  })
+
+  it('applySetup passes the refusal of the floor up, writes no file, and never runs register', async () => {
+    const who = WHO()
+    await who.store.append(projectStream('repo'), 0, [
+      {
+        type: 'ProjectConfigured',
+        actor: 'conductor',
+        data: { project: 'repo', owner: 'o', base: 'main', configHash: 'h', fromSha: 's' },
+      },
+      { type: 'ProjectRemoved', actor: 'human:me', data: { project: 'repo', by: 'human:me', archive: 'removed/repo' } },
+    ])
+    const { files, store, events } = countingFiles()
+    const register = Effect.sync(() => {
+      events.push('register')
+    })
+    await expect(
+      Effect.runPromise(
+        applySetup({ home: HOME, ...who }, { project: 'repo', changes: CHANGES }, register).pipe(
+          Effect.provideService(ProjectFiles, files),
+        ),
+      ),
+    ).rejects.toThrow(/repo was removed on .*removed\/repo/)
+    expect(events).toEqual([])
+    expect(store.size).toBe(0)
+    expect(await who.store.head(projectStream('repo'))).toBe(2)
   })
 })
