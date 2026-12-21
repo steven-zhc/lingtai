@@ -5,7 +5,7 @@
 A project is one aggregate, `prj-{project}`, and everything Lingtai knows
 about a project is reduced from that stream: where its code lives, whether it
 is paused or refused, which recipe it runs, and which sandbox boundary its runs
-actually met. The recipe is part of that aggregate, not an aggregate of its
+actually met, and that it was removed. The recipe is part of that aggregate, not an aggregate of its
 own: every change to it is an event on `prj-{project}`. The file,
 `~/.lingtai/<project>/recipe.yml`, stays what a person declares — edited by
 hand or saved by the board — and the log is its history: the module reads the
@@ -45,7 +45,7 @@ The streams that exist, and what each holds:
 | --- | --- | --- |
 | `ticket-{project}-{issue}` | Ticket | discovered, claimed, waits, landed, closed |
 | `pass-{uuid}` | Attempt | runs, steps, routing, rounds, each run's sandbox boundary |
-| `prj-{project}` | **Project** | registration, pause and resume, refused and recovered — and, by this decision, the recipe and the observed sandbox state |
+| `prj-{project}` | **Project** | registration, pause and resume, refused and recovered — and, by this decision, the recipe, the observed sandbox state and removal |
 | `rcp-{hash}` | none (a value, shared) | a recipe's content — **no longer written** (§4) |
 | `int-{project}-{base}` | Integration | one landing lane per base |
 | `ctl-conductor` | Control | the day's ceiling, drains, starts |
@@ -202,6 +202,47 @@ The streams that exist, and what each holds:
    The one fact still outside the log after this is the machine's own
    `~/.lingtai/config.yml`, which is not a project's (0104 §7).
 
+9. **A project is removed by one event, and every read of its streams starts after it.**
+   `lingtai remove <name>` ends a project. It refuses unless the project is
+   paused, none of its tickets is claimed and no PR agent of it is in flight; a
+   queued ticket does not hold it. The refusal names what is running. It never
+   kills or releases anything.
+
+   The event is `ProjectRemoved { project, by, archive }` on `prj-{project}`,
+   appended through `@lingtai/project` (§7) at the version the checks read.
+
+   Every read of the project's streams — `prj-`, `ticket-`, `pr-`, `bkl-`,
+   `int-` — starts after its latest `ProjectRemoved`. The cut is applied once,
+   below every caller: in the stream reads, the snapshot read, the stream
+   listings and the log-wide queries. A stream is the project's by its parse,
+   never its prefix, and an `int-` lane by its events or its caller, since its
+   id cannot be split back. `pass-` and `chat-` streams need no cut: they are
+   reached through a ticket's events.
+
+   The cut keeps a stream's version. A read after it starts its reduce at the
+   version of the stream's last event before the cut, so the next append's
+   `expectedVersion` is the stream's real head. `head` is not cut.
+
+   The same name added again is a new project. Its tickets start at #1 and its
+   PRs at 1, with no old attempts, findings or spend on its pages.
+
+   Each projection acts when it reduces `ProjectRemoved`
+   ([0100](0100-one-append-only-log.md) §13 — one writer, and a rebuild ends
+   where the incremental reduce did). `task_view` and `finding_backlog` delete
+   the project's rows. `spend` and `ticket_report` keep theirs and mark them as
+   a removed life, so today's ceiling and `/report` keep counting money spent
+   and work landed, and a project's or a ticket's own reads skip them.
+
+   The project's files move under `<LINGTAI_HOME>/removed/<name>/`, or
+   `<name>-1`, `-2`, … when that exists, keeping each entry's path relative to
+   the home. The env file moves with mode 600 and is never printed. The
+   project's lock files are deleted. A ticket-table project's rows are written
+   there as JSON and deleted. Nothing is deleted from the archive. Moving its
+   entries back restores the files and not the history, which stays cut.
+
+   Removal never touches the repository, its branches, its GitHub issues and
+   labels, or the App installation.
+
 ## Consequences
 
 - *Who changed this project's configuration, and when* is answered by the log,
@@ -219,6 +260,9 @@ The streams that exist, and what each holds:
 - Whether the machine's `config.yml` becomes events of an installation
   aggregate.
 - Showing a project's recipe history on the board.
+- A `restore` command.
+- A board *remove* button.
+- Project names that collide with a folder of the home.
 
 ---
 *New topic; replaces no archived ADR. Reverses the reason archived 0005 gave
