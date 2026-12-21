@@ -75,7 +75,7 @@ A red is `acceptance-red`. A judge declared in the recipe gives each failed line
 
 - `code`: the implementer fixes it.
 - `cases`: the cases agent changes the line.
-- `tooling`: no agent; in Lingtai's own repository the line is filed as a held bug, elsewhere it is only marked as a Lingtai issue, and the attempt goes on.
+- `tooling`: no agent, and the attempt goes on. A seed's fault is filed as a held bug in your own project, for you to repair; any other is filed in Lingtai's repository, or elsewhere only marked as a Lingtai issue.
 - `flaky`: the cases run once more.
 
 With no judge declared, both agents go round, as for any red. [One ticket, start to finish](tutorial/index.md) walks a real one.
