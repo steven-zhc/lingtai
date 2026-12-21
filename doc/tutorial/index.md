@@ -38,10 +38,26 @@ You can change the mode later, in the project's [recipe](../recipe.md).
 
 | | Team | Solo |
 |---|---|---|
-| **GitHub** | [GitHub + Team](github-team.md) *Recommended* Fork Chapter Garden, open an issue, then submit and merge your first pull request. | [GitHub + Solo](github-solo.md) Fork and open an issue the same way; the ticket lands on `main`, with no pull request. |
+| **GitHub** | [GitHub + Team](github-team.md) *Recommended* Fork the example, open an issue, then submit and merge your first pull request. | [GitHub + Solo](github-solo.md) Fork and open an issue the same way; the ticket lands on `main`, with no pull request. |
 | **Local** | [Local + Team](local-team.md) Clone to this machine, open a ticket with `lingtai ticket`, and merge the branch into `main` yourself. | [Local + Solo](local-solo.md) Clone to this machine, open a ticket with `lingtai ticket`, and it lands by itself. |
 
-Each one uses the same example, a new chapter for a story on
-[Chapter Garden](https://github.com/steven-zhc/chapter-garden), and takes about
-ten minutes of your time. Before you start, [install](../install.md) Lingtai and sign in to
-Claude Code or Codex.
+Every way uses the same example, the MDN LocalLibrary: a library's authors,
+books and copies. It comes in two forks. Pick one here and it stays picked on
+every page.
+
+<!-- site: project -->
+**Express**
+
+[express-locallibrary-tutorial](https://github.com/steven-zhc/express-locallibrary-tutorial)
+needs Node 24 and nothing else: `npm run demo` brings its own in-memory MongoDB
+and sample data.
+
+**Django**
+
+[django-locallibrary-tutorial](https://github.com/steven-zhc/django-locallibrary-tutorial)
+needs Python 3.12 or later. SQLite comes with Python, so there is no database to
+install.
+<!-- /site: project -->
+
+It takes about ten minutes of your time. Before you start, [install](../install.md)
+Lingtai and sign in to Claude Code or Codex.
