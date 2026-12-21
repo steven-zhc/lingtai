@@ -41,10 +41,20 @@ If you have already upgraded, remove the old jobs by hand. First let the old
 daemon finish the pass it is in: launchd kills a job twenty seconds after
 `bootout`, and a pass can run for up to an hour. `lingtai service shutdown`
 cannot do this, because it names the new labels. `lingtai shutdown` asks
-whichever daemon holds the lock to finish its pass and exit, and waits for it:
+whichever daemon holds the lock to finish its pass and exit, but **it only
+records the request and returns at once; it does not wait for the daemon to
+stop**. So ask, then wait until the daemon is gone, and only then `bootout`:
 
 ```bash
 lingtai shutdown "removing the old launchd jobs"
+lingtai doctor | grep 'daemon: liveness'
+```
+
+Run the `doctor` line again until it says `not running`. While it says
+`draining`, the pass is still in flight and `bootout` would cut it off. Only
+once it says `not running`:
+
+```bash
 launchctl bootout gui/$(id -u)/ai.nextloom.lingtai.daemon
 launchctl bootout gui/$(id -u)/ai.nextloom.lingtai.board
 rm -f ~/Library/LaunchAgents/ai.nextloom.lingtai.*.plist
