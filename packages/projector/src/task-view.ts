@@ -237,6 +237,14 @@ export const taskViewProjection: Projection = {
         task_id    text primary key,
         ticket     jsonb not null
       )`)
+
+      // Projects removed by hand (ADR 0128 §9, #1932): an event of one that arrives after its
+      // `ProjectRemoved` is dropped. Rebuilt by replay like every other row.
+      yield* ctx.query(`
+      create table if not exists task_view_removed (
+        project text primary key,
+        seq     bigint not null
+      )`)
     }).pipe(Effect.withSpan('projector.task_view.create'))
   },
 
@@ -247,6 +255,7 @@ export const taskViewProjection: Projection = {
       yield* ctx.query('drop table if exists task_view')
       yield* ctx.query('drop table if exists task_view_run')
       yield* ctx.query('drop table if exists task_view_ticket')
+      yield* ctx.query('drop table if exists task_view_removed')
     }).pipe(Effect.withSpan('projector.task_view.reset'))
   },
 
@@ -270,14 +279,59 @@ export const taskViewProjection: Projection = {
     return Effect.gen(function* () {
       // One cache per call (#844): every read goes through it, every touched row is written once at the end.
       const cache = new Cache(ctx, log)
+      // Read once per call, not per event: the table is tiny.
+      const removed = new Set(
+        (yield* ctx.query<{ project: string }>('select project from task_view_removed')).map((r) => r.project),
+      )
       for (const event of events) {
         cache.seq = event.seq
-        if (isTicketStream(event.streamId)) yield* projectTicketEvent(cache, event)
-        else if (isAttemptStream(event.streamId)) yield* projectRunEvent(cache, event)
+        if (event.type === 'ProjectRemoved') {
+          const project = (event.data as PayloadOf<'ProjectRemoved'>).project
+          removed.add(project)
+          yield* removeProject(cache, ctx, project, event.seq)
+        } else if (isTicketStream(event.streamId)) {
+          if (removed.has(parseTicketStream(event.streamId)?.project ?? '')) continue
+          yield* projectTicketEvent(cache, event)
+        } else if (isAttemptStream(event.streamId)) {
+          if (removed.size > 0) {
+            const taskId =
+              event.type === 'RunStarted'
+                ? (event.data as PayloadOf<'RunStarted'>).ticketId
+                : (yield* cache.run(event.streamId, false))?.taskId
+            if (taskId && removed.has(parseTicketStream(taskId)?.project ?? '')) continue
+          }
+          yield* projectRunEvent(cache, event)
+        }
       }
       yield* cache.flush()
     }).pipe(Effect.withSpan('projector.task_view.reduce'))
   },
+}
+
+/**
+ * `ProjectRemoved` (ADR 0128 §9, #1932): the project's cards leave the board. The cache is evicted first, or
+ * `flush` writes them back. Matching is by `parseTicketStream`, which splits at the last hyphen, never by prefix:
+ * removing `foo` must leave `foo-bar` whole.
+ */
+function removeProject(cache: Cache, ctx: ProjectionContextPort, project: string, seq: bigint): Effect.Effect<void> {
+  return Effect.gen(function* () {
+    const mine = (taskId: string | null) => taskId !== null && parseTicketStream(taskId)?.project === project
+    for (const taskId of cache.tasks.keys()) if (mine(taskId)) cache.tasks.delete(taskId)
+    for (const [runId, e] of cache.runs) if (mine(e.taskId)) cache.runs.delete(runId)
+    yield* ctx.query('delete from task_view where project = $1', [project])
+    const staged = yield* ctx.query<{ task_id: string }>('select task_id from task_view_ticket')
+    for (const r of staged)
+      if (mine(r.task_id)) yield* ctx.query('delete from task_view_ticket where task_id = $1', [r.task_id])
+    const runs = yield* ctx.query<{ run_id: string; task_id: string | null }>(
+      'select run_id, task_id from task_view_run where task_id is not null',
+    )
+    for (const r of runs)
+      if (mine(r.task_id)) yield* ctx.query('delete from task_view_run where run_id = $1', [r.run_id])
+    yield* ctx.query('insert into task_view_removed (project, seq) values ($1, $2) on conflict (project) do nothing', [
+      project,
+      seq.toString(),
+    ])
+  })
 }
 
 // ----------------------------------------------------------------- write ----
