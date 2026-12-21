@@ -75,8 +75,8 @@ and both agents run again. A declared judge names one cause per line:
 |---|---|---|
 | `code` | the code is wrong | the implementer fixes it |
 | `cases` | the cases are wrong | the cases agent fixes it |
-| `tooling` | neither | no agent; the line is filed and the attempt goes on |
-| `flaky` | it passed and failed alike | the cases run once more, once per attempt |
+| `tooling` | neither | no agent; the line is filed and blocked, counts as neither passed nor failed, and the attempt goes on with it unverified |
+| `flaky` | a timeout or a late answer, with nothing saying the line is wrong | the cases run once more, once per attempt |
 
 A `tooling` answer without its evidence is refused as unreadable.
 

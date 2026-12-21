@@ -45,8 +45,8 @@ Build the quoted list from `JudgeWhen.options`, not by hand. The ticket's *Watch
 - **Table**: three columns (cause | what it means | what happens), taken from 0108 §25 (`doc/decisions/0108-a-refusal-buys-a-round.md:701-706`), with each cell cut to a few words:
   - `code`: the implementer fixes it;
   - `cases`: the cases agent fixes it;
-  - `tooling`: no agent; the line is filed and the attempt goes on;
-  - `flaky`: the cases run once more, once per attempt.
+  - `tooling`: no agent; the line is filed and blocked, counts as neither passed nor failed, and the attempt goes on with it unverified;
+  - `flaky`: a timeout or a late answer with nothing saying the line is wrong (no earlier pass needed); the cases run once more, once per attempt.
 
   Put one sentence under it: a `tooling` answer without its evidence is refused as unreadable (`:715-719`). That is the trap a reader would otherwise walk into, so it stays even under the budget.
 
