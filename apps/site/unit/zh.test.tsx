@@ -141,7 +141,16 @@ describe('what an English page does on arrival', () => {
 
 describe('which line a /zh/ page shows', () => {
   it('is pending for the book and the three reference pages, English only for the rest', () => {
-    for (const slug of ['tutorial', 'safety', 'agents', 'requirements', 'upgrading-to-0.16', 'plugins', 'plugins/run'])
+    for (const slug of [
+      'tutorial',
+      'safety',
+      'agents',
+      'requirements',
+      'upgrading-to-0.16',
+      'upgrading-to-0.17',
+      'plugins',
+      'plugins/run',
+    ])
       expect(isBilingual(slug), slug).toBe(true)
     for (const slug of ['cli', 'events', 'tutorial-more', 'from-symphony', 'why'])
       expect(isBilingual(slug), slug).toBe(false)
