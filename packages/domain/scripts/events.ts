@@ -297,6 +297,12 @@ export const ELSEWHERE: readonly { event: EventType; why: string; file: string; 
     anchor: "type: 'ProjectResumed',",
   },
   {
+    event: 'ProjectRemoved',
+    why: 'nothing appends it yet; `lingtai remove` (#1933) will — only the reducer reads it today',
+    file: 'packages/domain/src/project.ts',
+    anchor: "case 'ProjectRemoved': {",
+  },
+  {
     event: 'PrDraftTicketAdded',
     why: 'returned from a transition; nothing appends it yet',
     file: 'packages/domain/src/pr.ts',
