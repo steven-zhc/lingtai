@@ -9,6 +9,7 @@ import rehypeHighlight from 'rehype-highlight'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
 
+import { PROJECT_SCRIPT } from './project-choice'
 import { ShellTabs, type Tab } from './shell-tabs'
 
 /**
@@ -172,26 +173,30 @@ function remarkWayTabs(lang: Lang) {
 
 /** Group a page's labelled code fences, one per shell, into tabs for the site
  * only. The Markdown source keeps every variant visible when read on GitHub. */
+/** Whether `group` is the three labelled fences, one per shell, that become
+ * shell tabs. */
+const isShellGroup = (group: MarkdownNode[]) =>
+  SHELLS.every(({ label: text, lang }, index) => {
+    const label = group[index * 2]
+    const code = group[index * 2 + 1]
+    return (
+      label?.type === 'paragraph' &&
+      label.children?.length === 1 &&
+      label.children[0]?.type === 'strong' &&
+      label.children[0].children?.length === 1 &&
+      label.children[0].children[0]?.type === 'text' &&
+      label.children[0].children[0].value?.toLowerCase() === text &&
+      code?.type === 'code' &&
+      code.lang === lang
+    )
+  })
+
 function remarkShellTabs() {
   return (tree: { children: MarkdownNode[] }) => {
     const size = SHELLS.length * 2
     for (let i = 0; i <= tree.children.length - size; i++) {
       const group = tree.children.slice(i, i + size)
-      const matches = SHELLS.every(({ label: text, lang }, index) => {
-        const label = group[index * 2]
-        const code = group[index * 2 + 1]
-        return (
-          label?.type === 'paragraph' &&
-          label.children?.length === 1 &&
-          label.children[0]?.type === 'strong' &&
-          label.children[0].children?.length === 1 &&
-          label.children[0].children[0]?.type === 'text' &&
-          label.children[0].children[0].value?.toLowerCase() === text &&
-          code?.type === 'code' &&
-          code.lang === lang
-        )
-      })
-      if (!matches) continue
+      if (!isShellGroup(group)) continue
       tree.children.splice(i, size, {
         type: 'shellTabs',
         data: { hName: 'div', hProperties: { className: ['shell-tabs'] } },
@@ -227,6 +232,8 @@ function remarkChooser() {
     }
   }
 }
+
+const labelsIn = (nodes: MarkdownNode[], text: string) => nodes.some((node) => boldOnly(node, text))
 
 const PROJECT_OPEN = /^<!--\s*site:\s*project\s*-->$/
 const PROJECT_CLOSE = /^<!--\s*\/site:\s*project\s*-->$/
@@ -271,8 +278,17 @@ function remarkProjectTabs(source: string) {
           `${where(at)}: a project block ${close === undefined ? 'has no closing marker' : `is opened again at ${where(close)} before it closes`}`,
         )
       const inside = tree.children.slice(i + 1, end)
+      // The shell and way tabs are only built on some pages, so what would
+      // become them is refused as written too, and a page's slug decides nothing.
       const tabs = inside.find((node) => node.type === 'shellTabs' || node.type === 'wayTabs')
       if (tabs !== undefined) throw new Error(`${where(tabs)}: tabs inside a project block`)
+      const size = SHELLS.length * 2
+      const written =
+        inside.find((_, index) => isShellGroup(inside.slice(index, index + size))) ??
+        (Object.values(WAYS).some(([first, second]) => labelsIn(inside, first) && labelsIn(inside, second))
+          ? inside[0]
+          : undefined)
+      if (written !== undefined) throw new Error(`${where(written)}: tabs inside a project block`)
       const labels = (name: string) => inside.flatMap((node, index) => (boldOnly(node, name) ? [index] : []))
       const [a, b] = [labels(express), labels(django)]
       if (a.length !== 1 || b.length !== 1)
@@ -500,14 +516,18 @@ export function Document({
       if (className === 'shell-tabs') return <ShellTabs>{children}</ShellTabs>
       if (className === 'project-tabs')
         return (
-          <ShellTabs
-            project
-            tabs={PROJECT_TABS[lang].tabs}
-            legend={PROJECT_TABS[lang].legend}
-            holds={PROJECT_TABS[lang].holds}
-          >
-            {children}
-          </ShellTabs>
+          <>
+            {/* Only a page with a block carries it; it runs before the block's first frame. */}
+            <script dangerouslySetInnerHTML={{ __html: PROJECT_SCRIPT }} />
+            <ShellTabs
+              project
+              tabs={PROJECT_TABS[lang].tabs}
+              legend={PROJECT_TABS[lang].legend}
+              holds={PROJECT_TABS[lang].holds}
+            >
+              {children}
+            </ShellTabs>
+          </>
         )
       if (className === 'way-tabs')
         return (

@@ -2,7 +2,7 @@
 
 import { Children, isValidElement, type ReactNode, useId, useLayoutEffect, useRef } from 'react'
 
-import { PROJECT_KEY, PROJECTS } from './project-choice'
+import { adoptProject, PROJECT_KEY, PROJECTS } from './project-choice'
 
 /** The default tabs, in the order `document.tsx`'s SHELLS matches their labels. */
 const SHELLS: readonly Tab[] = [
@@ -42,6 +42,7 @@ export function ShellTabs({
   // it; this only brings the radios in line, for assistive technology.
   useLayoutEffect(() => {
     if (!project) return
+    adoptProject()
     const chosen = document.documentElement.dataset.project
     if (isProject(chosen)) check(form.current, chosen)
   }, [project])

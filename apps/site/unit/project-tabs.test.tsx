@@ -68,19 +68,41 @@ describe('the project block', () => {
     }
   })
 
+  it('refuses tabs written inside a block on any page, not only where they are built', () => {
+    const open = '<!-- site: project -->'
+    const close = '<!-- /site: project -->'
+    const shells = '**zsh**\n\n```sh\na\n```\n\n**bash**\n\n```sh\nb\n```\n\n**fish**\n\n```fish\nc\n```'
+    const shellBlock = `${open}\n\n**Express**\n\n${shells}\n\n**Django**\n\nb\n\n${close}`
+    const wayBlock = `${open}\n\n**Express**\n\n**Terminal**\n\na\n\n**GitHub website**\n\nb\n\n**Django**\n\nb\n\n${close}`
+    for (const slug of ['fit', 'install', 'tutorial']) {
+      expect(() => draw(shellBlock, 'en', slug), slug).toThrow(/tabs inside a project block/)
+      expect(() => draw(wayBlock, 'en', slug), slug).toThrow(
+        slug === 'tutorial' ? /tutorial\.md/ : /tabs inside a project block/,
+      )
+    }
+  })
+
   it('refuses a block swallowed by a way tab', () => {
     const body = `**Terminal**\n\ndo\n\n**GitHub website**\n\n${block}\n\n## Next`
     expect(() => draw(body, 'en', 'tutorial')).toThrow(/tutorial\.md:\d+/)
   })
 })
 
-describe('the head script', () => {
+describe('the project script', () => {
   const run = (getItem: () => string | null) => {
-    const document = { documentElement: { dataset: {} as Record<string, string> } }
+    const document = {
+      documentElement: { dataset: {} as Record<string, string> },
+      addEventListener: (_: string, handler: (event: unknown) => void) => void clicks.push(handler),
+    }
+    const clicks: ((event: unknown) => void)[] = []
     const writes: string[] = []
-    const localStorage = { getItem, setItem: () => writes.push('set'), removeItem: () => writes.push('remove') }
+    const localStorage = {
+      getItem,
+      setItem: (_: string, v: string) => writes.push(v),
+      removeItem: () => writes.push('remove'),
+    }
     new Function('document', 'localStorage', PROJECT_SCRIPT)(document, localStorage)
-    return { dataset: document.documentElement.dataset, writes }
+    return { dataset: document.documentElement.dataset, writes, clicks }
   }
 
   it('puts a stored Django on <html> and writes nothing', () => {
@@ -98,6 +120,23 @@ describe('the head script', () => {
         throw new Error('denied')
       }).dataset.project,
     ).toBe('express')
+  })
+
+  it('switches on a click of a project radio with no React, and keeps it', () => {
+    const { dataset, writes, clicks } = run(() => 'express')
+    const radio = (value: string, inside = true) => ({ value, matches: () => inside })
+    clicks[0]?.({ target: radio('django', false) })
+    expect(dataset.project).toBe('express')
+    clicks[0]?.({ target: radio('django') })
+    expect(dataset.project).toBe('django')
+    clicks[0]?.({ target: radio('express') })
+    expect(dataset.project).toBe('express')
+    expect(writes).toEqual(['django', 'express'])
+  })
+
+  it('is on a page with a project block and on no other', () => {
+    expect(draw(block)).toContain('lingtai.project')
+    expect(draw('Just words.\n\n## Heading\n\nMore.')).not.toContain('lingtai.project')
   })
 })
 

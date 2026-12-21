@@ -20,7 +20,6 @@ import { HTML_LANG, type Lang } from '@/lib/lang'
 
 import { Analytics } from './analytics'
 import { SITE_URL } from './chrome'
-import { PROJECT_SCRIPT } from './docs/project-choice'
 
 /**
  * The two faces the product uses, via `next/font/google` — which still fetches
@@ -72,12 +71,8 @@ export const SITE_METADATA: Metadata = {
  */
 export function RootHtml({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   return (
-    // The head script sets `data-js` and `data-project` before React hydrates.
+    // A page with a project block sets `data-js` and `data-project` before React hydrates.
     <html lang={HTML_LANG[lang]} className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
-      <head>
-        {/* A module constant with no input, so not the translated copy `rich.tsx` forbids. */}
-        <script dangerouslySetInnerHTML={{ __html: PROJECT_SCRIPT }} />
-      </head>
       <body>
         <Analytics lang={lang} />
         {children}
