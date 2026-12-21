@@ -39,23 +39,24 @@ The footer sits on the home page and on the ticket, PR, recipe, report, landed a
 <!-- site: keytable -->
 | Key | Where | What |
 |---|---|---|
-| `⌘K` / `Ctrl+K` | outside a field | open search |
-| `⌘K` / `Ctrl+K` | in search | close it |
+| `⌘K` / `Ctrl+K` | outside a field, in search | open or close search |
 | `#` | outside a field | search a ticket or PR number |
 | `G T` | outside a field | go to Tickets |
 | `G P` | outside a field | go to PRs, team project only |
 | `G S` | outside a field | switch project |
-| `↑` `↓` | in search | move, wrapping round |
-| `Home` `End` | in search | first, last |
-| `Enter` | in search | open |
-| `⌘Enter` / `Ctrl+Enter` | in search | open in a new tab |
+| `↑` `↓` `Home` `End` | in search | move |
+| `Enter` | in search | open; `⌘`/`Ctrl` for a new tab |
 | `Esc` | in search | close |
-| `Enter` | in a discussion box | send |
-| `Shift+Enter` | in a discussion box | new line |
 
-`G` waits one and a half seconds for its second key. While search is open, `#` and `G` are off, and only its own keys apply. On a solo project `G P` does nothing.
+`G` waits one and a half seconds for its second key. No key is bound while focus is in a field or while an input method is composing.
 
-The rule for all of them: no key is bound while focus is in an input, a textarea, a select or an editable element, so typing a `#` or a `G` into a field is only text. The discussion box's two keys are that box's own. None works while an input method is composing text. The palette also lists its keys in one line at its foot.
+## The task page
+
+![A ticket's task page with two attempts: the attempt and its steps on the left, the ticket and Discussion on the right.](img/board-task.png)
+
+Two columns. On the left, one attempt at a time under `← Attempt N of M →`, a dot per attempt coloured by how it ended; each step is a row with its actions as pills, the last row the record. On the right: the ticket, its figures, where it is now, and Discussion, whose box asks about the attempt shown (`Enter` sends, `Shift+Enter` breaks the line).
+
+Where acceptance ran, the `build` row shows its use cases. A failed one opens with its screenshot, and `allure-results.zip` downloads them all. Kept thirty days, then the link is gone.
 
 ## Other pages
 
