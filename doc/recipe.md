@@ -64,6 +64,9 @@ branch:
 repo:
   remote: ~/src/express-locallibrary-tutorial
 
+env:
+  plantAt: .env.local
+
 runtime:
   agent: claude-code
 
