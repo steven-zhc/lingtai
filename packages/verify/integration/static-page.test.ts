@@ -1,3 +1,4 @@
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 /**
  * Two-step cases against a static HTML file, in a real Chromium, with a fake model that picks the ref with
  * a regex over the snapshot. CI has no Claude credentials and this must not spend money. What it adds to the
@@ -5,10 +6,10 @@
  *
  * Run only this file: `pnpm exec vitest run --project integration packages/verify/integration/`.
  */
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 
 import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -49,6 +50,8 @@ const regexModel: Model = {
 
 describe.skipIf(!chromiumInstalled)('verify run against a static page', () => {
   let dir = ''
+  let server: Server | undefined
+  let base = ''
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), 'verify-static-'))
     // text-transform: the value must be read from textContent, as 022 found.
@@ -57,8 +60,26 @@ describe.skipIf(!chromiumInstalled)('verify run against a static page', () => {
       '<!doctype html><title>one</title><style>h1{text-transform:uppercase}</style><h1>Merged</h1><a href="next.html">Next</a>',
     )
     await writeFile(join(dir, 'next.html'), '<!doctype html><title>two</title><h1>Done</h1>')
+    // Served over HTTP: a path-absolute `open /index.html` is on the base's origin, and a file: URL has none.
+    const root = dir
+    server = createServer((req, res) => {
+      const name = (req.url ?? '/').split('?')[0]!.replace(/^\//, '')
+      readFile(join(root, name === '' ? 'index.html' : name)).then(
+        (body) => {
+          res.writeHead(200, { 'content-type': 'text/html' })
+          res.end(body)
+        },
+        () => {
+          res.writeHead(404)
+          res.end()
+        },
+      )
+    })
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   })
   afterAll(async () => {
+    if (server !== undefined) await new Promise<void>((resolve) => server!.close(() => resolve()))
     await rm(dir, { recursive: true, force: true })
   })
 
@@ -78,7 +99,7 @@ describe.skipIf(!chromiumInstalled)('verify run against a static page', () => {
               spent: () => Effect.void,
               stash: () => Effect.succeed({ source: 'x.png', path: '/x.png' }),
               write: fsResultWriter(results, 'static.md'),
-              base: pathToFileURL(dir).href,
+              base: base,
               signal: new AbortController().signal,
               runStamp: 'it',
             })
@@ -118,7 +139,7 @@ describe.skipIf(!chromiumInstalled)('verify run against a static page', () => {
             spent: () => Effect.void,
             stash: () => Effect.succeed({ source: 'x.png', path: '/x.png' }),
             write: () => Effect.void,
-            base: pathToFileURL(dir).href,
+            base: base,
             signal: new AbortController().signal,
             runStamp: 'it2',
           })
