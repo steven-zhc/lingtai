@@ -5,8 +5,11 @@
 [The tutorial](tutorial/index.md) gets one ticket to land with defaults. This page is
 what it left out: what each `init` option means, holding every attempt for your
 approval and watching a check refuse. The examples use the `locallibrary-local`
-checkout from [Local + Team](tutorial/local-team.md); on another way, put your
-project's name where it says `locallibrary-local`.
+checkout from [Local + Team](tutorial/local-team.md), and only that way follows
+this page as written: a new name is not enough on another. Local + Solo lands on
+`main`, not `lingtai-base`. The two GitHub ways keep tickets as GitHub issues,
+so `lingtai ticket new` is refused there with `tickets-on-github`; open the
+issue on GitHub instead, and the refusal below needs a Local + Team checkout.
 
 ## What each init option means
 
@@ -107,7 +110,7 @@ number `ticket new` printed.
 
 ## Watch a check refuse
 
-This ticket asks for a mistake on purpose, so you can watch a check catch it. With `lingtai start` and the Board still running, create it:
+This ticket asks for a mistake on purpose, so you can watch a check catch it. It needs a Lingtai whose `packages/hook/bin/lingtai-hook` was built on 2026-12-20 or later: an older one prints nothing and returns 0, so the agent never sees the refusal and stops to ask you. If you kept an earlier install, update and rebuild it first. With `lingtai start` and the Board still running, create it:
 
 ```sh
 lingtai ticket new --project locallibrary-local --label feature \

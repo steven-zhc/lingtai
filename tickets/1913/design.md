@@ -16,7 +16,7 @@ They also land in different places: `main` for Solo, `lingtai-base` for Local + 
 - A landing on `lingtai-base` that the reader merges (`tutorial-more.md:74-78`).
 - `lingtai ticket new --project …` with no GitHub.
 
-The intro says this once, in one sentence that replaces `:8`: *the examples use the `locallibrary-local` checkout from [Local + Team](tutorial/local-team.md); on another way, put your project's name where it says `locallibrary-local`*. That sentence also covers the reader who skipped the tutorial (ticket *Edges*). No tutorial way links here: it is a page off the path under 0112 §19 (`doc/decisions/0112-the-site-projects-the-repository.md:140-144`), and `docs.test.ts:433` forbids the link. So don't add one.
+The intro says this once, in one sentence that replaces `:8`: *the examples use the `locallibrary-local` checkout from [Local + Team](tutorial/local-team.md), and only that way follows the page as written*, and it names the differences: Local + Solo lands on `main`, not `lingtai-base`, and the GitHub ways reject `lingtai ticket new` with `tickets-on-github` (`apps/cli/src/ticket.ts:222`). A new project name does not make the other ways work. That sentence also covers the reader who skipped the tutorial (ticket *Edges*). The refusal section also states the hook build it needs, 2026-12-20 or later. No tutorial way links here: it is a page off the path under 0112 §19 (`doc/decisions/0112-the-site-projects-the-repository.md:140-144`), and `docs.test.ts:433` forbids the link. So don't add one.
 
 ## Express and Django: a block only where a command differs
 

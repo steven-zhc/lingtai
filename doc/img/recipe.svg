@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 796 582" role="img" aria-labelledby="title desc">
   <title id="title">LocalLibrary recipe excerpt beside Lingtai's nine steps and the proposed router</title>
-  <desc id="desc">Selected recipe fields, reordered to follow the pass; omitted fields mean this is not a copyable recipe. Seven short arrows link sections to steps. Values are Express's; Django's differ at prepared and build. Design and end use defaults; repo.base also supplies the merge target.</desc>
+  <desc id="desc">Selected recipe fields, reordered to follow the pass; omitted fields mean this is not a copyable recipe. Seven short arrows link sections to steps. Values are Express's; Django's differ at prepared and build. Design and end use defaults; branch.personal (lingtai-base in team mode) is the merge target.</desc>
   <style>
     :root{--ink:#13282e;--muted:#526970;--rule:#bed0d1;--paper:#f8fbfa;--panel:#fff;--accent:#087477;--teal:#157e82;--gold:#9b681c;--hold:#fff2d9}
     @media(prefers-color-scheme:dark){:root{--ink:#e7f2f2;--muted:#aec3c6;--rule:#496266;--paper:#132327;--panel:#1b3034;--accent:#75d9d2;--teal:#62c4c2;--gold:#e5bb71;--hold:#46391f}}
@@ -41,8 +41,8 @@
 <text class="code heading" x="28" y="156">source:</text>
 <text class="code" x="43" y="180">tickets: db</text>
 <text class="code" x="43" y="204">kinds: [bug, feature, documentation]</text>
-<text class="code heading" x="28" y="228">repo:</text>
-<text class="code" x="43" y="252">base: main</text>
+<text class="code heading" x="28" y="228">branch:</text>
+<text class="code" x="43" y="252">personal: lingtai-base</text>
 <text class="code heading" x="28" y="276">steps:</text>
 <text class="code heading" x="43" y="300">prepared:</text>
 <text class="code" x="58" y="324">- run: npm ci</text>
