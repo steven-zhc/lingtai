@@ -9,7 +9,7 @@
  * the recipe file, 0128 §7) and the port only does what it is told. **The port has no read method**, so nothing here
  * can read the env file, which holds the project's secret values.
  */
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import {
   type Envelope,
@@ -289,7 +289,7 @@ export function archiveProject(
           if (!(yield* port.exists(from))) return 'skipped' as const
           return yield* Effect.fail(new Error(`${to} already exists; ${from} left where it is`))
         }
-        yield* port.mkdir(join(to, '..'))
+        yield* port.mkdir(dirname(to))
         return yield* port.rename(from, to)
       })
       const outcome = yield* step.pipe(Effect.match({ onFailure: (e) => e, onSuccess: (r) => r }))
