@@ -52,7 +52,7 @@ that way.
    answer from a model says little about the next.
 
 4. **Grading is code wherever the answer can be checked by code.** The parser
-   production uses reads the answer (`chosenIn`, `judge-agent.ts:453`;
+   production uses reads the answer (`linesIn`, `judge-agent.ts:587`, for a judge at `acceptance-red`, which answers one cause per failed line; `chosenIn`, `judge-agent.ts:453`, for the others;
    `readTranslation`, `translation.ts:361`; `parseFindings`,
    `agent-action.ts:964`), and the grader compares it with the label. A model
    grades only what code cannot, and then against a written rubric. An answer
@@ -60,12 +60,12 @@ that way.
 
 5. **The first four evals.**
 
-   | Eval                   | Cases                                                                        | Grader                                                                                                                                    | Reported                                           |
-   | ---------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-   | `judge-acceptance-red` | real red acceptance runs, labelled code / cases / tooling by a person        | code                                                                                                                                      | accuracy, confusion matrix, unreadable rate        |
-   | `cases-translation`    | cases files and the lines to translate, including lines that must be refused | code                                                                                                                                      | form rate, correct-step rate, correct-refusal rate |
-   | `seed-params`          | a seed chain and a sentence                                                  | code: required params set, an absent optional is `""`, exactly one of each one-of group, a param naming a parent takes the parent's value | violation rate per rule                            |
-   | `review-findings`      | a ticket and a diff, half with a planted defect, half clean                  | `parseFindings`, then a model against a rubric                                                                                            | recall of planted defects, false blocking rate     |
+   | Eval                   | Cases                                                                                                  | Grader                                                                                                                                    | Reported                                             |
+   | ---------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+   | `judge-acceptance-red` | real red acceptance runs, each failed line labelled `code` / `cases` / `tooling` / `flaky` by a person | code, line by line                                                                                                                        | per-line accuracy, confusion matrix, unreadable rate |
+   | `cases-translation`    | cases files and the lines to translate, including lines that must be refused                           | code                                                                                                                                      | form rate, correct-step rate, correct-refusal rate   |
+   | `seed-params`          | a seed chain and a sentence                                                                            | code: required params set, an absent optional is `""`, exactly one of each one-of group, a param naming a parent takes the parent's value | violation rate per rule                              |
+   | `review-findings`      | a ticket and a diff, half with a planted defect, half clean                                            | `parseFindings`, then a model against a rubric                                                                                            | recall of planted defects, false blocking rate       |
 
 6. **Cases come from the log, through Lingtai, never from the database directly.**
    A real run's prompt input and what a person later decided about it is the best
