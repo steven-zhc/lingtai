@@ -429,6 +429,8 @@ describe('the tutorial stays a first-run path', () => {
     expect(proseOf(tutorialProse(body)), 'the first-run path has become a reference manual again').toBeLessThan(800)
     expect(strayDetails(body), 'the tutorial folds nothing').toBe(0)
     expect(body).not.toContain('CHAPTER_GARDEN_DIR')
+    expect(body).not.toContain('Chapter Garden')
+    expect(body).not.toContain('chapter-garden')
     expect(body).not.toContain('$VISUAL')
     expect(body).not.toContain('--land hold')
     expect(body).toContain('(../team.md)')
@@ -439,7 +441,7 @@ describe('the tutorial stays a first-run path', () => {
         .map((h) => h.text),
     ).toEqual([
       'Before you start',
-      'Step 1 — Fork Chapter Garden',
+      'Step 1 — Fork the LocalLibrary',
       'Step 2 — Set up this machine',
       'Step 3 — Open one issue',
       'Step 4 — Start',
