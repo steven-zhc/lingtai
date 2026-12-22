@@ -2,7 +2,7 @@
   {
     "hash": "2631eacb5ad91a17b221ff825d648f35559bada2718050a737c36c4ae6181413",
     "sentence": "Open the going-further tutorial page (tutorial-more).",
-    "step": "do: open /tutorial-more"
+    "step": "do: open /docs/tutorial-more"
   },
   {
     "hash": "5474c83a0c1078768f72f0b31259e8a5cb1acc62f067dffd55d8355260d9fef9",
