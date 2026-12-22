@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 796 582" role="img" aria-labelledby="title desc">
-  <title id="title">Chapter Garden recipe excerpt beside Lingtai's ten steps</title>
-  <desc id="desc">Selected recipe fields, reordered to follow the pass; omitted fields mean this is not a copyable recipe. Seven short arrows link sections to steps. Design and end use defaults; repo.base also supplies the merge target.</desc>
+  <title id="title">LocalLibrary recipe excerpt beside Lingtai's nine steps and the proposed router</title>
+  <desc id="desc">Selected recipe fields, reordered to follow the pass; omitted fields mean this is not a copyable recipe. Seven short arrows link sections to steps. Values are Express's; Django's differ at prepared and build. Design and end use defaults; branch.personal (lingtai-base in team mode) is the merge target.</desc>
   <style>
     :root{--ink:#13282e;--muted:#526970;--rule:#bed0d1;--paper:#f8fbfa;--panel:#fff;--accent:#087477;--teal:#157e82;--gold:#9b681c;--hold:#fff2d9}
     @media(prefers-color-scheme:dark){:root{--ink:#e7f2f2;--muted:#aec3c6;--rule:#496266;--paper:#132327;--panel:#1b3034;--accent:#75d9d2;--teal:#62c4c2;--gold:#e5bb71;--hold:#46391f}}
@@ -20,7 +20,7 @@
   <text class="title" x="16" y="27">The recipe fills the steps</text>
   <text class="sub" x="16" y="46">Selected fields, reordered for the diagram; not a copyable recipe.</text>
   <rect class="panel" x="14" y="64" width="442" height="504" rx="7"/>
-  <text class="path" x="28" y="86">~/.lingtai/chapter-garden/recipe.yml</text>
+  <text class="path" x="28" y="86">~/.lingtai/locallibrary-local/recipe.yml</text>
   <path d="M28 97H441" stroke="var(--rule)"/>
   <text class="path" x="510" y="86">LINGTAI · ONE TICKET</text>
 <path class="wire" d="M449 151 C471 151, 483 130, 507 130" marker-end="url(#arrow)"/>
@@ -41,58 +41,56 @@
 <text class="code heading" x="28" y="156">source:</text>
 <text class="code" x="43" y="180">tickets: db</text>
 <text class="code" x="43" y="204">kinds: [bug, feature, documentation]</text>
-<text class="code heading" x="28" y="228">repo:</text>
-<text class="code" x="43" y="252">base: main</text>
+<text class="code heading" x="28" y="228">branch:</text>
+<text class="code" x="43" y="252">personal: lingtai-base</text>
 <text class="code heading" x="28" y="276">steps:</text>
 <text class="code heading" x="43" y="300">prepared:</text>
 <text class="code" x="58" y="324">- run: npm ci</text>
 <text class="code heading" x="43" y="348">implement:</text>
 <text class="code" x="58" y="372">- agent: claude-code</text>
 <text class="code heading" x="43" y="396">build:</text>
-<text class="code" x="58" y="420">- run: npm run check</text>
-<text class="code" x="58" y="444">- run: npm run build</text>
+<text class="code" x="58" y="420">- run: npm test</text>
 <text class="code heading" x="43" y="468">review:</text>
 <text class="code" x="58" y="492">- agent: claude-code</text>
 <text class="code heading" x="43" y="516">proposed:</text>
 <text class="code" x="58" y="540">- human: Land this? …</text>
 <rect class="card" x="510" y="112" width="270" height="37" rx="5"/>
-<text class="num" x="521" y="127">01</text>
+<text class="num" x="521" y="127">1</text>
 <text class="card-title" x="550" y="128">claim</text>
 <text class="card-note" x="550" y="142">db tickets + labels</text>
 <rect class="card" x="510" y="157" width="270" height="37" rx="5"/>
-<text class="num" x="521" y="172">02</text>
+<text class="num" x="521" y="172">2</text>
 <text class="card-title" x="550" y="173">admit</text>
 <text class="card-note" x="550" y="187">worktree from base</text>
 <rect class="card" x="510" y="202" width="270" height="37" rx="5"/>
-<text class="num" x="521" y="217">03</text>
+<text class="num" x="521" y="217">3</text>
 <text class="card-title" x="550" y="218">prepared</text>
 <text class="card-note" x="550" y="232">npm ci</text>
 <rect class="card default" x="510" y="247" width="270" height="37" rx="5"/>
-<text class="num" x="521" y="262">04</text>
+<text class="num" x="521" y="262">4</text>
 <text class="card-title" x="550" y="263">design</text>
 <text class="card-note" x="550" y="277">default</text>
 <rect class="card" x="510" y="292" width="270" height="37" rx="5"/>
-<text class="num" x="521" y="307">05</text>
+<text class="num" x="521" y="307">5</text>
 <text class="card-title" x="550" y="308">implement</text>
-<text class="card-note" x="550" y="322">Claude Code writes</text>
+<text class="card-note" x="550" y="322">Claude Code writes the change</text>
 <rect class="card" x="510" y="337" width="270" height="37" rx="5"/>
-<text class="num" x="521" y="352">06</text>
+<text class="num" x="521" y="352">6</text>
 <text class="card-title" x="550" y="353">build</text>
-<text class="card-note" x="550" y="367">check + build</text>
+<text class="card-note" x="550" y="367">npm test</text>
 <rect class="card" x="510" y="382" width="270" height="37" rx="5"/>
-<text class="num" x="521" y="397">07</text>
+<text class="num" x="521" y="397">7</text>
 <text class="card-title" x="550" y="398">review</text>
 <text class="card-note" x="550" y="412">Claude Code reviews</text>
-<rect class="card hold" x="510" y="427" width="270" height="37" rx="5"/>
-<text class="num" x="521" y="442">08</text>
-<text class="card-title" x="550" y="443">proposed</text>
-<text class="card-note" x="550" y="457">wait for approval</text>
+<rect class="card hold" x="540" y="427" width="240" height="37" rx="5"/>
+<text class="card-title" x="556" y="443">proposed</text>
+<text class="card-note" x="556" y="457">router · human: Land this?</text>
 <rect class="card" x="510" y="472" width="270" height="37" rx="5"/>
-<text class="num" x="521" y="487">09</text>
+<text class="num" x="521" y="487">8</text>
 <text class="card-title" x="550" y="488">merge</text>
 <text class="card-note" x="550" y="502">land on base</text>
 <rect class="card default" x="510" y="517" width="270" height="37" rx="5"/>
-<text class="num" x="521" y="532">10</text>
+<text class="num" x="521" y="532">9</text>
 <text class="card-title" x="550" y="533">end</text>
 <text class="card-note" x="550" y="547">default</text>
 </svg>
