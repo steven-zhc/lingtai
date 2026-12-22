@@ -69,12 +69,24 @@ Another way suits you better? Go back to the [tutorial](index.md).
 repo=express-locallibrary-tutorial
 ```
 
+In fish:
+
+```fish
+set repo express-locallibrary-tutorial
+```
+
 **Django**
 
 [steven-zhc/django-locallibrary-tutorial](https://github.com/steven-zhc/django-locallibrary-tutorial).
 
 ```sh
 repo=django-locallibrary-tutorial
+```
+
+In fish:
+
+```fish
+set repo django-locallibrary-tutorial
 ```
 
 <!-- /site: project -->
@@ -143,7 +155,7 @@ It goes red on `manage.py test`; add `collectstatic`:
 | Question | How to answer |
 |---|---|
 | the trial's red, then *edit* | Press Enter |
-| `keep this list?` | Type `no` |
+| `keep this list?` | Press the down arrow to *no*, then Enter |
 | `a command that must pass before review` | Type `.venv/bin/python manage.py collectstatic --noinput`, then `.venv/bin/python manage.py test`, then an empty line |
 | try them once now | Press Enter; it passes |
 
@@ -164,6 +176,13 @@ gh issue create -R "$(gh api user -q .login)/$repo" --label feature \
   --title "The book list's heading says how many books it lists" --body-file - <<'EOF'
 On the catalog's book list page (`/catalog/books`), the heading says how many books the catalog holds in all (not only those on one page), in brackets after its text: "Book List (7)" when there are seven books. With no books at all, the page says "Book List (0)", and still says there are no books. Add a test for both. Done when the book list shows its count, and the project's tests pass.
 EOF
+```
+
+In fish, which has no heredoc:
+
+```fish
+printf '%s\n' 'On the catalog\'s book list page (`/catalog/books`), the heading says how many books the catalog holds in all (not only those on one page), in brackets after its text: "Book List (7)" when there are seven books. With no books at all, the page says "Book List (0)", and still says there are no books. Add a test for both. Done when the book list shows its count, and the project\'s tests pass.' | gh issue create -R "$(gh api user -q .login)/$repo" --label feature \
+  --title "The book list's heading says how many books it lists" --body-file -
 ```
 
 **You got it right when** `gh` prints an issue link on **your** fork.
