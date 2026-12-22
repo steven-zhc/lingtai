@@ -61,7 +61,7 @@ The issue keeps `--label feature`. It has no `## Use cases`, so it is admitted a
 On `use this setup?`, Enter runs the trial build. The setup list says so: *"it runs once you use this setup (--check-build yes)"* (`packages/setup/src/project-list.ts:204`). On Django the trial goes red, and `apps/cli/src/setup-build.ts:309` prints: *"the checks are a guess at what the project needs … A red usually means a step the project needs before its checks — its README or CONTRIBUTING says which. Edit is where to add it, before ${first}."*
 
 - **The Django side of Step 2** says the trial goes red with `Missing staticfiles manifest entry`.
-- Only the tests fail, so `setup-build.ts:411` sends **Edit** to the checks editor (no install field). The editor asks for commands one at a time, so the reader enters `.venv/bin/python manage.py collectstatic --noinput` first, then the test command again. That matches the printed "before".
+- Only the tests fail, so `setup-build.ts:411` sends **Edit** to the checks editor (no install field). The editor first asks *keep this list?* (`askKeepBuildList`, default yes), so the reader answers `no`; it then asks for commands one at a time, so the reader enters `.venv/bin/python manage.py collectstatic --noinput` first, then the test command again, then an empty answer to finish. That matches the printed "before".
 - **The Express side** says the trial passes.
 - **Copy the printed sentence from an actual run if you can make one.** If you can't, quote `setup-build.ts:309` and say in the PR that the step was not run.
 - **One thing to check if you do run it.** `doc/milestone/0.17.0/acceptance-zh.md:54` records the recipe coming out with `test` before a truncated `collectstati…`.

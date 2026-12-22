@@ -116,8 +116,9 @@ The trial build that follows passes.
 
 **Django**
 
-The trial goes red, `Missing staticfiles manifest entry`. **Edit** opens the
-checks: enter this first, then the test command:
+The trial goes red, `Missing staticfiles manifest entry`. Choose **Edit**, answer
+`no` to *keep this list?*, then enter this first, the test command again, and
+an empty line:
 
 ```text
 .venv/bin/python manage.py collectstatic --noinput
