@@ -116,11 +116,11 @@ The trial build that follows passes.
 
 **Django**
 
-The trial build goes red, with `Missing staticfiles manifest entry`. Choose
-**Edit** and append this to *install*:
+The trial goes red, `Missing staticfiles manifest entry`. **Edit** opens the
+checks: enter this first, then the test command:
 
 ```text
-&& .venv/bin/python manage.py collectstatic --noinput
+.venv/bin/python manage.py collectstatic --noinput
 ```
 <!-- /site: project -->
 
@@ -241,13 +241,15 @@ This buys one more paid agent run, which writes the PR's title and summary. The
 PR opens on your fork. Read it on GitHub and merge it there; the issue closes
 with it.
 
-Then see it on your machine:
+See it, from a clone of your fork:
 
 <!-- site: project -->
 **Express**
 
 ```sh
-npm run demo
+git clone "https://github.com/$(gh api user -q .login)/express-locallibrary-tutorial"
+cd express-locallibrary-tutorial
+npm ci && npm run demo
 ```
 
 Open `/catalog/books`: *Book List (7)*.
@@ -255,7 +257,10 @@ Open `/catalog/books`: *Book List (7)*.
 **Django**
 
 ```sh
-python manage.py migrate && python manage.py runserver
+git clone "https://github.com/$(gh api user -q .login)/django-locallibrary-tutorial"
+cd django-locallibrary-tutorial
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python manage.py migrate && .venv/bin/python manage.py runserver
 ```
 
 Open `/catalog/books`: *Book List (0)*, and no books.
