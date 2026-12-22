@@ -270,7 +270,7 @@ Open `/catalog/books`: *Book List (0)*, and no books.
 ## Step 6 (optional) — Offer it upstream
 
 The change is on your fork's `main`. Its upstream is MDN's; a tutorial ticket
-is not one to send there. A change of your own is an ordinary GitHub PR:
+is not one to send there. Your own change is an ordinary PR:
 
 <!-- site: project -->
 **Express**
