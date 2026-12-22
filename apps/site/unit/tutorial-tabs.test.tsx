@@ -110,6 +110,16 @@ echo fish
     }
   })
 
+  it('publishes the GitHub + Solo way with two way tabs and its project blocks', () => {
+    const body = readFileSync(new URL('../../../doc/tutorial/github-solo.md', import.meta.url), 'utf8')
+    const html = renderToStaticMarkup(
+      <Document slug="tutorial/github-solo" source="tutorial/github-solo.md" body={body} published={[]} lang="en" />,
+    )
+    expect(html.match(/class="shell-tabs"/g)?.length).toBe(2)
+    expect(html.match(/class="shell-tabs project-tabs"/g)?.length).toBe(4)
+    expect(html).not.toContain('Chapter Garden')
+  })
+
   it("draws the overview's Team / Solo table as the chooser, in both languages, and no other table", () => {
     for (const [file, lang] of [
       ['../../../doc/tutorial/index.md', 'en'],
