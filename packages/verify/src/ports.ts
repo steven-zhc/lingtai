@@ -12,7 +12,11 @@ export const LOOK_MODEL = 'sonnet'
 
 export type JsonSchema = Record<string, unknown>
 
-export class PageError extends Data.TaggedError('PageError')<{ readonly message: string }> {}
+export class PageError extends Data.TaggedError('PageError')<{
+  readonly message: string
+  /** A page that never settled: a finding about the page under test, not the environment. */
+  readonly unsettled?: true
+}> {}
 export class SeedFailed extends Data.TaggedError('SeedFailed')<{ readonly message: string }> {}
 /** A seed that was tried and did not make its state (#1699): red, where `SeedFailed` is the environment's or a person's. */
 export class SeedNotTaken extends Data.TaggedError('SeedNotTaken')<{ readonly message: string }> {}
@@ -57,6 +61,14 @@ export type Seed = (
   SeedFailed | SeedNotTaken
 >
 
+/**
+ * The line that names which `given:` a part of `seeds.log` is, and which the not-taken message repeats under its
+ * `seeds.log:` line: the same seed and sentence are asked again by every use case that repeats them, so the header is no
+ * identity, and a port's own count is none either — a recreated port restarts it at 1 over the same log — so the
+ * identity is `<port id>-<count>`, the port's random id and its count. A reader of the log is given the part this number names and no other (#1825).
+ */
+export const INVOCATION = 'seed invocation: '
+
 /** A `taken-when:` check and the seed's limits it is held to: the deadline and the spend are the seed's, not the check's own. */
 export interface TakenWhen {
   description: string
@@ -71,6 +83,8 @@ export interface TakenWhen {
   now: () => number
   /** Where `seeds.log` is, for a failure's message to point at. */
   logPath: string | null
+  /** Which `given:` of `seeds.log` this is (the seed loop's own count), so the failure's message names its part. */
+  invocation: string
   /** Called by the runner once the check passed: the seed's `took` line in `seeds.log`, and its report. */
   took?: () => void
 }
@@ -98,18 +112,55 @@ export type Spent = (receipt: {
 /** Writes bytes into the results directory under their final name, before the use case ends (`look:` needs the file on disk for the call). */
 export type Stash = (bytes: Uint8Array, ext: string) => Effect.Effect<{ source: string; path: string }, WriteFailed>
 
-export type PageAction = 'click' | 'fill' | 'press' | 'hover'
+/** Every action the runner carries out; the schema, the guard and the agents' texts all read this one list. */
+export const PAGE_ACTIONS = ['click', 'fill', 'press', 'hover', 'scroll', 'tab'] as const
+export type PageAction = (typeof PAGE_ACTIONS)[number]
+
+/** What each action is called to a model. A `Record`, so an action added without words does not compile. */
+export const ACTION_WORDS: Record<PageAction, string> = {
+  click: 'a click',
+  fill: 'typing into a field',
+  press: "a key or key chord in Playwright's names (`Enter`, `ControlOrMeta+K`)",
+  hover: 'a hover',
+  scroll: 'a scroll, to an element or of the page',
+  tab: 'moving to a tab the page opened',
+}
+
+/** The `do:` sentence's list of actions, rendered from `ACTION_WORDS` in `PAGE_ACTIONS` order. */
+export const actionList = (): string => PAGE_ACTIONS.map((a) => ACTION_WORDS[a]).join(', ')
+
+/** An upload is refused by name, not by an enum entry (ADR 0132 *Not built yet*). */
+export const UPLOAD_REFUSAL = 'Uploading a file is not built yet: refuse the line, and say so.'
 
 /** One page, as narrow as the runner's rules need: readiness lives inside `goto` and `act`. */
 export interface Page {
-  goto(url: string): Effect.Effect<void, PageError>
+  /**
+   * `note`: set when the page went on still `aria-busy`; null when it settled clean.
+   * `status`: the main document's final HTTP status after redirects; null when
+   * Playwright returned no `Response` (a same-document navigation).
+   */
+  goto(url: string): Effect.Effect<{ note: string | null; status: number | null }, PageError>
   /** Resizes the window; it holds until the next call, and a new use case starts at `DEFAULT_VIEWPORT`. */
   setViewport(width: number, height: number): Effect.Effect<void, PageError>
   snapshot(): Effect.Effect<string, PageError>
   url(): string
-  /** The element's `textContent` (not `innerText`: CSS `text-transform` changes that) and its `href`. */
-  textContent(ref: string): Effect.Effect<{ text: string; href: string }, PageError>
-  act(ref: string, action: PageAction, value: string): Effect.Effect<void, PageError>
+  /**
+   * What the element shows, by its kind, and its `href`: a text-like `<input>` or a `<textarea>` its value; a `<select>` the
+   * text of its chosen option (a multiple select's, joined by `, `); a checkbox or radio `checked` or `not checked`, with
+   * `state` true (a state is compared whole, not searched); anything else its `textContent` (not `innerText`: CSS
+   * `text-transform` changes that).
+   */
+  shown(ref: string): Effect.Effect<{ text: string; href: string; state: boolean }, PageError>
+  /**
+   * The page's whole visible text: `document.body.innerText`. Unlike `shown` this is `innerText` on purpose: it leaves
+   * out hidden nodes, so `contains` means visible, and it applies `text-transform`, the page's own words as shown (0132 §2).
+   */
+  text(): Effect.Effect<string, PageError>
+  /**
+   * `ref` is null only for `tab` (never names an element) and for a page `scroll`; the runner fails the other actions
+   * before the call. `scroll` with a ref scrolls it into view; `tab` moves to the newest tab the page opened.
+   */
+  act(ref: string | null, action: PageAction, value: string): Effect.Effect<string | null, PageError>
   screenshot(): Effect.Effect<Uint8Array, PageError>
   /** Adds cookies to this page's context; one with the same name, domain and path replaces the earlier. */
   addCookies(cookies: readonly Cookie[]): Effect.Effect<void, PageError>

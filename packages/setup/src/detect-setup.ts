@@ -241,6 +241,10 @@ const PYTHON_LOCKFILES: { path: string; manager: PythonManager; install: string 
   { path: 'poetry.lock', manager: 'poetry', install: 'poetry install --no-interaction' },
 ]
 
+/** The install for a requirements.txt with no lockfile; every command goes through `.venv/bin/`, never a bare pip. */
+const PYTHON_VENV_INSTALL = 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt'
+const PYTHON_VENV_DJANGO_BUILD = '.venv/bin/python manage.py test'
+
 type PyTool = {
   key: string
   run: string
@@ -426,6 +430,7 @@ const pythonDetector: StackDetector = {
       }
 
       let install: DetectedSetup['install'] = null
+      let fromRequirements = false
       if (chosen !== undefined) {
         install = { run: chosen.install, because: `${chosen.path} is at the root` }
         for (const other of lockfiles.slice(1)) notes.push(`${other.path} is also at the root; ${chosen.path} was used`)
@@ -433,9 +438,11 @@ const pythonDetector: StackDetector = {
         for (const path of unknownLockfiles) notes.push(`could not tell whether ${path} is at the root`)
         if (requirements === true) notes.push('requirements.txt is at the root: type the install command')
       } else if (requirements === true) {
-        notes.push(
-          'requirements.txt is at the root with no uv.lock or poetry.lock: create a virtual environment and type the install command',
-        )
+        install = {
+          run: PYTHON_VENV_INSTALL,
+          because: 'requirements.txt is at the root with no uv.lock or poetry.lock',
+        }
+        fromRequirements = true
       } else {
         notes.push('no uv.lock or poetry.lock at the root')
       }
@@ -460,6 +467,15 @@ const pythonDetector: StackDetector = {
       const tool = typeof toml === 'object' && toml !== null ? (toml as { tool?: unknown }).tool : undefined
 
       if (chosen === undefined) {
+        if (fromRequirements) {
+          const manage = yield* hasOrUnknown(reader, 'manage.py')
+          if (manage === 'unknown') notes.push('could not tell whether manage.py is at the root')
+          const build: DetectedSetup['build'] =
+            manage === true
+              ? [{ name: 'test', run: PYTHON_VENV_DJANGO_BUILD, tool: 'python3', because: 'manage.py is at the root' }]
+              : []
+          return { presence: 'present', install, build, skipped: [], notes }
+        }
         notes.push('build commands are suggested only through uv or poetry, which need uv.lock or poetry.lock')
         return { ...none('present'), install }
       }

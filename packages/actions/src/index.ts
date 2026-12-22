@@ -32,15 +32,11 @@ export {
   EVIDENCE_BYTES,
   EVIDENCE_LINES,
   tail,
-  wrapRefusal,
   type CommandRunner,
   type FlakyAnswer,
   type FlakyAsk,
   type FlakyPort,
   type ProcessActionSpec,
-  type RunSandbox,
-  type OperatorProfile,
-  type SandboxWrapError,
 } from './process-action.ts'
 export {
   buildDesignPrompt,
@@ -71,7 +67,8 @@ export {
   makeAcceptanceAction,
   acceptancePortDepsFrom,
   casesTextOf,
-  casesCheckOf,
+  translationOf,
+  readCoverage,
   type AcceptanceActionDeps,
   type AcceptancePortDeps,
   type ListedSeed,
@@ -119,6 +116,7 @@ export {
   type MergeActionSpec,
   type MergeStrategy,
 } from './merge-action.ts'
+export { VERIFICATION_PATH, onVerificationPath } from './verification-path.ts'
 export {
   makeVerifyAction,
   verifyPortDepsFrom,
@@ -186,5 +184,5 @@ export {
   type SubscriberPort,
   type SubscriberPortOptions,
 } from './subscriber.ts'
-export { SeedFilesError } from '@lingtai/verify'
+export { SeedFilesError, currentEntries, stepsOf } from '@lingtai/verify'
 export * from './case-review.ts'

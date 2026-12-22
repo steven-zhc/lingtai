@@ -2,7 +2,7 @@
  * `seed run` in a worktree of its own (#1808) over a fake session and fake `SeedParts`: nothing here reaches git, pnpm
  * or the machine's checkout.
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -11,7 +11,7 @@ import { Effect } from 'effect'
 import { afterAll, describe, expect, it } from 'vitest'
 
 import type { GitAnswer, SeedFacts, SeedSession } from '../src/seed-branch.ts'
-import { seedRun } from '../src/seed-run.ts'
+import { seedListAt, seedRun, seedShowAt } from '../src/seed-run.ts'
 import type { SeedParts, VerifySeedOptions } from '../src/verify-seed.ts'
 
 const logs = mkdtempSync(join(tmpdir(), 'seed-run-'))
@@ -30,14 +30,14 @@ const facts: SeedFacts = {
 
 const ok = (stdout = ''): GitAnswer => ({ code: 0, stdout, stderr: '' })
 
-const seedMd = '---\nname: a\ndescription: a seed\n---\nrun it\n'
+const seedMd = '---\nname: a\ndescription: a seed\nrun: make\ntaken-if: check\n---\nrun it\n'
 
 const rig = (
   over: {
     list?: string[]
     fetchFails?: boolean
     hangAdd?: boolean
-    prepare?: 'ok' | 'fail' | 'aborted' | 'none'
+    prepare?: 'ok' | 'fail' | 'aborted' | 'none' | 'chatty'
     held?: string[]
   } = {},
 ) => {
@@ -65,10 +65,10 @@ const rig = (
     remove: (path) => Effect.sync(() => void events.push(`remove ${path}`)),
     claim: (id) =>
       Effect.gen(function* () {
-        if (over.held?.includes(id) === true) return false
+        if (over.held?.includes(id) === true) return { ok: false, holder: null } as const
         events.push(`claim ${id}`)
         yield* Effect.addFinalizer(() => Effect.sync(() => void events.push(`release ${id}`)))
-        return true
+        return { ok: true } as const
       }),
     readSeeds: () => Effect.succeed({ names: [], refused: [] }),
     agent: () => Effect.die('unused'),
@@ -79,9 +79,13 @@ const rig = (
     ...(over.prepare === 'none'
       ? {}
       : {
-          prepare: () =>
+          prepare: (_root, _signal, log, say) =>
             Effect.sync(() => {
               events.push('prepare')
+              if (over.prepare === 'chatty') {
+                for (const l of ['$ pip install', 'collecting django', 'pip done in 1.0s']) log(l)
+                for (const l of ['$ pip install', 'pip done in 1.0s']) say?.(l)
+              }
               if (over.prepare === 'aborted') abort.abort()
             }).pipe(
               Effect.flatMap(() =>
@@ -180,6 +184,19 @@ describe('seed run in a worktree of its own', () => {
     expect(r.events.indexOf('remove /wt/seed-run.s1')).toBeLessThan(r.events.indexOf('release seed-run.s1'))
     expect(r.out).toContain('worktree: /wt/seed-run.s1')
     expect(r.out).toContain('cut from studio at abcdef123456')
+  })
+
+  it('prints the install command and its duration, and keeps the install output in environment.log only', async () => {
+    const r = rig({ prepare: 'chatty' })
+    expect(await run(r, options())).toBe(0)
+    const said = r.err.join('\n')
+    expect(said).toContain('$ pip install')
+    expect(said).toContain('pip done in 1.0s')
+    expect(said).not.toContain('collecting django')
+    expect(r.out.join('\n')).not.toContain('collecting django')
+    const file = readFileSync(join(logs, `l${logN}`, 'environment.log'), 'utf8')
+    expect(file).toContain('collecting django')
+    expect(file).toContain('$ pip install')
   })
 
   it('removes it after a refusal, and prepares nothing when no seed fits', async () => {
@@ -299,5 +316,103 @@ describe('--here', () => {
     expect(r.opened()).toBe(0)
     expect(seenRoot).toBe('/here')
     expect(r.out.some((l) => l.includes('(--here)'))).toBe(true)
+  })
+
+  it('names the root the seeds are read from, not the process directory', async () => {
+    const r = rig()
+    const parts = r.parts('ok')
+    await Effect.runPromise(
+      seedRun(options({ here: true }), r.world, r.branch, {
+        ...parts,
+        abort: r.abort,
+        recipe: () =>
+          Effect.succeed({
+            project: 'o/r',
+            root: '/caller-checkout',
+            environments: { web: { workdir: '.', start: 's', ready: 'http://x', timeout: '1s' } } as never,
+            seeds: 'seeds',
+            seedModel: 'm',
+          }),
+      }),
+    )
+    expect(r.out).toContain('checkout: /caller-checkout (--here)')
+    expect(r.out.some((l) => l.includes(process.cwd()))).toBe(false)
+  })
+
+  it('prints no checkout line when the recipe does not resolve', async () => {
+    const r = rig()
+    const parts = r.parts('ok')
+    await Effect.runPromise(
+      seedRun(options({ here: true }), r.world, r.branch, {
+        ...parts,
+        abort: r.abort,
+        recipe: () => Effect.succeed('not a checkout' as never),
+      }),
+    )
+    expect(r.out.some((l) => l.startsWith('checkout:'))).toBe(false)
+  })
+})
+
+describe('seed list and seed show read the landing branch (#1818)', () => {
+  const listed = (r: ReturnType<typeof rig>, json: boolean) =>
+    Effect.runPromise(seedListAt({ project: null, json }, r.world, r.branch, r.parts('ok'), r.recipeAt))
+
+  it('without --here reads the worktree cut from the target, and removes it', async () => {
+    const r = rig()
+    const roots: string[] = []
+    const code = await Effect.runPromise(
+      seedListAt({ project: null }, r.world, r.branch, r.parts('ok'), (p, root) => {
+        roots.push(root)
+        return r.recipeAt(p, root)
+      }),
+    )
+    expect(code).toBe(0)
+    expect(roots).toEqual(['/wt/seed-run.s1'])
+    expect(r.gits).toContainEqual(['worktree', 'add', '--force', '--detach', '/wt/seed-run.s1', 'abcdef1234567890'])
+    expect(r.out.join('\n')).toContain('a seed')
+    expect(r.err.join('\n')).toContain('studio at abcdef123456, as pushed')
+    expect(r.events).toContain('remove /wt/seed-run.s1')
+    expect(r.events).not.toContain('prepare')
+  })
+
+  it('under --json stdout is the one document and stderr is empty', async () => {
+    const r = rig()
+    expect(await listed(r, true)).toBe(0)
+    expect(r.out).toHaveLength(1)
+    expect(JSON.parse(r.out[0]!)).toMatchObject({ command: 'seed list' })
+    expect(r.err).toEqual([])
+    expect(r.events).toContain('remove /wt/seed-run.s1')
+  })
+
+  it('a cut that fails is an error document with seeds-unreadable under --json, nothing on stderr', async () => {
+    const r = rig({ fetchFails: true })
+    expect(await listed(r, true)).toBe(2)
+    expect(r.out).toHaveLength(1)
+    expect(JSON.parse(r.out[0]!)).toMatchObject({ command: 'seed list' })
+    expect(r.out[0]).toContain('seeds-unreadable')
+    expect(r.out[0]).toContain('network down')
+    expect(r.err).toEqual([])
+  })
+
+  it('a cut that fails is said on stderr without --json, and exits 2', async () => {
+    const r = rig({ fetchFails: true })
+    expect(await listed(r, false)).toBe(2)
+    expect(r.out).toEqual([])
+    expect(r.err.join('\n')).toContain('network down')
+  })
+
+  it('seed show reads the cut worktree too', async () => {
+    const r = rig()
+    const roots: string[] = []
+    const code = await Effect.runPromise(
+      seedShowAt({ project: null, name: 'a', json: true }, r.world, r.branch, r.parts('ok'), (p, root) => {
+        roots.push(root)
+        return r.recipeAt(p, root)
+      }),
+    )
+    expect(code).toBe(0)
+    expect(roots).toEqual(['/wt/seed-run.s1'])
+    expect(r.out).toHaveLength(1)
+    expect(r.err).toEqual([])
   })
 })

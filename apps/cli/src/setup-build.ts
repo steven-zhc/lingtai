@@ -270,6 +270,52 @@ export interface TrialLoopInput {
   }
 }
 
+/** What keeping a red list costs — said in the question and again when *keep* is chosen. */
+export const KEEP_COST =
+  'keeping a red list starts every ticket’s build red, and its fix rounds go on a failure that is not the change’s'
+
+/**
+ * The lines under a red trial: what the list is, what a red usually means, and
+ * where to fix it. Which paragraph follows where *edit* goes — the install when
+ * anything but a check failed, the checks otherwise. A red only in `cleanup`
+ * gets none: that is not a step the project is missing.
+ */
+export function redTrialLines(input: {
+  failedChecks: readonly string[]
+  failedOther: readonly string[]
+  canDrop: boolean
+  given: { install: unknown; build: unknown }
+}): string[] {
+  const { failedChecks, failedOther, canDrop, given } = input
+  const lines: string[] = []
+  // `env` and `git` fail before any command runs, so no edit to the list can reach them.
+  const beforeCommands = failedOther.some((c) => c === 'env' || c === 'git')
+  if (beforeCommands) {
+    lines.push(
+      'the environment failed before any command ran, so changing the install or the checks will not clear it — fix what the failure above names (a variable, the checkout), then try again.',
+    )
+    return lines
+  }
+  if (failedOther.length > 0) {
+    lines.push(
+      given.install === null
+        ? 'the install is a guess at what the project needs, proposed from its files or entered by hand. A red install usually means a step the project needs first — its README or CONTRIBUTING says which. Edit goes back to the install: add it there.'
+        : 'the install was given with --install. A red install usually means a step the project needs first — its README or CONTRIBUTING says which. Rerun with --install including it.',
+    )
+  } else if (failedChecks.length > 0) {
+    const first = failedChecks[0]
+    lines.push(
+      given.build === null
+        ? `the checks are a guess at what the project needs, proposed from its files or entered by hand. A red usually means a step the project needs before its checks — its README or CONTRIBUTING says which. Edit is where to add it, before ${first}.`
+        : `the checks were given with --build. A red usually means a step the project needs before its checks — its README or CONTRIBUTING says which. Rerun with --build including it, before ${first}.`,
+    )
+  } else {
+    return lines
+  }
+  if (canDrop) lines.push('drop is for a check the project does not need, not a way to fix a red one.')
+  return lines
+}
+
 /**
  * Runs the trial build, prints its results, and asks what to do with a red one:
  * keep the list, go back and edit it, or drop the checks that failed.
@@ -346,13 +392,15 @@ function tryTheBuild(
     const failedOther = failed.filter((c) => c !== 'cleanup' && !failedChecks.includes(c))
     const canDrop = failedChecks.length > 0 && failedOther.length === 0
 
+    for (const line of redTrialLines({ failedChecks, failedOther, canDrop, given: at.given })) world.log(line)
+
     const decide = yield* questionEffect(world, {
       name: 'what to do with the failed build list',
       flag: '--check-build no, or --build <command>',
       given: null,
       prompt: canDrop
-        ? 'keep the list as it is, edit it, or drop the checks that failed?'
-        : 'keep the list as it is, or edit it?',
+        ? `keep the list as it is, edit it, or drop the checks that failed? (${KEEP_COST})`
+        : `keep the list as it is, or edit it? (${KEEP_COST})`,
       choices: canDrop ? ['edit', 'keep', 'drop'] : ['edit', 'keep'],
       fallback: 'edit',
       kept: at.kept,

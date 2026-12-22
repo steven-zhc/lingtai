@@ -46,6 +46,7 @@ vi.mock('../src/projects.ts', async (original) => ({
 vi.mock('../src/queue.ts', async () => {
   const { ticketStream } = await import('@lingtai/domain')
   return {
+    waitingOnAPersonEffect: () => Effect.succeed([]),
     selectRunnable: async (o: { project: string; offered: { ref: string; title: string; kind: string }[] }) =>
       o.offered
         .filter(

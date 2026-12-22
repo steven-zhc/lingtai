@@ -4,6 +4,7 @@ import {
   lastAcceptanceRound,
   readEvidenceOfRed,
   spentIn,
+  verifiedOnSha,
   VERIFY_KEEP_MS,
   VERIFY_NAME,
   VERIFY_ROUND,
@@ -12,6 +13,7 @@ import {
 import {
   type AcceptanceCase,
   type AcceptanceView,
+  distinctSha7,
   inCasesOrder,
   keyed,
   parseResult,
@@ -175,17 +177,24 @@ export async function readAcceptance(
      * settles it and never the round number, which a person's rounds and a clean base merge each move apart from the head.
      */
     onThisCommit: (sha: string | null | undefined) => boolean
+    /** The attempt's head, the one the page says as `head …`; null where unknown. */
+    head?: string | null
     /** The current build verdict's evidence, which holds the refusal's use case lines; null where there is none. */
     evidence: string | null
   },
 ): Promise<AcceptanceView | null> {
-  const staleOf = (round: number, sha: string | null | undefined): AcceptanceView['stale'] =>
-    input.onThisCommit(sha) ? null : { round }
-  const goneView = (round: number, executions: number, stale = staleOf(round, undefined)): AcceptanceView => {
+  // Where the newest execution's directory recorded no commit, the `verify` action of that round's `build` outcome says it,
+  // but only once the step has ended: while it runs, the round's last outcome is a previous invocation's, not this one's.
+  const ranOn = (round: number): string | null => (input.running ? null : verifiedOnSha(input.events, round))
+  const staleOf = (round: number, sha: string | null | undefined, shown: string | null): AcceptanceView['stale'] =>
+    input.onThisCommit(sha) ? null : { round, onSha: shown, now: distinctSha7([input.head])[0] ?? null }
+  const goneView = (round: number, executions: number, stale?: AcceptanceView['stale']): AcceptanceView => {
+    const onSha = distinctSha7([ranOn(round)])
+    const staled = stale === undefined ? staleOf(round, undefined, onSha[0] ?? null) : stale
     return {
       round: `${round}`,
       executions,
-      cases: stale === null ? casesOfEvidence(input.evidence) : [],
+      cases: staled === null ? casesOfEvidence(input.evidence) : [],
       earlierRed: [],
       unreadable: [],
       running: input.running,
@@ -194,7 +203,8 @@ export async function readAcceptance(
       keptUntil: null,
       zip: null,
       gone: true,
-      stale,
+      onSha,
+      stale: staled,
     }
   }
   const verify = await verifyDirOf(io, input.runId)
@@ -226,6 +236,15 @@ export async function readAcceptance(
   // The commit the newest execution wrote its results at; a directory that recorded none is of an unknown commit.
   const recorded = await orNull(() => io.readFile(join(verify!, latest.name, 'commit')))
   const sha = recorded === null ? null : decode(recorded).trim() || null
+  const recordedBy: (string | null)[] = []
+  for (const e of mine) {
+    const body = e === latest ? recorded : await orNull(() => io.readFile(join(verify!, e.name, 'commit')))
+    recordedBy.push(body === null ? null : decode(body).trim() || null)
+  }
+  // Only the newest execution is the one the round's last `verify` action ran: an earlier one's own file is all it has.
+  // That fallback is for what is said; whether the results are this commit's is settled by the directory's own record.
+  const newestSha = sha ?? ranOn(top)
+  const onSha = distinctSha7([...recordedBy.slice(0, -1), newestSha])
   const before = earlier[earlier.length - 1]?.ex ?? null
   const cases = now.cases.map((c) => ({
     ...c,
@@ -257,6 +276,7 @@ export async function readAcceptance(
     keptUntil: now.newest === 0 ? null : now.newest + VERIFY_KEEP_MS,
     zip: `${route}/allure-results.zip`,
     gone: false,
-    stale: staleOf(top, sha),
+    onSha,
+    stale: staleOf(top, sha, distinctSha7([newestSha])[0] ?? null),
   }
 }

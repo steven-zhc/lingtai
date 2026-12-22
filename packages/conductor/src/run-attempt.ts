@@ -103,9 +103,12 @@ import { FAILED } from '@lingtai/actions/spans'
  */
 import {
   decidingAction,
+  stoppedByVerify,
+  verifyRan,
   decideRoute,
   disputedOf,
-  nextOf,
+  nextOfIn,
+  ruledKeysOf,
   fixRoundsLeft,
   offerFor,
   redoAgentFailed,
@@ -125,11 +128,19 @@ import {
   type StepOutcome,
   type WaitId,
 } from '@lingtai/domain'
-import { needsAPerson } from '@lingtai/domain'
-import type { CeilingReached, PortFailure, RuntimeId, TriageQuestion } from '@lingtai/domain'
+import { keepEvidenceLines, mergeBlocked, needsAPerson } from '@lingtai/domain'
+import type { BlockedLine, CeilingReached, PortFailure, RuntimeId, TriageQuestion } from '@lingtai/domain'
 
 /** Which kind of redo a `StepRedone` is (#1480): the same five values as the event's `cause`. */
-type StepRedoneCause = 'transient' | 'crash' | 'agent-did-not-finish' | 'registry-5xx' | 'answer-unreadable'
+type StepRedoneCause =
+  | 'transient'
+  | 'crash'
+  | 'agent-did-not-finish'
+  | 'registry-5xx'
+  | 'answer-unreadable'
+  | 'acceptance-flaky'
+  | 'acceptance-blocked'
+  | 'acceptance-landing'
 import type { AttemptRef } from '@lingtai/domain/wait'
 import { kindOfAction, type Recipe, type StepAction } from '@lingtai/recipe'
 import { Cause, type Context, Duration, Effect, Exit } from 'effect'
@@ -963,6 +974,8 @@ export interface AttemptOptions {
    * keeping its head (#1208), with no round bought and no judge asked; `notRed` is today's route,
    * whether the base was green or could not be checked. Absent where a caller says nothing.
    */
+  /** Whether the ticket is known to be `brief` (#1859); see `AttemptPortOptions.brief`. */
+  readonly brief?: () => boolean | null
   readonly baseIsRed?: (asked: { readonly action: string; readonly mergedOnto: string | null }) => Promise<
     | {
         readonly red: {
@@ -972,6 +985,8 @@ export interface AttemptOptions {
           readonly evidence: string
           /** The boundary the answer was recorded under (0108 §13). */
           readonly boundary: string
+          /** The fix(base) ticket already opened for this red, or none yet (#1837). Never stored on the cause. */
+          readonly fix?: { readonly externalRef: string } | null
         }
       }
     | { readonly notRed: string }
@@ -998,6 +1013,8 @@ export interface AttemptOptions {
    * re-judge there until the tree exists again.
    */
   readonly from?: {
+    /** The round it resumes was a split one with a `flaky` line (#1825, #1830): its `build` is the one run, and a red returns to the judge. Read off the log on every resume path. */
+    readonly flakyOwed?: true
     /** The step the wait arose at — `design` through `review` are skipped to reach it, and `proposed` too when this is `merge`. */
     readonly step: Step
     /**
@@ -1056,6 +1073,18 @@ export interface AttemptOptions {
     readonly conflictRoundsSpent?: number
     /** The reruns in place the attempt's stream already holds (0108 §8, #1201): per attempt, so a continuation keeps it. */
     readonly stepRedosSpent?: number
+    /** The `rerun-cases` routes the stream already holds (#1825): once per attempt, so a continuation keeps it. */
+    readonly casesRerunsSpent?: number
+    /** The `rerun-blocked` reruns the stream already holds (#1826), its `StepRedone` rows and its routes alike: owed against the lines held, apart from `stepRedos`, so a continuation keeps the count. */
+    readonly blockedRerunsSpent?: number
+    /** The tooling lines the stream already holds as filed and blocked (#1826): a continuation passes them in `build` as the attempt did. */
+    readonly blockedLines?: readonly BlockedLine[]
+    /** Set once a `land-not-passed` rerun is on the stream (#1859): the one `build` whose `verify` runs after it lands a `brief` ticket's red, and a continuation passes it until then; the words go to the PR. */
+    readonly landing?: string
+    /** The `run:` checks the stream's last `StepRedone` offered a `build` rerun to carry (#1919): a continuation at `build` carries those that passed on the head it starts on. */
+    readonly carried?: readonly { readonly name: string; readonly evidence: string; readonly fromSha: string }[]
+    /** The keys of the lines a judge has ruled on a second time (#1827): once per line per attempt, so a continuation keeps them. */
+    readonly reRuledSpent?: readonly string[]
     /** The landings again the stream already holds (#1221, #1239): apart from `stepRedosSpent`, and never in a dispatch id. */
     readonly landingRetriesSpent?: number
     /**
@@ -1076,6 +1105,11 @@ export interface AttemptOptions {
       readonly unread?: string
       /** The round it resumes was bought by a red `verify:` (#1714), so the cases agent still reviews the cases. */
       readonly verifyRed?: true
+      /**
+       * The round it resumes was split by a judge, line by line (#1825): the judge's answer and the refusal it read, from
+       * the cut-off visit's `StepStarted` and the `build` before it. The cut-off visit is `role`'s.
+       */
+      readonly lineRound?: ResumedLineRound
     }
     /**
      * **The first visit of `step` continues what a person answered** (#1254, 0108 §22): the step asked, the answers are in
@@ -1235,6 +1269,11 @@ export interface AttemptPortOptions {
     readonly branchSha?: string
   } | null>
   readonly baseIsRed?: (asked: BaseIsRedAsked) => Effect.Effect<BaseIsRedAnswer>
+  /**
+   * Whether the ticket is known to be `brief` (#1859), read where `verify` reads it (`conduct.ts`'s `ticketIsBrief`), so the router
+   * and the rule that lands never disagree. `null` (not read) and absent are `spec`: neither is ever offered a landing.
+   */
+  readonly brief?: () => boolean | null
   /** `AttemptOptions.baseFirst`. */
   readonly baseFirst?: AttemptOptions['baseFirst']
 }
@@ -1255,6 +1294,19 @@ function emitAsPromiseWith(
  * The promise ports lifted to Effects with `Effect.promise`, the rest copied key
  * by key (never spread: an `undefined` key would read as present).
  */
+/**
+ * The ruling a landing says in the PR (#1859): the judge's cause and reason for each line, from this answer's lines or, for an
+ * automatic landing that asked nobody again, from the lines the dispute carries. Only where none is held is it the router's
+ * own sentence, which is never a judge's ruling dressed as one.
+ */
+function rulingWords(proposal: Proposal, reply: JudgeReply | { readonly neverStarted: unknown }): string[] {
+  const answered = 'lines' in reply && Array.isArray(reply.lines) ? reply.lines : []
+  const held = 'lines' in proposal ? proposal.lines : []
+  const lines: readonly { line: number; cause: string; why: string }[] = answered.length > 0 ? answered : held
+  if (lines.length > 0) return lines.map((l) => `ruling: line ${l.line} is ${l.cause}: ${l.why}`)
+  return '_tag' in reply && reply._tag === 'Selected' ? [`ruling: ${reply.why}`] : []
+}
+
 export function attemptPortsFrom(options: AttemptOptions): AttemptPortOptions {
   const { judge, mergeBase, baseIsRed, resetToHead } = options
   return {
@@ -1276,6 +1328,7 @@ export function attemptPortsFrom(options: AttemptOptions): AttemptPortOptions {
     ...(baseIsRed === undefined
       ? {}
       : { baseIsRed: (asked: BaseIsRedAsked) => Effect.promise(() => baseIsRed(asked)) }),
+    ...(options.brief === undefined ? {} : { brief: options.brief }),
     ...(options.baseFirst === undefined ? {} : { baseFirst: options.baseFirst }),
     ...(options.splitParent === undefined ? {} : { splitParent: options.splitParent }),
   }
@@ -1547,6 +1600,26 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      */
     let baseMergesSpent = options.from?.baseMergesSpent ?? 0
     let stepRedosSpent = options.from?.stepRedosSpent ?? 0
+    let casesRerunsSpent = options.from?.casesRerunsSpent ?? 0
+    let blockedRerunsSpent = options.from?.blockedRerunsSpent ?? 0
+    /** The lines a judge ruled on a second time, by key (#1827): what `offerFor` reads to refuse a third ruling. */
+    let reRuledSpent: readonly string[] = options.from?.reRuledSpent ?? []
+    /** A split round with a `flaky` line makes its `build` the one run that line is owed (#1825): set by the route, until that build is recorded. */
+    let acceptanceOnceNext = false
+    /**
+     * **The failed lines a judge read as the tooling's and a ticket was filed for** (#1826, 0108 §25): each is on the route
+     * that took it (`Selected.lines`), and every `build` after it passes them as blocked, matched by environment, use case, the case's own words and
+     * sentence — never by line number. A new attempt starts with none; a continuation after a stop is handed the ones its stream holds
+     * (`AttemptState.blockedLines`), as it is the visits and the spent reruns.
+     */
+    let blockedLines: readonly BlockedLine[] = options.from?.blockedLines ?? []
+    /**
+     * **One `build`'s** (#1859): a `land-not-passed` rerun is taken, the `build` it buys lands a `brief` ticket's red as *acceptance
+     * not passed*, and the record of a build whose every `verify` ran clears it (one stopped before a `verify` keeps it), so a later red with a fix round on offer is routed to it as ever.
+     */
+    let landing: string | undefined = options.from?.landing
+    /** The checks a recovered `build` rerun may carry (#1919), read from the log's last `StepRedone`; spent by the first visit. */
+    let recoveredCarry = options.from?.step === 'build' ? options.from.carried : undefined
     let landingRetriesSpent = options.from?.landingRetriesSpent ?? 0
     // What this pass's rule landed again, for the sentence a hold says once the retries are spent (#1221).
     const landedAgainThisPass = { times: 0, minutes: 0 }
@@ -1557,13 +1630,20 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * it. The brief is derived from the visit list (`designOn`, `sentBackTo`), not from the context alone, and
      * the cut-off visit is on `steps` by now — so the redo is given the list as the first arrival saw it.
      */
-    let rerun = null as { readonly reached: readonly StepReached[]; readonly context: ActionContext } | null
+    let rerun = null as {
+      readonly reached: readonly StepReached[]
+      readonly context: ActionContext
+      /** The `run:` checks the redone visit carries instead of running (#1919). */
+      readonly carried?: readonly { readonly name: string; readonly evidence: string; readonly fromSha: string }[]
+    } | null
     /** What the visit being routed was handed, for an `ask-again` to redo it from (#1224). */
     let lastVisit: {
       readonly context: ActionContext
       readonly reached: readonly StepReached[]
       /** The sha the visit's `StepStarted` recorded (#1246): what a redo of it carries forward, not the logical head. */
       readonly startedAt?: string
+      /** The `StepOutcome` the visit appended as `StepEnded` (#1919): a rerun's carried checks are read from it. */
+      readonly outcome?: StepOutcome
     } | null = null
     /** The one place `StepRedone` is appended: a crash's rerun and a rule's both spend the count before the wait. */
     const emitStepRedone = (
@@ -1573,6 +1653,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       wait: Duration.Input,
       cause: StepRedoneCause,
       unread = false,
+      blocked?: number,
+      landed?: string,
+      carried?: readonly { readonly name: string; readonly evidence: string; readonly fromSha: string }[],
     ) =>
       options.emit({
         type: 'StepRedone',
@@ -1583,6 +1666,11 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           said,
           waitMs: Duration.toMillis(Duration.fromInputUnsafe(wait)),
           ...(unread ? { unread: true } : {}),
+          ...(blocked === undefined ? {} : { blocked }),
+          ...(landed === undefined ? {} : { landing: landed }),
+          ...(carried === undefined || carried.length === 0 ? {} : { carried: [...carried] }),
+          // Every redo carries the lines held (#1826): a flaky rerun's row is as durable as a blocked one's, and a stop before the route batch must not lose them.
+          ...(blockedLines.length === 0 ? {} : { blockedLines: [...blockedLines] }),
           cause,
         },
       })
@@ -1761,6 +1849,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       fixRoundsLeft: fixRoundsLeft({ refusalFixes: roundLimit }, { rounds: roundsSpent - personRounds }),
       conflictRound: conflictRoundsSpent,
       recheck,
+      ...(acceptanceOnceNext ? { acceptanceOnce: true as const } : {}),
+      ...(blockedLines.length === 0 ? {} : { blocked: blockedLines }),
+      ...(landing === undefined ? {} : { landing }),
       ...(landedOnBase === null ? {} : { landedOnBase }),
       ...(conflictMerge === null ? {} : { conflictMerge }),
       ...(mergedOnto === null ? {} : { mergedOnto }),
@@ -1778,6 +1869,12 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      */
     const record = (visit: StepReached): StepReached => {
       steps.push(visit)
+      if (visit.step === 'build') {
+        acceptanceOnceNext = false
+        // #1859: the landing is spent by the `verify` of the one `build` it was told to land; a later red is judged on its own
+        // rounds. A build an earlier `run:` check stopped before `verify` spent nothing, so the redo that follows still lands.
+        if (visit.outcome === undefined || verifyRan(visit.outcome)) landing = undefined
+      }
       if (visit.ending.head !== undefined) onSha = visit.ending.head
       resolveApproval()
       return visit
@@ -1860,7 +1957,10 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * WIP Lingtai committed for a cut-off `implement` (§20), which was made inside that dispatch, before the
      * step returned here — and only then is the walk pointed back at the step, with a context built as on its
      * first arrival: the cut-off visit's own `round`, `recheck` and the rest, a `rerun` for its dispatch ids,
-     * and `redo` for the agent's one paragraph. No action of the step is skipped, whatever its kind.
+     * and `redo` for the agent's one paragraph. No action of the step is skipped, whatever its kind — except
+     * for the two acceptance causes (`acceptance-flaky`, `acceptance-blocked`), whose `carry` is the `run:` checks
+     * that already passed on this very head in the visit being redone (#1919, 0108 §25: *"the cases run again
+     * once"*). Those are recorded as passed and not run again; the `verify:` action runs as before.
      *
      * `true` when the walk goes on at `step`; `false` when it ended at a person, because the tree could not
      * be put back (the redo is spent either way, and the next `StepStarted` says whether a dispatch followed).
@@ -1876,9 +1976,19 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       /** Which kind of redo this is (#1480); the board words it. */
       readonly cause: StepRedoneCause
       readonly wait: Duration.Input
+      /** A blocked rerun's own number (#1826): written on its `StepRedone`, so the allowance it spends is durable. */
+      readonly blocked?: number
+      /** A landing rerun's words for the PR (#1859): written on its `StepRedone`, and spends no step redo. */
+      readonly landing?: string
+      /**
+       * `run:` checks that passed in the visit being redone (#1919), offered only by the two acceptance causes.
+       * Kept after the reset only when each one's `onSha` is the head the reset left; on any mismatch, none are.
+       */
+      readonly carry?: readonly CarriedCheck[]
     }): Effect.Effect<boolean> =>
       Effect.gen(function* () {
-        stepRedosSpent = redo.retry
+        // A blocked rerun is owed by the lines held and spends no step redo (#1826): it must not shrink what a later flaky run is offered.
+        if (redo.blocked === undefined && redo.landing === undefined) stepRedosSpent = redo.retry
         const cannot = (detail: string): boolean => {
           const ending: StepDidNotFinish = {
             ending: 'did-not-finish',
@@ -1894,9 +2004,23 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         }
         // Only a redo that quotes an unreadable message has a tail a stop must keep (#1398). A save that did not
         // leave a head to continue from writes no `StepRedone`: a stop during the wait would release with no cause.
-        const saved = redo.unread !== undefined && options.saveHead !== undefined ? yield* options.saveHead() : null
+        // A rerun that carries checks (#1919) has the same need: a stop in its wait is continued on the saved head.
+        const keepsHead = redo.unread !== undefined || (redo.carry !== undefined && redo.carry.length > 0)
+        const saved = keepsHead && options.saveHead !== undefined ? yield* options.saveHead() : null
         if (saved !== null) return cannot(`its head could not be saved before the wait — ${saved.failed}`)
-        yield* emitStepRedone(redo.step, redo.retry, redo.said, redo.wait, redo.cause, redo.unread !== undefined)
+        yield* emitStepRedone(
+          redo.step,
+          // `rerun` is a positive count on the row: a landing spends no step redo, so its `retry` may be 0, and the row says 1 (the reducer reads none of it).
+          redo.blocked ?? (redo.landing === undefined ? redo.retry : Math.max(1, redo.retry)),
+          redo.said,
+          redo.wait,
+          redo.cause,
+          redo.unread !== undefined,
+          redo.blocked,
+          redo.landing,
+          // #1919: durable on the row, so a stop before the rerun's `StepStarted` recovers them from the log.
+          redo.carry?.map((c) => ({ name: c.name, evidence: c.evidence, fromSha: c.onSha })),
+        )
         if (Duration.toMillis(Duration.fromInputUnsafe(redo.wait)) > 0) yield* Effect.sleep(redo.wait)
         const reset =
           options.resetToHead === undefined
@@ -1927,11 +2051,27 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           redo: earlier,
           ...handed
         } = redo.visit.context as ActionContext & { redo?: ActionContext['redo'] }
+        const carried =
+          redo.carry === undefined || redo.carry.length === 0 || !redo.carry.every((c) => c.onSha === reset.head)
+            ? []
+            : redo.carry.map((c) => ({ name: c.name, evidence: c.evidence, fromSha: c.onSha }))
         rerun = {
           reached: redo.visit.reached,
+          ...(carried.length === 0 ? {} : { carried }),
           context: {
             ...handed,
+            // The visit below sets `rerun` again from the ordinary counter (`stepRedosSpent + landingRetriesSpent + accountReruns`),
+            // so this is only the handed context's. A blocked rerun spends no step redo (#1826): its ordinal is kept apart, in
+            // `blockedRerunsSpent`, and never reaches a dispatch suffix.
             rerun: redo.retry,
+            // #1825: the run a judge asked for as a flake is one run, never the pair a first arrival makes.
+            ...(redo.cause === 'acceptance-flaky' ||
+            redo.cause === 'acceptance-blocked' ||
+            redo.cause === 'acceptance-landing'
+              ? { acceptanceOnce: true as const }
+              : {}),
+            ...(blockedLines.length === 0 ? {} : { blocked: blockedLines }),
+            ...(landing === undefined ? {} : { landing }),
             redo: {
               why: redo.why,
               startedAt: earlier?.startedAt ?? redo.visit.startedAt ?? redo.visit.context.onSha,
@@ -1974,6 +2114,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           refusalFixes: roundLimit,
           newAttempts: restartLimit,
           conflictResolutions: ceilings.conflictResolutions,
+          // Read from the same place `verify` reads it (#1859); an unknown mode is `spec`.
+          ...(options.brief?.() === true ? { brief: true } : {}),
           grantCapped: {
             ...(!limitIsAllowance ? { refusalFixes: true as const } : {}),
             ...(options.from?.grant !== undefined && !options.from.byTriage ? { newAttempts: true as const } : {}),
@@ -1986,8 +2128,16 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           conflictRounds: conflictRoundsSpent,
           stepRedos: stepRedosSpent,
           landingRetries: landingRetriesSpent,
+          casesReruns: casesRerunsSpent,
+          blockedReruns: blockedRerunsSpent,
+          blockedHeld: blockedLines.length,
+          reRuled: reRuledSpent,
         }
         const offer = offerFor(proposal, policy, spentNow)
+        // The route this offer becomes is the lines' second ruling, whatever it chooses (#1827): counted as the reducer counts it.
+        if (proposal._tag === 'ImplementerDisagrees' || proposal._tag === 'CasesDisagrees') {
+          reRuledSpent = [...new Set([...reRuledSpent, ...ruledKeysOf(proposal.output, proposal.lines)])]
+        }
         // **Before the judge** (#744): a declared judge at `red` would otherwise be paid first and
         // then overruled. Only when a round is on offer — without one the pass goes to a person anyway.
         if (
@@ -2015,7 +2165,11 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               ...offer,
               available: [...offer.available, { id: 'base-red', next: { _tag: 'Requeued' as const, cause } }],
             }
-            const reply: JudgeReply = { _tag: 'Selected', candidate: 'base-red', why: baseRedText(because) }
+            const reply: JudgeReply = {
+              _tag: 'Selected',
+              candidate: 'base-red',
+              why: baseRedText(because, asked.red.fix ?? null),
+            }
             const decision = decideRoute(routedOffer, reply)
             const routed = routedVisit(routedOffer, reply, decision)
             record({ step: 'proposed', ending: routed, results: [] })
@@ -2041,7 +2195,10 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         const shown =
           offer.proposal._tag === 'FixerDisagrees'
             ? { findings: recheck, evidence: offer.proposal.said ?? '' }
-            : arrived
+            : offer.proposal._tag === 'ImplementerDisagrees' || offer.proposal._tag === 'CasesDisagrees'
+              ? // #1827: the judge reads the red the round was bought on, and the objection is its own field.
+                { findings: [], evidence: offer.proposal.output }
+              : arrived
         // **Before the judge** (#1221, 0108 §15): origin not answering is a rule's, so a declared judge
         // `when: merge-refused` is never paid while a `land-again` is on offer. A `Selected` reply, because
         // `routeMove` replays this route and refuses a `Selected` decision paired with anything else.
@@ -2082,54 +2239,66 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           refusedCheck && fixAfterCheck === undefined
             ? offer.available.find((c) => c.id === 'hand-to-person')
             : undefined
+        // **And a landing** (#1859): where nothing but `land-not-passed` and a person is on offer, a `brief` ticket lands rather
+        // than waiting for one, and no judge is paid. Where another way is on offer the judge or the by-line answer chooses.
+        const landNotPassed = offer.available.find((c) => c.id === 'land-not-passed' && c.next._tag === 'RerunStep')
+        const landByRule =
+          landNotPassed !== undefined &&
+          offer.available.every((c) => c.id === 'land-not-passed' || c.id === 'hand-to-person')
         const reply: JudgeReply | { readonly neverStarted: { readonly agent: RuntimeId; readonly detail: string } } =
-          checkDone !== undefined
+          landByRule
             ? {
                 _tag: 'Selected',
-                candidate: 'check-done',
-                why: 'the work is declared already on the base: review checks each Done-when item against the evidence, at the base',
+                candidate: 'land-not-passed',
+                why: 'nothing but a person was on offer and the ticket is a brief one: it lands as acceptance not passed',
               }
-            : fixAfterCheck !== undefined
+            : checkDone !== undefined
               ? {
                   _tag: 'Selected',
-                  candidate: 'fix-lines',
-                  why: 'the evidence did not satisfy every Done-when item: each unmet item is a finding, and the agent is sent to do it',
+                  candidate: 'check-done',
+                  why: 'the work is declared already on the base: review checks each Done-when item against the evidence, at the base',
                 }
-              : handAfterCheck !== undefined
+              : fixAfterCheck !== undefined
                 ? {
                     _tag: 'Selected',
-                    candidate: 'hand-to-person',
-                    why: 'the evidence did not satisfy every Done-when item and no fix round is left: a person decides',
+                    candidate: 'fix-lines',
+                    why: 'the evidence did not satisfy every Done-when item: each unmet item is a finding, and the agent is sent to do it',
                   }
-                : landAgain !== undefined && landAgain.next._tag === 'LandAgain'
+                : handAfterCheck !== undefined
                   ? {
                       _tag: 'Selected',
-                      candidate: 'land-again',
-                      why: `origin did not answer the land; landing again from ${onSha} after ${Duration.format(Duration.fromInputUnsafe(landWait ?? '0 millis'))}, retry ${landAgain.next.retry} of ${BOUNDS.landingRetries}`,
+                      candidate: 'hand-to-person',
+                      why: 'the evidence did not satisfy every Done-when item and no fix round is left: a person decides',
                     }
-                  : rerunNext !== null &&
-                      rerunCandidate !== undefined &&
-                      (rerunNext.step === 'prepared' || lastVisit !== null)
+                  : landAgain !== undefined && landAgain.next._tag === 'LandAgain'
                     ? {
                         _tag: 'Selected',
-                        candidate: rerunCandidate.id,
-                        why:
-                          rerunNext.step === 'prepared'
-                            ? `the registry answered with a 5xx; running ${rerunNext.step} again after ${Duration.format(Duration.fromInputUnsafe(rerunWait))}, retry ${rerunNext.retry} of ${BOUNDS.stepRedos}`
-                            : `the ${rerunNext.step} answer could not be read; asking the same agent again after ${Duration.format(Duration.fromInputUnsafe(rerunWait))}, retry ${rerunNext.retry} of ${BOUNDS.stepRedos}`,
+                        candidate: 'land-again',
+                        why: `origin did not answer the land; landing again from ${onSha} after ${Duration.format(Duration.fromInputUnsafe(landWait ?? '0 millis'))}, retry ${landAgain.next.retry} of ${BOUNDS.landingRetries}`,
                       }
-                    : conflictRule !== null && offer.proposal._tag === 'MergeConflict'
+                    : rerunNext !== null &&
+                        rerunCandidate !== undefined &&
+                        (rerunNext.step === 'prepared' || lastVisit !== null)
                       ? {
                           _tag: 'Selected',
-                          candidate: conflictRule.id,
-                          why: `a merge conflict ${offer.proposal.paths === null || offer.proposal.paths.length === 0 ? 'with the base' : `in ${offer.proposal.paths.join(', ')}`} is the agent's to resolve (0108 §8), round ${conflictRule.round} of ${policy.conflictResolutions} conflictResolutions`,
+                          candidate: rerunCandidate.id,
+                          why:
+                            rerunNext.step === 'prepared'
+                              ? `the registry answered with a 5xx; running ${rerunNext.step} again after ${Duration.format(Duration.fromInputUnsafe(rerunWait))}, retry ${rerunNext.retry} of ${BOUNDS.stepRedos}`
+                              : `the ${rerunNext.step} answer could not be read; asking the same agent again after ${Duration.format(Duration.fromInputUnsafe(rerunWait))}, retry ${rerunNext.retry} of ${BOUNDS.stepRedos}`,
                         }
-                      : yield* replyFor(
-                          offer,
-                          shown,
-                          options.judge,
-                          causeBoundsFor(policy, spentNow, ceilings.personAsksSpent ?? 0),
-                        )
+                      : conflictRule !== null && offer.proposal._tag === 'MergeConflict'
+                        ? {
+                            _tag: 'Selected',
+                            candidate: conflictRule.id,
+                            why: `a merge conflict ${offer.proposal.paths === null || offer.proposal.paths.length === 0 ? 'with the base' : `in ${offer.proposal.paths.join(', ')}`} is the agent's to resolve (0108 §8), round ${conflictRule.round} of ${policy.conflictResolutions} conflictResolutions`,
+                          }
+                        : yield* replyFor(
+                            offer,
+                            shown,
+                            options.judge,
+                            causeBoundsFor(policy, spentNow, ceilings.personAsksSpent ?? 0),
+                          )
         if ('neverStarted' in reply) {
           // 0031 §3, at the third depth the same wall is met at: the judge
           // itself is an agent, and an account-wide wall is the conductor's to
@@ -2148,6 +2317,18 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         const decision = decideRoute(offer, reply)
         const routed = routedVisit(offer, reply, decision)
         const next = routeNext(offer, reply, decision, { runId: options.context.runId })
+        if (
+          (offer.proposal._tag === 'AcceptanceRed' ||
+            offer.proposal._tag === 'ImplementerDisagrees' ||
+            offer.proposal._tag === 'CasesDisagrees') &&
+          reply._tag === 'Selected' &&
+          decision._tag === 'Selected'
+        ) {
+          const fresh = (reply.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
+          if (fresh.length > 0) {
+            blockedLines = mergeBlocked(blockedLines, fresh)
+          }
+        }
 
         // **The third mover of `onSha`** (#593), after `admit` and `implement`: the
         // system merges the base in, here and not in a step, and the visit that
@@ -2332,12 +2513,29 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // rounds or the review's head. The route itself goes in the end-of-walk batch.
             // `prepared`'s own visit, or this one's context when nothing recorded it: the step is run whole.
             const visit = (lastVisit as typeof lastVisit) ?? { context: contextFor(), reached: [...steps] }
+            // #1825: a judge read a red acceptance as flaky; the build runs again, no agent and no round spent.
+            // #1859: a landing spends none of these; it is told to land, and keeps that until the `verify` of a `build` has run, never longer.
+            const landingWords =
+              next.step === 'build' && next.landing === true
+                ? [
+                    offer.proposal._tag === 'ImplementerDisagrees' || offer.proposal._tag === 'CasesDisagrees'
+                      ? `the ${offer.proposal._tag === 'ImplementerDisagrees' ? 'implementer' : 'cases agent'} disputed: ${offer.proposal.objection.trim()}`
+                      : '',
+                    ...rulingWords(offer.proposal, reply),
+                  ]
+                    .filter((w) => w !== '')
+                    .join('\n')
+                : undefined
+            if (landingWords !== undefined) landing = landingWords
+            else if (next.step === 'build' && next.blocked !== undefined)
+              blockedRerunsSpent = Math.max(blockedRerunsSpent, next.blocked)
+            else if (next.step === 'build') casesRerunsSpent = Math.max(casesRerunsSpent, 1)
             return yield* redoStep({
               step: next.step,
               visit,
               retry: next.retry,
               said:
-                offer.proposal._tag === 'SetupRefused'
+                offer.proposal._tag === 'SetupRefused' || offer.proposal._tag === 'AcceptanceRed'
                   ? offer.proposal.output
                   : offer.proposal._tag === 'AnswerUnreadable'
                     ? offer.proposal.raw
@@ -2345,9 +2543,30 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               why:
                 next.step === 'prepared'
                   ? 'the registry answered with a 5xx'
-                  : `the ${next.step} answer could not be read`,
-              cause: next.step === 'prepared' ? 'registry-5xx' : 'answer-unreadable',
+                  : next.step === 'build'
+                    ? landingWords !== undefined
+                      ? 'a brief ticket whose acceptance is still red lands as acceptance not passed'
+                      : next.blocked !== undefined
+                        ? 'every red line is blocked by tooling'
+                        : 'a judge read the red acceptance as flaky'
+                    : `the ${next.step} answer could not be read`,
+              cause:
+                next.step === 'prepared'
+                  ? 'registry-5xx'
+                  : next.step === 'build'
+                    ? landingWords !== undefined
+                      ? 'acceptance-landing'
+                      : next.blocked !== undefined
+                        ? 'acceptance-blocked'
+                        : 'acceptance-flaky'
+                    : 'answer-unreadable',
               wait: rerunWait,
+              ...(next.step === 'build' && next.blocked !== undefined && landingWords === undefined
+                ? { blocked: next.blocked }
+                : {}),
+              ...(landingWords === undefined ? {} : { landing: landingWords }),
+              // #1919: only the two acceptance causes carry; the others redo the step whole.
+              ...(next.step === 'build' && landingWords === undefined ? { carry: passedChecksOf(visit.outcome) } : {}),
             })
           }
           case 'FixRefusal':
@@ -2390,6 +2609,41 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // A conflict round has its own counter and leaves `rounds` where it was (#653).
             if (next.conflict === undefined) roundsSpent = next.round + personRounds
             else conflictRoundsSpent = next.conflict
+            // **A judge that read the red line by line splits the round by owner** (#1825): one `refusalFixes` for the
+            // round, both visits included. Nothing else sets it, so any other round clears it.
+            lineVisits = []
+            lineVisitNow = null
+            // A plain round (no judge, or one that named no line) keeps the red it was bought for, so an agent's dispute of
+            // it is still a fix round a person may grant (#1827): `grantCriterion` has no criterion for an empty output.
+            plainRedOutput =
+              (offer.proposal._tag === 'AcceptanceRed' ||
+                offer.proposal._tag === 'ImplementerDisagrees' ||
+                offer.proposal._tag === 'CasesDisagrees') &&
+              !(reply._tag === 'Selected' && reply.lines !== undefined)
+                ? offer.proposal.output
+                : ''
+            if (
+              (offer.proposal._tag === 'AcceptanceRed' ||
+                offer.proposal._tag === 'ImplementerDisagrees' ||
+                offer.proposal._tag === 'CasesDisagrees') &&
+              reply._tag === 'Selected' &&
+              reply.lines !== undefined
+            ) {
+              lineVisits = visitsOfLines(
+                offer.proposal.output,
+                reply.lines,
+                sentBackTo('implement', steps),
+                // #1827: a judge ruled a second time with the objection in front of it; the agents are told so, and the
+                // lines are recorded on each visit's `StepStarted`, which is durable where the route's own append may not be.
+                offer.proposal._tag === 'AcceptanceRed' ? [] : ruledKeysOf(offer.proposal.output, offer.proposal.lines),
+              )
+              // A `flaky` line is owed one more run and no agent: the round's own `build` is it, and it is the last, so
+              // it is run once and a red goes back to a judge that is not offered another (0108 §25).
+              if (reply.lines.some((l) => l.cause === 'flaky')) {
+                casesRerunsSpent = Math.max(casesRerunsSpent, 1)
+                acceptanceOnceNext = true
+              }
+            }
             at = next.to
             return true
           case 'Requeued':
@@ -2413,6 +2667,45 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
 
     // **A mixed answer is two visits of `implement`** (#1812): the cases agent's, alone, then the implementer's.
     let implementersTurn = options.from?.answered?.cases === true && options.from.answered.implementToo === true
+    /**
+     * **A fix round a judge split by line** (#1825, 0108 §25): the visits of `implement` still owed to it, in order — the
+     * cases agent's first where the cases have lines, then the implementer's — each with the brief that lists only its own
+     * lines. Set by the round's route and read off nothing else, so it is empty on every other round.
+     */
+    let lineVisits: LineVisit[] = []
+    /** The acceptance red a plain (unsplit) fix round was bought for; empty on any other round or after a restart. */
+    let plainRedOutput = ''
+    /** The visit of the split round that is running now, so a redo of it (which has no routing visit) is the same visit. */
+    let lineVisitNow: LineVisit | null = null
+    // **A split round a stop cut off, taken up again** (#1825): the round's visits are rebuilt from the judge's answer the
+    // cut-off visit's own `StepStarted` recorded, and the first owed is the one that was cut off — the cases agent's
+    // before the implementer's, as in the process that stopped, and no implementer where the cases had the lines alone.
+    const resumedLines = options.from?.redo?.lineRound
+    if (resumedLines !== undefined) {
+      const owed = visitsOfLines(
+        resumedLines.output,
+        resumedLines.lines,
+        {
+          why: 'a fixing run an account limit cut off, run again',
+          asked: null,
+          printed: null,
+        },
+        resumedLines.ruled ?? [],
+      )
+      lineVisits = owed.slice(
+        Math.max(
+          0,
+          owed.findIndex((v) => v.role === resumedLines.role),
+        ),
+      )
+      // The route set the one-run flag in the process that stopped, and it is not on the log: a `flaky` line is what says the
+      // round's `build` is owed it still (the cut-off visit comes before that `build`), so the process that resumes sets it again.
+      acceptanceOnceNext = resumedLines.lines.some((l) => l.cause === 'flaky')
+    }
+    if (options.from?.flakyOwed === true) acceptanceOnceNext = true
+    // #1919: a `build` continuation that holds carried checks is a recovered `acceptance-flaky` / `acceptance-blocked` rerun
+    // (no other cause carries), so its `verify` is owed the one run that rerun was bought as, as the live redo's context sets.
+    if (options.from?.step === 'build' && (options.from.carried?.length ?? 0) > 0) acceptanceOnceNext = true
     let afterCases = false
     let grantedConflictMerged = false
     let baseFirstAsked = false
@@ -2620,7 +2913,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       // **The implementer's visit begins where the cases agent left the tree** (#1812): measured from the asking step's
       // start, the cases agent's commit would satisfy the implementer's receipt and be taken for its work.
       const implementersStart = implementersVisit && options.headNow ? yield* options.headNow() : null
-      const visitContext: ActionContext =
+      const baseVisitContext: ActionContext =
         rerun !== null
           ? { ...rerun.context, rerun: stepRedosSpent + landingRetriesSpent + accountRerunsSpent }
           : implementersVisit
@@ -2664,7 +2957,32 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                     },
                   }
                 : contextFor()
+      // **The visit of a round a judge split by line** (#1825): the next one owed, or the one a redo repeats. The
+      // implementer's visit after the cases agent's begins where the cases agent left the tree, and so its receipt is
+      // measured from there (#1812's reason, which holds unchanged).
+      const lineVisit: LineVisit | null =
+        at !== 'implement' ? null : rerun !== null ? lineVisitNow : (lineVisits.shift() ?? null)
+      lineVisitNow = lineVisit
+      const afterTheCasesAgent = lineVisit !== null && lineVisit.role === 'code' && steps.at(-1)?.step === 'implement'
+      const lineStart = afterTheCasesAgent && options.headNow ? yield* options.headNow() : null
+      const visitContext: ActionContext =
+        lineVisit === null
+          ? baseVisitContext
+          : {
+              ...baseVisitContext,
+              ...(lineStart === null ? {} : { onSha: lineStart }),
+              lineRound: lineVisit,
+            }
       const visitedBefore: readonly StepReached[] = rerun === null ? [...steps] : rerun.reached
+      // A recovered rerun carries what its `StepRedone` named, but only those that passed on the head this visit starts on.
+      const recovered =
+        recoveredCarry !== undefined && at === 'build'
+          ? recoveredCarry.every((c) => c.fromSha === visitContext.onSha)
+            ? recoveredCarry
+            : undefined
+          : undefined
+      if (at === 'build') recoveredCarry = undefined
+      const carriedNow = rerun?.carried ?? recovered
       rerun = null
       /**
        * **Once per spine visit, before the pipeline runs** (0120 §1,
@@ -2687,6 +3005,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           // Nothing but `end` is told the outcome, because nothing but `end` runs
           // after it is known.
           outcome: null,
+          ...(carriedNow === undefined ? {} : { carried: carriedNow }),
         },
         // Inside the step's span, so its interval covers the `StepEnded` write
         // and a refused append marks it (#791). **Exactly where the step's
@@ -2725,11 +3044,25 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               !visitedBefore.some((v) => v.step === 'implement')
                 ? { grant: options.from.grantWait }
                 : {}),
+              ...(lineVisit === null
+                ? {}
+                : {
+                    lineRound: {
+                      role: lineVisit.role,
+                      lines: [...lineVisit.lines],
+                      ...(lineVisit.ruled.length === 0 ? {} : { ruled: [...lineVisit.ruled] }),
+                    },
+                  }),
             },
           })
         }),
       )
-      lastVisit = { context: visitContext, reached: visitedBefore, startedAt: recordedStartedAt }
+      lastVisit = {
+        context: visitContext,
+        reached: visitedBefore,
+        startedAt: recordedStartedAt,
+        ...(reached.outcome === undefined ? {} : { outcome: reached.outcome }),
+      }
       const unrestoredBy = reached.results.find((r) => r.restoreFailed !== undefined)
       unrestored =
         unrestoredBy?.restoreFailed === undefined
@@ -2790,7 +3123,13 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       let next: AttemptNext | null = null
       if (outcome !== undefined && decidingAction(outcome) !== null) {
         try {
-          next = nextOf(outcome, { runId: options.context.runId })
+          // #1827: an agent disputing its line of a split round is its own proposal, read with the visit's role as the log has it.
+          next = nextOfIn(
+            outcome,
+            { runId: options.context.runId },
+            lineVisit === null ? null : { role: lineVisit.role, lines: lineVisit.lines, output: lineVisit.output },
+            plainRedOutput,
+          )
         } catch (error) {
           // Any `ImpossibleOutcomeError` that still escapes takes `end` with it
           // otherwise, and `end` is the one guarantee `threw` exists to keep —
@@ -2871,6 +3210,15 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       ) {
         implementersTurn = false
         afterCases = true
+        continue
+      }
+      // **The same hand-off for a round a judge split** (#1825): the implementer's visit follows the cases agent's.
+      if (
+        at === 'implement' &&
+        lineVisits.length > 0 &&
+        ending.ending === 'passed' &&
+        (next === null || next._tag === 'Advance')
+      ) {
         continue
       }
 
@@ -3103,6 +3451,30 @@ interface Reaching {
    */
   readonly context: ActionContext
   readonly outcome: TerminalOutcome | null
+  /** `run:` checks recorded as passed instead of run, on a `build` rerun an acceptance ruling bought (#1919). */
+  readonly carried?: readonly { readonly name: string; readonly evidence: string; readonly fromSha: string }[]
+}
+
+/** A `run:` check that passed on `onSha` in the visit being redone: what a rerun may carry rather than run (#1919). */
+interface CarriedCheck {
+  readonly name: string
+  readonly evidence: string
+  readonly onSha: string
+}
+
+/**
+ * The checks of a visit's outcome a rerun may carry (#1919): `run:` actions that completed and were accepted — the
+ * passed cell. Not a waived one, one never reached, a refusal, or a red-then-green that was not let through.
+ */
+function passedChecksOf(outcome: StepOutcome | undefined): readonly CarriedCheck[] {
+  return (outcome?.actions ?? []).flatMap((a) =>
+    a.plugin === 'run' &&
+    a.yields === 'verdict' &&
+    a.result._tag === 'Completed' &&
+    a.result.assessment.verdict === 'accepted'
+      ? [{ name: a.name, evidence: a.evidence, onSha: a.onSha }]
+      : [],
+  )
 }
 
 /**
@@ -3156,6 +3528,80 @@ function designOn(reached: readonly StepReached[]): TheDesign {
  *
  * `bodiesFor`'s until `#266`, and here for `designOn`'s reason.
  */
+/**
+ * **The visits owed to a fix round a judge split by line** (#1825, 0108 §25), in order: the cases agent's where any
+ * line is the cases', and the implementer's where any is the code's. Each is sent back with the refusal's text cut to its
+ * own lines and the judge's reason for each; a `flaky` line goes to neither (the round's own `build` is its rerun).
+ */
+/** A split round a stop cut off (#1825): the cut-off visit's owner, the judge's whole answer and the refusal it read. */
+export interface ResumedLineRound {
+  readonly role: 'code' | 'cases'
+  readonly lines: readonly {
+    readonly line: number
+    readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    readonly why: string
+  }[]
+  readonly output: string
+  /** The keys of the lines ruled a second time, which a continuation takes from the log (#1827); none on a first ruling. */
+  readonly ruled?: readonly string[]
+}
+
+/** One visit of a split round: whose it is, the brief it is sent with, and the judge's whole answer it came from. */
+interface LineVisit {
+  readonly role: 'code' | 'cases'
+  /** The red text the judge's answer was about, which a dispute of this visit's lines carries on (#1827). */
+  readonly output: string
+  /** The keys of the lines this visit's answer ruled a second time (#1827): recorded on the visit's `StepStarted`. */
+  readonly ruled: readonly string[]
+  readonly again: SentBack
+  readonly lines: readonly {
+    readonly line: number
+    readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    readonly why: string
+  }[]
+}
+
+function visitsOfLines(
+  output: string,
+  lines: readonly {
+    readonly line: number
+    readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    readonly why: string
+  }[],
+  base: SentBack | null,
+  ruled: readonly string[] = [],
+): LineVisit[] {
+  if (base === null) return []
+  const brief = (role: 'code' | 'cases', own: typeof lines): LineVisit => {
+    const kept = keepEvidenceLines(output, new Set(own.map((l) => l.line)))
+    const lead =
+      role === 'code'
+        ? "A judge read each of these failed lines as the code's, and the cases as right: change the code, not the cases."
+        : "A judge read each of these failed lines as the cases' fault: review the cases, and what each sentence was translated to, first."
+    // #1827: the judge was told the objection and ruled a second time; a line disputed again goes to a person.
+    const again =
+      ruled.length > 0
+        ? "\n\nThis is the judge's second ruling, made with the objection of the agent first given these lines in front of it. A line disputed after it goes to a person, whatever the judge would say."
+        : ''
+    const detail = `${kept}\n\n${lead} Its reasons:\n${own.map((l) => `- line ${l.line}: ${l.why}`).join('\n')}${again}`
+    const { verifyRed: _verifyRed, ...rest } = base
+    return {
+      role,
+      lines,
+      output,
+      ruled,
+      again: {
+        ...rest,
+        printed: { ...(base.printed ?? { step: 'build' as const }), detail },
+        ...(role === 'cases' ? { verifyRed: true as const } : {}),
+      },
+    }
+  }
+  const cases = lines.filter((l) => l.cause === 'cases')
+  const code = lines.filter((l) => l.cause === 'code')
+  return [...(cases.length > 0 ? [brief('cases', cases)] : []), ...(code.length > 0 ? [brief('code', code)] : [])]
+}
+
 function sentBackTo(step: Step, reached: readonly StepReached[]): SentBack | null {
   const judged = reached.at(-1)
   if (judged === undefined || judged.step !== 'proposed') return null
@@ -3193,11 +3639,7 @@ function sentBackTo(step: Step, reached: readonly StepReached[]): SentBack | nul
   // #1714: a round bought by a red `verify:` — the `build` visit's deciding action is the `verify` plugin, which
   // runs after the `run:` checks, so a red `run:` stops `build` before it. The cases agent reviews the cases in it.
   const verifyRed =
-    step === 'implement' &&
-    arrived !== undefined &&
-    arrived.step === 'build' &&
-    arrived.outcome !== undefined &&
-    decidingAction(arrived.outcome)?.plugin === 'verify'
+    step === 'implement' && arrived !== undefined && arrived.outcome !== undefined && stoppedByVerify(arrived.outcome)
   return {
     why: route.why,
     asked,
@@ -3339,26 +3781,28 @@ function runVisit(
       const readClippedKept = firstVisitOfFrom ? options.from?.readClipped?.kept : undefined
       /** Why this step is run a second time, if it is: a fix round, or a first run an account limit cut off. */
       const again =
-        spec.step === 'implement' &&
-        options.from?.step === 'implement' &&
-        !reached.some((visit) => visit.step === 'implement') &&
-        options.from.grant
-          ? options.from.grant
-          : // An account-resumed fixer is a fix round, not a first implementation (#1205): its dispatch
-            // id and its spend are the round's.
-            spec.step === 'implement' &&
-              firstVisitOfFrom &&
-              options.from?.redo !== undefined &&
-              options.from.redo.for.round > 0
-            ? {
-                why: 'a fixing run an account limit cut off, run again',
-                asked: null,
-                printed: null,
-                // #1714: a round a red `verify:` bought still owes the cases agent's review, and this process has
-                // no visit list to read that off, so the continuation carried it.
-                ...(options.from.redo.verifyRed === true ? { verifyRed: true as const } : {}),
-              }
-            : sentBackTo(spec.step, reached)
+        spec.step === 'implement' && reaching.context.lineRound !== undefined
+          ? reaching.context.lineRound.again
+          : spec.step === 'implement' &&
+              options.from?.step === 'implement' &&
+              !reached.some((visit) => visit.step === 'implement') &&
+              options.from.grant
+            ? options.from.grant
+            : // An account-resumed fixer is a fix round, not a first implementation (#1205): its dispatch
+              // id and its spend are the round's.
+              spec.step === 'implement' &&
+                firstVisitOfFrom &&
+                options.from?.redo !== undefined &&
+                options.from.redo.for.round > 0
+              ? {
+                  why: 'a fixing run an account limit cut off, run again',
+                  asked: null,
+                  printed: null,
+                  // #1714: a round a red `verify:` bought still owes the cases agent's review, and this process has
+                  // no visit list to read that off, so the continuation carried it.
+                  ...(options.from.redo.verifyRed === true ? { verifyRed: true as const } : {}),
+                }
+              : sentBackTo(spec.step, reached)
       /**
        * **The cases agent does not run in a fix round** (#1752): an `implement` with `again` set is the round, and
        * the cases it would write were written, or refused, by the first run. A redo of the first `implement` has no
@@ -3391,6 +3835,16 @@ function runVisit(
               action.kind === 'acceptance'
             ),
         )
+        // **A round a judge split by line** (#1825): the cases agent's visit runs the cases agent alone, and the
+        // implementer's runs without it (the first filter above already drops it where `verifyRed` is not set).
+        .filter(
+          (action) =>
+            !(
+              spec.step === 'implement' &&
+              reaching.context.lineRound?.role === 'cases' &&
+              action.kind !== 'acceptance'
+            ),
+        )
       // Called here, inside the step's span, so the context it captures is this step's.
       // A routing judge is dispatched under `proposed` between visits and never drains what it was refused:
       // discard that, so the read after this visit's actions is this visit's own (#1157).
@@ -3406,6 +3860,7 @@ function runVisit(
           }),
         ...(waived === undefined ? {} : { waived }),
         ...(readClippedKept === undefined ? {} : { kept: readClippedKept }),
+        ...(reaching.carried === undefined ? {} : { carried: reaching.carried }),
         /**
          * **The two facts a plugin cannot read off `onSha`** (`#266`).
          *

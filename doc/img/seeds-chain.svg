@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 384" role="img" aria-labelledby="title description">
 <title id="title">One sentence becomes data in the app</title>
-<desc id="description">A case's given line, order — a store whose book has an order that was refunded, names the seed order. Seeds are linked by needs: order needs book, book needs store, and the chain is the data model. Lingtai runs the chain from the top, and each seed makes only its own data in the app: the store corner, the book Emma in it, and a refunded order for Emma.</desc>
+<desc id="description">A case's given line, bookinstance — a copy of the book Foundation by Isaac Asimov with imprint Upcoming Copy, status Loaned, names the seed bookinstance. Seeds are linked by needs: bookinstance needs book, book needs author, and the chain is the data model. Lingtai runs the chain from the top, and each seed makes only its own data in the app: the author Asimov, Isaac, the book Foundation, and a loaned copy with imprint Upcoming Copy.</desc>
 <style>
 :root{--fg:#0f181c;--mute:#51636a;--line:#8aa0a6;--fill:rgba(11,106,112,.06);--acc:#0b6a70;--accf:rgba(11,106,112,.14);--bg:#fff;--warn:#a33029;--warnf:rgba(163,48,41,.08)}
 @media (prefers-color-scheme:dark){:root{--fg:#dde6e8;--mute:#93a7ad;--line:#5d757b;--fill:rgba(84,198,204,.07);--acc:#54c6cc;--accf:rgba(84,198,204,.16);--bg:#0f181c;--warn:#e8857c;--warnf:rgba(232,133,124,.10)}}
@@ -36,33 +36,33 @@ text{font:13px ui-sans-serif,system-ui,-apple-system,"PingFang SC","Noto Sans CJ
 </defs>
 <rect class="acc" x="16" y="160" width="196" height="134" rx="8"/>
 <use href="#i-file" x="30" y="172" width="20" height="20" style="color:var(--acc)"/><text class="h" x="58" y="187">In a case</text>
-<text class="m h" x="30" y="214">given: order ——</text>
-<text class="s" x="30" y="236">a store whose book has</text>
-<text class="s" x="30" y="254">an order that was</text>
-<text class="s" x="30" y="272">refunded</text>
+<text class="m h" x="30" y="214">given: bookinstance ——</text>
+<text class="s" x="30" y="236">a copy of Foundation by</text>
+<text class="s" x="30" y="254">Isaac Asimov, imprint</text>
+<text class="s" x="30" y="272">Upcoming Copy, Loaned</text>
 <path class="lna" marker-end="url(#a)" d="M212 262 H272"/>
 <text class="s c ta" x="242" y="254">names</text>
 <rect class="zone" x="262" y="16" width="236" height="290" rx="10"/>
 <use href="#i-sprout" x="276" y="26" width="20" height="20" style="color:var(--acc)"/><text class="h" x="302" y="41">Seeds</text>
 <rect class="box" x="276" y="70" width="208" height="56" rx="8"/>
-<use href="#i-sprout" x="288" y="80" width="16" height="16" style="color:var(--acc)"/><text class="m h" x="310" y="93">store/SEED.md</text>
-<text class="s" x="290" y="114">a bookstore</text>
+<use href="#i-sprout" x="288" y="80" width="16" height="16" style="color:var(--acc)"/><text class="m h" x="310" y="93">author/SEED.md</text>
+<text class="s" x="290" y="114">an author</text>
 <rect class="box" x="276" y="152" width="208" height="56" rx="8"/>
 <use href="#i-sprout" x="288" y="162" width="16" height="16" style="color:var(--acc)"/><text class="m h" x="310" y="175">book/SEED.md</text>
-<text class="s" x="290" y="196">a book on its shelf</text>
+<text class="s" x="290" y="196">a book by that author</text>
 <rect class="acc" x="276" y="234" width="208" height="56" rx="8"/>
-<use href="#i-sprout" x="288" y="244" width="16" height="16" style="color:var(--acc)"/><text class="m h" x="310" y="257">order/SEED.md</text>
-<text class="s" x="290" y="278">an order for it, refunded</text>
+<use href="#i-sprout" x="288" y="244" width="16" height="16" style="color:var(--acc)"/><text class="m h" x="310" y="257">bookinstance/SEED.md</text>
+<text class="s" x="290" y="278">a copy of it, on loan</text>
 <path class="ln" marker-end="url(#a)" d="M380 152 V128"/><text class="m s" x="388" y="143">needs</text>
 <path class="ln" marker-end="url(#a)" d="M380 234 V210"/><text class="m s" x="388" y="225">needs</text>
 <text class="s c" x="380" y="326">linked by needs: the data model</text>
 <rect class="zone" x="540" y="16" width="204" height="290" rx="10"/>
 <use href="#i-db" x="554" y="26" width="20" height="20" style="color:var(--fg)"/><text class="h" x="580" y="41">Your app</text>
-<rect class="box" x="554" y="70" width="176" height="56" rx="6"/><text class="m h" x="568" y="93">store</text><text class="s" x="568" y="114">corner</text>
+<rect class="box" x="554" y="70" width="176" height="56" rx="6"/><text class="m h" x="568" y="93">author</text><text class="s" x="568" y="114">Asimov, Isaac</text>
 <path class="lna" marker-end="url(#a)" d="M484 98 H552"/><circle cx="518" cy="98" r="9" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.4"/><text class="s c ta h" x="518" y="102">1</text>
-<rect class="box" x="554" y="152" width="176" height="56" rx="6"/><text class="m h" x="568" y="175">book</text><text class="s" x="568" y="196">Emma, in corner</text>
+<rect class="box" x="554" y="152" width="176" height="56" rx="6"/><text class="m h" x="568" y="175">book</text><text class="s" x="568" y="196">Foundation</text>
 <path class="lna" marker-end="url(#a)" d="M484 180 H552"/><circle cx="518" cy="180" r="9" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.4"/><text class="s c ta h" x="518" y="184">2</text>
-<rect class="box" x="554" y="234" width="176" height="56" rx="6"/><text class="m h" x="568" y="257">order</text><text class="s" x="568" y="278">Emma, refunded</text>
+<rect class="box" x="554" y="234" width="176" height="56" rx="6"/><text class="m h" x="568" y="257">bookinstance</text><text class="s" x="568" y="278">Upcoming Copy, Loaned</text>
 <path class="lna" marker-end="url(#a)" d="M484 262 H552"/><circle cx="518" cy="262" r="9" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.4"/><text class="s c ta h" x="518" y="266">3</text>
 <text class="h c" x="380" y="364">One sentence in, real data out. Each seed makes only its own data, from the top down.</text>
 </svg>

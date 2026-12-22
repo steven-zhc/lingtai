@@ -1,10 +1,12 @@
+import { randomUUID } from 'node:crypto'
+
 // The named seeds: each states a history by calling the functions the conductor calls where one records
 // that state, and by appending the events a real history holds where none does (0129 §3) — an attempt's
 // steps are appended only inside `runPass`. A seed never writes a projection's table or a snapshot. A
 // record function that refuses answers `false` and writes nothing, so every call here turns a refusal
 // into a failure that names the seed, the call and the PR.
 import { landTicketEffect } from '@lingtai/conductor/ticket'
-import { attemptStream, parsePayload, ticketStream } from '@lingtai/domain'
+import { attemptStream, parsePayload, reduceTicket, ticketStream } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
 import {
   readDraft,
@@ -16,23 +18,47 @@ import {
   registerProject,
   requestPrSubmit,
 } from '@lingtai/project'
-import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 
-import { DEFAULT_RED_EVIDENCE, attemptEvents, longWorktree, type Step } from './attempt.ts'
+import {
+  DEFAULT_RED_EVIDENCE,
+  LANDING_BASE,
+  MERGE_COMMIT,
+  attemptEvents,
+  landingEvents,
+  longWorktree,
+  waitsAtProposed,
+  type Step,
+} from './attempt.ts'
 
-/** What a seed is given: the store, and the one write that is not an event. */
+/** What a seed is given: the store, and the writes that are not events. */
 export interface SeedEnv {
   readonly store: EventStore
-  /** Writes `{LINGTAI_HOME}/<project>/recipe.yml` with `mode: team`. */
+  /**
+   * Makes the project's checkout, `{E2E_HOME}/<project>/repo`, and writes `{E2E_HOME}/<project>/recipe.yml`
+   * naming it as `repo.remote`, as `lingtai add --local` does (the checkout itself is the remote, 0104 §15).
+   */
   readonly recipe: (project: string) => Effect.Effect<void, Error>
+  /** The number the project's own ticket table (`source.tickets: db`) gives the next ticket opened in it. */
+  readonly nextTicket: (project: string) => Effect.Effect<number, Error>
+  /** Opens a ticket in that table and answers the number it was given. */
+  readonly openTicket: (
+    project: string,
+    ticket: { title: string; body: string; labels: readonly string[] },
+  ) => Effect.Effect<number, Error>
 }
 
 export type Seed = (args: never, env: SeedEnv) => Effect.Effect<void, Error>
 
-export const RECIPE = `version: 2
+/**
+ * A project with no owner is one `lingtai add --local` made, and its recipe says so twice: its tickets are in the
+ * project's own table (`tickets: db`, numbered from 1) and its remote is its own checkout. A recipe with only the first
+ * is one Lingtai never writes, and the board's queue refuses it by name (`ownerlessRefusal`, filter.ts).
+ */
+export const recipeFor = (remote: string) => `version: 2
 mode: team
 branch: { main: main, personal: lingtai-base }
+repo: { remote: ${JSON.stringify(remote)} }
 source: { kinds: [feature], tickets: db }
 env: { plantAt: .env.local }
 runtime: { agent: claude-code }
@@ -66,7 +92,9 @@ const claimOf = (project: string, number: string, store: EventStore) =>
   Effect.gen(function* () {
     const claim = yield* readClaim(project, number, store)
     if (claim === null) {
-      return yield* Effect.fail(new NeedsFirst(`ticket ${project}#${number} has no TicketClaimed; run the ticket seed first`))
+      return yield* Effect.fail(
+        new NeedsFirst(`ticket ${project}#${number} has no TicketClaimed; run the ticket seed first`),
+      )
     }
     return claim
   })
@@ -84,17 +112,43 @@ export const project = (args: { project: string }, env: SeedEnv): Effect.Effect<
       { project: args.project, owner: null, base: 'main', configHash: 'seed', fromSha: 'seed' },
       { store: env.store },
     )
-    if (answer.kind !== 'registered') return yield* Effect.fail(new Error(`seed project: registerProject answered ${answer.kind}`))
+    if (answer.kind !== 'registered')
+      return yield* Effect.fail(new Error(`seed project: registerProject answered ${answer.kind}`))
     yield* env.recipe(args.project)
   })
 
-/** A ticket on the board: its stream's `TicketClaimed`, whose `runId` names the `pass-` stream an attempt goes on. */
+/**
+ * A ticket on the board: opened in the project's ticket table, the way `source.tickets: db` numbers it, and then
+ * claimed — its stream's `TicketClaimed`, whose `runId` names the `pass-` stream an attempt goes on. The table numbers
+ * tickets from 1 in the order they are opened, so a number that is not the next one is refused before anything is
+ * written: a claim on a number the table never gave is a history Lingtai cannot have (`TicketSourceConflict`).
+ */
 export const ticket = (
   args: { project: string; number: string; title?: string; kind?: string },
   env: SeedEnv,
 ): Effect.Effect<void, Error> =>
   Effect.gen(function* () {
     yield* needsProject(args.project, env.store)
+    const next = yield* env.nextTicket(args.project)
+    if (String(next) !== args.number) {
+      return yield* Effect.fail(
+        new Error(
+          `seed ticket: ${args.project}'s tickets are numbered from 1 in the order they are opened, so the next one ` +
+            `is ${next}, not ${args.number}; ask for ${next}`,
+        ),
+      )
+    }
+    const kind = args.kind ? args.kind : 'feature'
+    const opened = yield* env.openTicket(args.project, {
+      title: args.title ? args.title : `Ticket ${args.number}`,
+      body: '',
+      labels: [kind],
+    })
+    if (String(opened) !== args.number) {
+      return yield* Effect.fail(
+        new Error(`seed ticket: ${args.project}'s table numbered the ticket ${opened}, not ${args.number}`),
+      )
+    }
     const event = {
       type: 'TicketClaimed' as const,
       actor: 'conductor',
@@ -102,10 +156,13 @@ export const ticket = (
         runId: attemptStream(randomUUID()),
         worker: 'conductor:seed',
         title: args.title ? args.title : null,
-        kind: args.kind ? args.kind : 'feature',
+        kind,
       }),
     }
-    yield* Effect.tryPromise({ try: () => env.store.append(ticketStream(args.project, args.number), 0, [event]), catch: toError })
+    yield* Effect.tryPromise({
+      try: () => env.store.append(ticketStream(args.project, args.number), 0, [event]),
+      catch: toError,
+    })
   })
 
 /** An attempt on a ticket the `ticket` seed made: the steps it ran, in the `pass-` stream the claim names. */
@@ -135,6 +192,43 @@ export const attempt = (
     yield* Effect.tryPromise({ try: () => env.store.append(claim.runId, 0, events), catch: toError })
   })
 
+/**
+ * A ticket whose attempt waits at `proposed` (`attempt --until review`), taken through `merge` and landed: the pass's
+ * last rows and the lane's two in one append, then `TicketLanded` on the ticket as the conductor writes it. No draft
+ * PR is made (`pr-history`'s). The attempt is finished by its `RunFinished` receipt, which closes the pass's rows: ending
+ * `merge` alone leaves it `running`. Nothing is written on the ticket after `TicketLanded`: this recipe declares no `end:`.
+ */
+export const landing = (args: { project: string; ticket: string }, env: SeedEnv): Effect.Effect<void, Error> =>
+  Effect.gen(function* () {
+    const { store } = env
+    const claim = yield* claimOf(args.project, args.ticket, store)
+    const id = ticketStream(args.project, args.ticket)
+    const read = (stream: string) => Effect.tryPromise({ try: () => store.read(stream), catch: toError })
+    if (reduceTicket(yield* read(id)).lifecycle.status === 'landed') {
+      return yield* Effect.fail(new Error(`seed landing: ${args.project}#${args.ticket} is already landed`))
+    }
+    const rows = yield* read(claim.runId)
+    if (!waitsAtProposed(rows as never)) {
+      return yield* Effect.fail(
+        new NeedsFirst(
+          `ticket ${args.project}#${args.ticket}'s attempt is not waiting at proposed with review accepted; ` +
+            `run the attempt seed with --until review first`,
+        ),
+      )
+    }
+    const { pass, lane } = landingEvents(claim.runId, { ...args, mergeCommit: MERGE_COMMIT, base: LANDING_BASE })
+    const laneRows = yield* read(lane.streamId)
+    yield* Effect.tryPromise({
+      try: () =>
+        store.appendAll([
+          { streamId: claim.runId, expectedVersion: rows.length, events: pass },
+          { streamId: lane.streamId, expectedVersion: laneRows.length, events: lane.events },
+        ]),
+      catch: toError,
+    })
+    yield* landTicketEffect(id, { mergeCommit: MERGE_COMMIT, base: LANDING_BASE, draft: null }, store)
+  })
+
 /** PRs that ended: each `merged` or `closed`, in the order of their numbers. */
 export const prHistory = (
   args: { project: string; merged?: number[]; closed?: number[] },
@@ -152,10 +246,15 @@ export const prHistory = (
     // draft and a close hands it all back, so only the last PR's end decides.
     let expected: string[] = []
     for (const [n, how] of all) {
-      const issue = String(100 + n)
+      // Each PR lands one ticket of its own, opened in the project's table so its number is one the table gave.
+      const issue = String(yield* env.openTicket(p, { title: `Landed in PR ${n}`, body: '', labels: ['feature'] }))
       const mergeCommit = sha(n, 'c')
       const head = sha(n, 'a')
-      yield* landTicketEffect(ticketStream(p, issue), { mergeCommit, base: 'lingtai-base', draft: { project: p } }, store)
+      yield* landTicketEffect(
+        ticketStream(p, issue),
+        { mergeCommit, base: 'lingtai-base', draft: { project: p } },
+        store,
+      )
       // Freeze what the draft holds, not only the ticket that just landed: tickets an earlier closed PR handed
       // back are in it, and freezing a part would drop them when this PR ends.
       const held = yield* readDraft(p, store)
@@ -199,18 +298,20 @@ export const prHistory = (
     const held = new Set(draft.map((t) => t.ticket))
     const lost = expected.filter((t) => !held.has(t))
     if (lost.length > 0) {
-      return yield* Effect.fail(new Error(`seed prHistory: ${p}'s draft lost ${lost.join(', ')} that closed PRs handed back`))
+      return yield* Effect.fail(
+        new Error(`seed prHistory: ${p}'s draft lost ${lost.join(', ')} that closed PRs handed back`),
+      )
     }
   })
 
-/** The home the seed writes to: `LINGTAI_HOME` or a refusal. Unset resolves to the operator's own `~/.lingtai`. */
+/** The home the seed writes to: `E2E_HOME` or a refusal. An inherited `LINGTAI_HOME` is never used in its place; unset would resolve to the operator's own `~/.lingtai`. */
 export interface Refusal {
   readonly refused: string
 }
 export function homeOf(env: Record<string, string | undefined>): string | Refusal {
-  const home = env.LINGTAI_HOME
+  const home = env.E2E_HOME
   if (home === undefined || home === '') {
-    return { refused: 'LINGTAI_HOME is not set; the seed never writes ~/.lingtai' }
+    return { refused: 'E2E_HOME is not set; the seed never writes ~/.lingtai' }
   }
   return home
 }

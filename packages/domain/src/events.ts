@@ -24,6 +24,7 @@ import { z } from 'zod'
 
 import { StepOutcome, WaitId, declinedReasonOf } from './action.ts'
 import { RequeueCause } from './attempt-next.ts'
+import { BlockedLine } from './blocked-line.ts'
 import { PromptRefEntry } from './prompt-ref.ts'
 import { StoredJudgeWhen } from './proposal.ts'
 import { StoredProposal, copiedFieldsOf } from './proposal.ts'
@@ -318,7 +319,11 @@ export const ReleaseCause = z.discriminatedUnion('_tag', [
    * attempt stays the ticket's: the next claim redoes `step` on the saved head, and the redo's brief
    * quotes the `StepRedone.said` of the wait it interrupted.
    */
-  z.object({ _tag: z.literal('StepRedoPending'), runId: z.string(), step: z.enum(['design', 'implement', 'review']) }),
+  z.object({
+    _tag: z.literal('StepRedoPending'),
+    runId: z.string(),
+    step: z.enum(['design', 'implement', 'review', 'build']),
+  }),
 ])
 export type ReleaseCause = z.infer<typeof ReleaseCause>
 
@@ -1106,14 +1111,30 @@ export const SandboxPolicyValue = z.object({
 })
 
 /**
+ * Loopback for one sandboxed command (#1819): open with the TCP ports denied (those listening when it was wrapped), or
+ * closed with a fixed sentence saying why. Kept out of `SandboxPolicyValue`, which `resolvedPolicy` computes without
+ * reading any port.
+ */
+export const SandboxLoopback = z.discriminatedUnion('open', [
+  z.object({ open: z.literal(true), denied: z.array(z.number().int()) }),
+  z.object({ open: z.literal(false), why: z.string() }),
+])
+
+/**
  * Which sandbox boundary one invocation ran under. Mirrors the recipe's `sandboxDecision` and not `Tier`, whose
  * `sandboxed` means something else (0007). A reader that finds none for an invocation reads it as *unknown*.
  */
 export const SandboxBoundary = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('sandboxed'), srtVersion: z.string(), policy: SandboxPolicyValue }),
+  z.object({
+    kind: z.literal('sandboxed'),
+    srtVersion: z.string(),
+    policy: SandboxPolicyValue,
+    /** Whether this command could reach its own local services (#1819); absent in a record from before it. */
+    loopback: SandboxLoopback.optional(),
+  }),
   z.object({
     kind: z.literal('unsandboxed'),
-    reason: z.enum(['off by choice', 'degraded', 'runtime cannot']),
+    reason: z.enum(['off by choice', 'degraded', 'runtime cannot', 'host command']),
     why: z.string().optional(),
   }),
   z.object({ kind: z.literal('refused'), why: z.string() }),
@@ -1429,6 +1450,41 @@ export const StepStarted = z.object({
    * automatic or triage round, and optional so a payload written before it existed still parses.
    */
   grant: z.string().optional(),
+  /**
+   * **A visit of a fix round a judge split by line** (#1825, 0108 §25): whose visit it is — the implementer's for the code's
+   * lines or the cases agent's for the cases' — and the judge's whole answer, line by line. Written on the visit's own
+   * `StepStarted`, which is durable before the agent is dispatched, so a continuation after an account limit knows the round
+   * was split, whose visit was cut off and whose visit is still owed, whatever happened to the route's own append.
+   */
+  lineRound: z
+    .object({
+      role: z.enum(['code', 'cases']),
+      lines: z.array(
+        z.object({
+          line: z.number().int(),
+          cause: z.enum(['code', 'cases', 'tooling', 'flaky']),
+          why: z.string(),
+          /** What was filed for a `tooling` line (#1826); a visit's brief never lists it, but the round is the judge's whole answer. */
+          blocked: BlockedLine.optional(),
+          /** The evidence of a `tooling` line (#1826); optional so a round written before it still parses. */
+          tooling: z
+            .object({
+              part: z.enum(['seed', 'translation', 'runner']),
+              quote: z.string(),
+              read: z.string(),
+              expected: z.string(),
+            })
+            .optional(),
+        }),
+      ),
+      /**
+       * The keys (`redLineKey`: a line's use case and its sentence, never its line number) of the lines this answer ruled on a
+       * second time, with an agent's objection in front of the judge (#1827). Present only on a visit of such a ruling; it is what the count of lines ruled twice is rebuilt from where the
+       * route's own append was lost. Optional so a payload written before it existed still parses.
+       */
+      ruled: z.array(z.string()).optional(),
+    })
+    .optional(),
 })
 
 /**
@@ -1607,6 +1663,31 @@ export function declinedReasonIn(events: readonly { readonly type: string; reado
   if (last === undefined) return null
   const parsed = StepEnded.safeParse(last)
   return parsed.success ? declinedReasonOf(parsed.data.outcome) : null
+}
+
+/**
+ * The design note `design` last kept, from the **last** `StepEnded` among a stream's events whose outcome is the
+ * `design` step's and holds a drafted design (#1828): the document exactly as it was committed, since `file:` returns
+ * it beside the locator. A draft with no locator was never kept and is skipped. A `design` that only asked drafted nothing, so the earlier note stands; one that drafts again
+ * replaces it. `null` where there is none, and a worktree edit to the note appends nothing and moves nothing.
+ */
+export function designDocumentIn(events: readonly { readonly type: string; readonly data: unknown }[]): string | null {
+  let latest: string | null = null
+  for (const e of events) {
+    if (e.type !== 'StepEnded') continue
+    const parsed = StepEnded.safeParse(e.data)
+    if (!parsed.success || parsed.data.outcome.step !== 'design') continue
+    // Every drafted design in the step is weighed on its own, so a later draft nobody kept cannot hide a note an
+    // earlier action in the same step did keep: provenance is judged before the last is taken, not after.
+    for (const action of parsed.data.outcome.actions) {
+      if (action.plugin === 'acceptance' || action.yields !== 'design' || action.result._tag !== 'Drafted') continue
+      const design = action.result.design
+      // Kept means a locator: the drafting agent's own answer carries none, and only `file:` commits the note, so a
+      // draft nobody kept is no authority (#1828). A `file:` that kept nothing answers `''` and replaces the list.
+      if (design.locator !== undefined || design.document === '') latest = design.document
+    }
+  }
+  return latest
 }
 
 // --------------------------------------------------------------- backlog ----
@@ -1870,8 +1951,44 @@ export const StepRedone = z.object({
   askedAgain: z.boolean().optional(),
   /** Set where `said` is the tail of a message no outcome could be read from (#1398): only such a redo quotes it again after a stop. */
   unread: z.boolean().optional(),
+  /**
+   * Set on an `acceptance-blocked` redo (#1826): this one's number among the attempt's blocked reruns, which have a bound of their
+   * own, owed by progress. It is spent here, where the redo is durable, and not only on the route that is appended
+   * after the pass, so a stop between the two cannot give the allowance back. The reducer takes the larger.
+   */
+  blocked: z.number().int().positive().optional(),
+  /**
+   * The lines held as blocked when the redo was recorded (#1826), on every redo that has any, whatever its cause: a flaky
+   * rerun carries them as well as a blocked one, since the run it buys passes them too. They are written here for the same
+   * reason `blocked` is: this row is durable and the route batch is best-effort, so a continuation that read only the route
+   * would hold the ordinal with no lines and be owed no rerun. The reducer merges them into the attempt's own.
+   */
+  blockedLines: z.array(BlockedLine).optional(),
+  /**
+   * The `run:` checks that passed in the visit this redo goes back to (#1919), on an `acceptance-flaky` or
+   * `acceptance-blocked` redo of `build` only: the candidates a rerun carries rather than runs, each with the sha it passed
+   * on. Written here, where the redo is durable, so a daemon that stops between this row and the rerun's `StepStarted`
+   * recovers them from the log and not from memory. A rerun carries one only if that sha is the head it starts on.
+   */
+  carried: z.array(z.object({ name: z.string(), evidence: z.string(), fromSha: z.string() })).optional(),
+  /**
+   * Set on an `acceptance-landing` redo (#1859): the words that go to the PR under the red heading (the dispute and the
+   * ruling), `''` where there are none. Durable here for the reason `blocked` is, so a continuation after a restart still lands.
+   */
+  landing: z.string().optional(),
   /** Why the step was redone (#1480). Rows written before #1480 have no `cause`, and say nothing about it. */
-  cause: z.enum(['transient', 'crash', 'agent-did-not-finish', 'registry-5xx', 'answer-unreadable']).optional(),
+  cause: z
+    .enum([
+      'transient',
+      'crash',
+      'agent-did-not-finish',
+      'registry-5xx',
+      'answer-unreadable',
+      'acceptance-flaky',
+      'acceptance-blocked',
+      'acceptance-landing',
+    ])
+    .optional(),
 })
 
 /**
@@ -2706,6 +2823,20 @@ export const ProjectRecovered = z.object({
 export const ProjectPaused = z.object({ project: z.string().min(1), by: z.string() })
 
 /**
+ * A project was removed by hand (ADR 0128 §9): it is on no project list, and its name is never added again.
+ *
+ * `archive` is the folder the project's files were moved into, relative to the home (`removed/<name>`). Nothing on
+ * the log is cut: the stream stays whole and a reader that wants the old life reads it.
+ *
+ * @summary A project was removed: it leaves every list and its name is refused for good.
+ */
+export const ProjectRemoved = z.object({
+  project: z.string().min(1),
+  by: z.string(),
+  archive: z.string().min(1),
+})
+
+/**
  * A person asked for their personal branch to be submitted as a PR (0130 §5): the first event of `pr-{project}-{n}`.
  *
  * Carries nothing but who: the daemon serves it, and decides everything else from the log and the mirror, so a
@@ -3538,6 +3669,7 @@ export const EVENTS = {
   ProjectRefused,
   ProjectRecovered,
   ProjectPaused,
+  ProjectRemoved,
   ProjectResumed,
   ProjectPrNumbered,
   ProjectPrHosted,
@@ -3690,6 +3822,7 @@ export const EVENT_AT = {
   ProjectRefused: ['outside'],
   ProjectRecovered: ['outside'],
   ProjectPaused: ['outside'],
+  ProjectRemoved: ['outside'],
   ProjectResumed: ['outside'],
   ProjectPrNumbered: ['outside'],
   ProjectPrHosted: ['outside'],

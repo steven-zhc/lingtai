@@ -493,6 +493,8 @@ export function fixBriefParts(input: {
       }
   round: number
   of: number
+  /** The commits an acceptance red was observed on (#1840), full shas; said in one plain line, none where empty. */
+  observedOn?: readonly string[]
   /** The refusing action's name, so the prompt can say who refused. */
   action: string
   /** `base...head`, as the reviewer was shown it. */
@@ -511,6 +513,8 @@ export function fixBriefParts(input: {
    * slower than this turn (`#319`).
    */
   checks: readonly string[]
+  /** The names the agent may ask Lingtai to run, and the command that asks (#1848). Absent, nothing is said. */
+  asked?: string
   /**
    * The ticket as it reads at this round. Context for the findings and never
    * the job handed over again: the cold reviewer held the change to it, so a
@@ -541,6 +545,11 @@ export function fixBriefParts(input: {
    * `Disputed` goes to it and not straight to a person.
    */
   casesReviewed?: boolean
+  /**
+   * The visit is the implementer's in a round a judge split by line (#1827): a `Disputed` goes back to that judge, which rules
+   * once more with it, and only a second dispute reaches a person.
+   */
+  judgeRules?: boolean
   /** The recipe's own words at this action (`spec.prompt`): instructions, so before the long parts (#1404). */
   also?: string
 }): RecordPart[] {
@@ -585,6 +594,11 @@ ${input.round} of ${input.of}.
 session. What you have is below, and the code in front of you.
 
 `,
+    ...(input.observedOn === undefined || input.observedOn.length === 0
+      ? []
+      : [
+          `${input.observedOn.length === 1 ? 'This was observed on commit' : 'This was observed on commits'} ${input.observedOn.map((s) => `\`${s.slice(0, 7)}\``).join(' and ')}.\n\n`,
+        ]),
     ...(input.redo == null ? [] : [`${input.redo}\n\n`]),
     ...(typeof evidence === 'string' ? [evidence] : evidence),
     ...(input.refusal.on === 'conflict' ? [openFindingsContext(input.refusal.findings)] : []),
@@ -602,14 +616,16 @@ ${criterion}
 approve, is a commit — an attempt that ends with advice about the code produces
 nothing anyone can act on.
 
-${checksBrief(input.checks)}
+${checksBrief(input.checks, input.asked)}
 ${input.also === undefined || input.also === '' ? '' : `\n## Also for this project\n\n${input.also}\n`}
 ## If this is not yours to fix, declare \`Disputed\`
 
 That is not giving up, and it is not a wasted round. **${
-      input.casesReviewed === true
-        ? 'It is how your objection reaches the cases agent, which answers whether the cases are wrong. A step you believe is wrong is answered with `Disputed`, naming its line'
-        : 'It is how your objection\nreaches a person'
+      input.judgeRules === true
+        ? 'It is how your objection reaches the judge that gave you these lines, which rules once more with it in front of it. Name each line you dispute by the number it is listed under above (`line N`, as the acceptance file numbers it) as the `index` of its entry; a number that is none of them is refused'
+        : input.casesReviewed === true
+          ? 'It is how your objection reaches the cases agent, which answers whether the cases are wrong. A step you believe is wrong is answered with `Disputed`, naming its line'
+          : 'It is how your objection\nreaches a person'
     }.** End your final message with a fenced \`\`\`outcome block of JSON
 naming each finding you dispute — by the number it has above — and why:
 

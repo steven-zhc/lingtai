@@ -210,11 +210,11 @@ describe('checks-and-spend is chapter 8, what is checked and what is spent', () 
 })
 
 describe('acceptance is chapter 9, how use cases are checked', () => {
-  it('stays between 600 and 800 words, in seven sections and a Next, and keeps its links', async () => {
+  it('stays between 600 and 800 words, in eight sections and a Next, and keeps its links', async () => {
     const body = await readFile(path.join(docRoot, 'acceptance.md'), 'utf8')
     const words = proseOf(body)
     expect(words).toBeGreaterThanOrEqual(600)
-    expect(words).toBeLessThanOrEqual(800) // #1764
+    expect(words).toBeLessThanOrEqual(800) // #1764, #1905
     expect(
       headingsOf(body)
         .filter((h) => h.depth === 2)
@@ -224,6 +224,7 @@ describe('acceptance is chapter 9, how use cases are checked', () => {
       'The one setting the test cannot see the answer',
       'Use cases are plain words in the ticket',
       'A case, walked through',
+      'When a case is red',
       'spec and brief',
       'Running it outside a pass',
       'Turning it on',
@@ -255,7 +256,7 @@ describe('seeds is chapter 10, how a given: line gets its data', () => {
     ).toEqual([
       'One kind of data, one seed',
       'Seeds linked together are the data model',
-      'Why the check names its params',
+      'Why a check answers for its params',
       'Write one, try one',
       'When a seed does not take',
       'Next',
@@ -265,25 +266,70 @@ describe('seeds is chapter 10, how a given: line gets its data', () => {
     }
   })
 
-  it('says a needed seed must end in taken-if:, in both languages', async () => {
+  it('says a seed is run: and taken-if: answering one JSON line, in both languages', async () => {
     for (const file of ['seeds.md', 'zh/seeds.md']) {
       const body = await readFile(path.join(docRoot, file), 'utf8')
-      expect(body).toMatch(/needs.*taken-if:/)
+      expect(body).toMatch(/run:[\s\S]*taken-if:/)
+      for (const answer of ['"taken"', '"made"', '"is_error"']) expect(body).toContain(answer)
     }
   })
 
-  it("shows an app's own seed, not Lingtai's, whose check names its param", async () => {
-    // The example is a bookstore on purpose: Lingtai's own project/ticket/attempt
-    // read as the tool, not as the application under test.
-    for (const file of ['seeds.md', 'zh/seeds.md']) {
-      const body = await readFile(path.join(docRoot, file), 'utf8')
-      expect(body).toMatch(/```markdown\n---\nname: store\n[\s\S]*?taken-if: .*\{param:store\}\n```/)
-      expect(body).toContain('chain: store → book → order')
-    }
+  it("shows an app's own seed, whole, whose commands name the port and no proxy variable", async () => {
+    // The example is LocalLibrary on purpose: Lingtai's own project/ticket/attempt
+    // read as the tool, not as the application under test. A real seed reads its
+    // params from the environment and puts only {port:…} in its command.
+    const body = await readFile(path.join(docRoot, 'seeds.md'), 'utf8')
+    expect(body).toMatch(
+      /```markdown\n---\nname: bookinstance\n[\s\S]*?needs: \[book\]\nrepeats: imprint\nrun: node make\.mjs \{port:web\}\ntaken-if: node taken\.mjs \{port:web\}\n---\n/,
+    )
+    expect(body).toContain('<!-- site: project -->')
+    expect(body).toContain('chain: author → book → bookinstance')
+    expect(body).not.toContain('NODE_USE_ENV_PROXY')
+    for (const gone of ['name: store', 'corner', 'harbor']) expect(body).not.toContain(gone)
+  })
+
+  it('keeps the bookstore on the Chinese page until its twin ticket moves it', async () => {
+    const body = await readFile(path.join(docRoot, 'zh/seeds.md'), 'utf8')
+    expect(body).toMatch(/```markdown\n---\nname: store\n[\s\S]*?run: .*"\$store"\ntaken-if: .*"\$store"\n---\n/)
+    expect(body).toContain('chain: store → book → order')
   })
 })
 
-describe('safety is chapter 11, what an agent can reach', () => {
+describe('one-ticket is chapter 11, one ticket from its use cases to the landing', () => {
+  it('stays between 600 and 800 words, in seven sections and a Next, and keeps its links', async () => {
+    const body = await readFile(path.join(docRoot, 'one-ticket.md'), 'utf8')
+    const words = proseOf(body)
+    expect(words).toBeGreaterThanOrEqual(600)
+    expect(words).toBeLessThanOrEqual(800) // #1908
+    expect(
+      headingsOf(body)
+        .filter((h) => h.depth === 2)
+        .map((h) => h.text),
+    ).toEqual([
+      'The ticket',
+      'The seeds',
+      'The cases the agent wrote',
+      'The run',
+      'The red and how it was answered',
+      'What landed',
+      'Django, for contrast',
+      'Next',
+    ])
+    for (const link of ['(acceptance.md)', '(seeds.md)', '(safety.md)']) {
+      expect(body).toContain(link)
+    }
+  })
+
+  it('shows no heading from the example and no word from inside Lingtai', async () => {
+    const body = await readFile(path.join(docRoot, 'one-ticket.md'), 'utf8')
+    for (const word of ['# Example cases', 'projection', 'conductor lock', 'attempt stream']) {
+      expect(body).not.toContain(word)
+    }
+    expect(body).not.toMatch(/\bseq\b/)
+  })
+})
+
+describe('safety is chapter 12, what an agent can reach', () => {
   it('stays between 600 and 800 words, in four sections and a Next, and keeps every limit', async () => {
     const body = await readFile(path.join(docRoot, 'safety.md'), 'utf8')
     const words = proseOf(body)
@@ -315,7 +361,7 @@ describe('safety is chapter 11, what an agent can reach', () => {
   })
 })
 
-describe('agents is chapter 12, setting up the agents', () => {
+describe('agents is chapter 13, setting up the agents', () => {
   it('stays between 600 and 800 words, has one section per agent, and keeps every limit', async () => {
     const body = await readFile(path.join(docRoot, 'agents.md'), 'utf8')
     const words = proseOf(body)
@@ -428,6 +474,8 @@ describe('the tutorial stays a first-run path', () => {
     const body = await readFile(path.join(docRoot, 'recipe.md'), 'utf8')
     expect(body).toContain('Using your own repository?')
     expect(body).not.toContain('<details')
+    expect(proseOf(body), 'the recipe chapter has become a manual').toBeLessThan(900)
+    expect(body).not.toContain('Chapter Garden')
   })
 })
 
@@ -521,6 +569,14 @@ describe('where a link inside a document goes', () => {
     const served = await servable()
     expect(served).toContain('safety.md')
     expect(resolveHref('tutorial.md', 'safety.md', (f) => served.includes(f))).toBe('/docs/safety/')
+  })
+
+  it('publishes the one-ticket chapter between seeds and safety', async () => {
+    const served = await servable()
+    expect(served).toContain('one-ticket.md')
+    expect(resolveHref('seeds.md', 'one-ticket.md', (f) => served.includes(f))).toBe('/docs/one-ticket/')
+    expect(neighboursOf('seeds', new Set(served.map(slugOf))).next?.file).toBe('one-ticket.md')
+    expect(neighboursOf('one-ticket', new Set(served.map(slugOf))).next?.file).toBe('safety.md')
   })
 
   it('publishes the failures page', async () => {
@@ -795,7 +851,9 @@ describe('the book', () => {
     expect(neighboursOf('install', all).previous?.file).toBe('fit.md')
     expect(neighboursOf('tutorial', all).previous?.file).toBe('install.md')
     expect(neighboursOf('acceptance', all).next?.file).toBe('seeds.md')
-    expect(neighboursOf('seeds', all).next?.file).toBe('safety.md')
+    expect(neighboursOf('seeds', all).next?.file).toBe('one-ticket.md')
+    expect(neighboursOf('one-ticket', all).next?.file).toBe('safety.md')
+    expect(neighboursOf('safety', all).previous?.file).toBe('one-ticket.md')
     expect(neighboursOf('safety', all).next?.file).toBe('agents.md')
     expect(neighboursOf('agents', all).next).toBeNull()
   })

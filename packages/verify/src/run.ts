@@ -5,7 +5,7 @@
  */
 import { Clock, Effect } from 'effect'
 
-import type { CheckOp, Step, UseCase } from './cases.ts'
+import { subjectOf, type CheckOp, type Step, type UseCase } from './cases.ts'
 import type { EnvironmentFailed } from './environment.ts'
 import {
   type Browser,
@@ -17,7 +17,9 @@ import {
   type Seed,
   type Spent,
   type Stash,
+  INVOCATION,
   LOOK_MODEL,
+  PAGE_ACTIONS,
   STEP_MODEL,
   type WriteFailed,
 } from './ports.ts'
@@ -33,13 +35,28 @@ import {
 export const ACT_SYSTEM = `You operate a web page for an acceptance test, one step at a time.
 You get one instruction and an accessibility snapshot of the page, where elements carry [ref=eN].
 Answer with the single element the instruction means and the action to perform on it.
-If no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.`
+FIRST: if the instruction is to switch, go or move to a tab (or window, or popup) the page opened, answer action \`tab\` and ref null, and nothing else. This is the answer even though the snapshot shows no tab: it lists the current tab only and never a tab list, so its having none says nothing. The runner finds the tab itself and fails the step, saying so, when none opened. Never answer ref null with another action for such an instruction.
+For a press of a key or chord that names no element (a page-level shortcut such as \`ControlOrMeta+K\`), answer action \`press\`, ref null and the key as value: the key goes to the page. A press that names an element is answered with its ref.
+For a click, fill or hover, or a press on a named element: if no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.
+For a scroll, answer the element to bring into view, or ref null to scroll the page (value \`up\`, else down). A scroll that names no element scrolls the page, so name the element whenever the instruction does.`
+
+/** An instruction to move to a tab (or window, or popup) the page opened: a verb of moving, then the tab. */
+export const asksForOpenedTab = (instruction: string): boolean =>
+  /\b(switch|go|move|change|navigate)\b.*\b(tab|window|popup|pop-up)\b/i.test(instruction) &&
+  /\b(opened|new|other|second|newest|latest)\b/i.test(instruction)
+
+/** The key of an instruction that is only a key press, naming no element: `Press ControlOrMeta+K.` */
+export const pageKeyOf = (instruction: string): string | null =>
+  /^\s*press\s+(?:the\s+)?(\S+?)\s*[.!]?\s*$/i.exec(instruction)?.[1] ?? null
 
 export const ACT_SCHEMA: JsonSchema = {
   type: 'object',
   properties: {
     ref: { type: ['string', 'null'] },
-    action: { enum: ['click', 'fill', 'press', 'hover'] },
+    action: {
+      enum: [...PAGE_ACTIONS],
+      description: 'tab: move to the tab the page opened (ref null); scroll: ref null scrolls the page',
+    },
     value: { type: 'string', description: 'text to fill or key to press; empty otherwise' },
     reason: { type: 'string' },
   },
@@ -48,8 +65,8 @@ export const ACT_SCHEMA: JsonSchema = {
 
 export const EXTRACT_SYSTEM = `You read values off a web page for an acceptance test.
 You get a description of one thing on the page and an accessibility snapshot where elements carry [ref=eN].
-When the description asks for the page's address, return it with ref "url".
-Return the value exactly as the page shows it (its visible text, verbatim; for a link target, the URL), and the ref of the element you read it from.
+Only when the description names the address or the URL, return the address with ref "url"; never for any other description.
+Return the value exactly as the page shows it (its visible text, verbatim; for a link target, the URL; for a form field, its value: a text field's text, a select's chosen option, and \`checked\` or \`not checked\` for a checkbox or radio button), and the ref of the element you read it from.
 For a list ("in order", "top to bottom"), return the items joined by ", " and the ref of the element that contains them all.
 If the thing described is not on the page, answer found false. Do not invent or normalise text.`
 
@@ -82,7 +99,7 @@ export interface RunDeps {
   /** Puts a `look:`'s screenshot on disk, in the results directory, before the model is asked to read it. */
   stash: Stash
   write: ResultWriter
-  /** The application's address; `do: open /x` goes to `base + /x`. */
+  /** The application's address, which a case's `do: open /x` resolves against (`resolveOpen`): `/x` is on its origin. */
   base: string
   signal: AbortSignal
   /** Makes model call ids unique across runs. */
@@ -110,8 +127,12 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
   switch (op) {
     case '=':
       return a === norm(expected)
+    case '!=':
+      return a !== norm(expected)
     case 'contains':
       return a.includes(norm(expected))
+    case 'does not contain':
+      return !a.includes(norm(expected))
     case 'matches':
       return new RegExp(expected).test(a)
     case 'count =':
@@ -120,7 +141,22 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
 }
 
 /** The step as its line reads, for Allure's step name. */
+/**
+ * What names a step's model calls within its use case: its line, and for one part of a sentence translated into several
+ * steps (#1834) the part too, because the parts share a line and a runtime session id is derived from the call id.
+ */
+const callLine = (step: Step): string | number =>
+  'part' in step && step.part !== undefined ? `${step.line}.${step.part.index}` : step.line
+
 export function stepName(step: Step): string {
+  // A translated step is named by the sentence it came from; the model never sees it (0132 §3).
+  if (step.kind === 'untranslated') return step.sentence
+  if (step.kind !== 'given' && step.sentence !== undefined) {
+    // Each part of a sentence translated into several steps is named apart, so a red says which part failed.
+    return step.part === undefined
+      ? step.sentence
+      : `${step.sentence} — part ${step.part.index} of ${step.part.of}: ${step.part.text}`
+  }
   switch (step.kind) {
     case 'given':
       return `given: ${step.seed} ${step.sentence}`.trim()
@@ -131,7 +167,7 @@ export function stepName(step: Step): string {
     case 'check':
       return `check: ${step.description} ${step.op} ${step.op === 'matches' ? step.expected : JSON.stringify(step.expected)}`
     case 'style':
-      return `check: style ${step.property} of ${step.description} = ${JSON.stringify(step.expected)}`
+      return `check: style ${step.property} of ${step.description} ${step.op ?? '='} ${JSON.stringify(step.expected)}`
     case 'look':
       return `look: ${step.question}`
   }
@@ -150,10 +186,10 @@ function asAct(a: unknown): Act | null {
   const value = a['value']
   const reason = a['reason']
   if (ref !== null && typeof ref !== 'string') return null
-  if (action !== 'click' && action !== 'fill' && action !== 'press' && action !== 'hover') return null
+  if (typeof action !== 'string' || !(PAGE_ACTIONS as readonly string[]).includes(action)) return null
   if (value !== undefined && typeof value !== 'string') return null
   if (typeof reason !== 'string') return null
-  return { ref: ref === '' ? null : ref, action, value: value ?? '', reason }
+  return { ref: ref === '' ? null : ref, action: action as PageAction, value: value ?? '', reason }
 }
 
 /** A `look:` answer: anything outside the schema is not a verdict. */
@@ -207,6 +243,25 @@ const ok: Done = { status: 'passed', message: null }
 const fail = (message: string): Done => ({ status: 'failed', message })
 const broken = (message: string): Done => ({ status: 'broken', message })
 
+/**
+ * The URL a case's `open` path names, resolved against the base with `new URL` semantics: a path beginning with `/`
+ * is on the base's origin, whatever path the base carries. A result on another origin is refused, naming both.
+ */
+export function resolveOpen(base: string, path: string): { url: string } | { broken: string } {
+  try {
+    const origin = new URL(base).origin
+    // No path: the base itself, as written.
+    if (path === '') return { url: base }
+    const url = new URL(path, base)
+    if (url.origin !== origin) {
+      return { broken: `open ${path} resolves to ${url.href}, which is not on the application's origin ${base}` }
+    }
+    return { url: url.href }
+  } catch (e) {
+    return { broken: `open ${path} cannot be resolved against ${base}: ${e instanceof Error ? e.message : String(e)}` }
+  }
+}
+
 const inSnapshot = (snapshot: string, ref: string): boolean => snapshot.includes(`[ref=${ref}]`)
 
 /** The snapshot's own line for `ref`: its role and accessible name, which is all Lingtai has to name an element by. */
@@ -256,8 +311,12 @@ function runSteps(
         return answer
       })
 
-    const ask = (prompt: string, schema: JsonSchema, line: number, tries: number): Effect.Effect<ModelAnswer> =>
-      call(prompt, schema, `${line}:${tries}`, STEP_MODEL)
+    const ask = (
+      prompt: string,
+      schema: JsonSchema,
+      line: string | number,
+      tries: number,
+    ): Effect.Effect<ModelAnswer> => call(prompt, schema, `${line}:${tries}`, STEP_MODEL)
 
     /**
      * One screenshot of its own, on disk before the call, and one YES/NO question about it: what `look:` and a
@@ -315,7 +374,7 @@ function runSteps(
           },
         })
         const none = { path: null, source: null }
-        const taken = yield* shoot(`${step.line}:look`, step.question)
+        const taken = yield* shoot(`${callLine(step)}:look`, step.question)
         if ('failed' in taken) return invalid(taken.failed, taken.screenshot, taken.where ?? none, null)
         const { where, got } = taken
         if (deps.signal.aborted) return { done: broken('interrupted'), screenshot: null }
@@ -353,15 +412,20 @@ function runSteps(
               return broken(`the seed's cookies could not be loaded: ${added.failure.message}`)
             if (takenWhen !== null) {
               // The check is the seed's own: its deadline and dollars bind it, and a failure points at seeds.log.
-              const where = takenWhen.logPath === null ? '' : `\nseeds.log: ${takenWhen.logPath}`
+              const where =
+                takenWhen.logPath === null
+                  ? ''
+                  : `\nseeds.log: ${takenWhen.logPath}\n${INVOCATION}${takenWhen.invocation}`
               const notTaken = (why: string) => fail(`the seed did not take: ${why}${where}`)
               if (takenWhen.now() >= takenWhen.deadline) return notTaken(takenWhen.timeoutLabel)
               const open = uc.steps.slice(uc.steps.indexOf(step) + 1).find((x) => x.kind === 'open')
-              const url = deps.base.replace(/\/$/, '') + (open?.kind === 'open' ? open.path : '')
+              const resolved = resolveOpen(deps.base, open?.kind === 'open' ? open.path : '')
+              if ('broken' in resolved) return broken(`taken-when: ${resolved.broken}`)
+              const url = resolved.url
               const went = yield* page.goto(url).pipe(Effect.result)
               if (went._tag === 'Failure') return broken(`taken-when: ${went.failure.message}`)
               state.reached = true
-              const asked = yield* shoot(`${step.line}:taken`, takenWhen.description)
+              const asked = yield* shoot(`${callLine(step)}:taken`, takenWhen.description)
               if ('failed' in asked) return broken(`taken-when: ${asked.failed}`)
               if (deps.signal.aborted) return broken('interrupted')
               const judged = asLook(asked.got.answer)
@@ -387,17 +451,21 @@ function runSteps(
             return note === null ? ok : { status: 'passed', message: note }
           }
           case 'open': {
-            const url = deps.base.replace(/\/$/, '') + step.path
+            const resolved = resolveOpen(deps.base, step.path)
+            if ('broken' in resolved) return broken(resolved.broken)
+            const url = resolved.url
             if (step.viewport !== undefined) {
               const sized = yield* page.setViewport(step.viewport.width, step.viewport.height).pipe(Effect.result)
               if (sized._tag === 'Failure') return broken(sized.failure.message)
             }
             return yield* page.goto(url).pipe(
-              Effect.map(() => {
+              Effect.map(({ note, status }): Done => {
                 state.reached = true
-                return ok
+                if (status !== null && status >= 400) return fail(`GET ${url} answered ${status}`)
+                return note === null ? ok : { status: 'passed', message: note }
               }),
               Effect.catch((e) => {
+                if (e.unsettled === true) return Effect.succeed(fail(e.message))
                 if (!state.reached && /net::ERR_/.test(e.message)) {
                   state.unreachable = true
                   return Effect.succeed(broken(`base not reachable: ${deps.base}`))
@@ -407,7 +475,7 @@ function runSteps(
             )
           }
           case 'do':
-            return yield* doInstruction(step.line, step.instruction)
+            return yield* doInstruction(callLine(step), step.instruction)
           case 'check':
             return yield* checkValue(step)
           case 'style':
@@ -415,11 +483,25 @@ function runSteps(
           case 'look':
             // Taken by the loop below, which owns this step's one screenshot.
             return ok
+          case 'untranslated':
+            return fail(
+              step.why === undefined
+                ? `no translation for: ${step.sentence}; run \`lingtai verify run\` by hand to make one`
+                : `the translation of: ${step.sentence} is unusable: ${step.why}`,
+            )
         }
       })
 
-    const doInstruction = (line: number, instruction: string): Effect.Effect<Done> =>
+    const doInstruction = (line: string | number, instruction: string): Effect.Effect<Done> =>
       Effect.gen(function* () {
+        // A move to a tab the page opened names no element, and the snapshot lists no tab to ask the model about: the runner
+        // carries it out itself, so no answer of the model's can turn it into `no element`.
+        if (asksForOpenedTab(instruction)) {
+          return yield* page.act(null, 'tab', '').pipe(
+            Effect.map((note): Done => (note === null ? ok : { status: 'passed', message: note })),
+            Effect.catch((e) => Effect.succeed(fail(`tab: ${e.message}`))),
+          )
+        }
         for (let tries = 1; ; tries++) {
           const snapshot = yield* page.snapshot().pipe(Effect.result)
           if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
@@ -429,32 +511,60 @@ function runSteps(
             line,
             tries,
           )
-          const act = asAct(got.answer)
+          let act = asAct(got.answer)
           if (act === null) {
             // Only an answer that never came is asked again; a ref the model named is not.
             if (tries < 2) continue
             return fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
           }
-          if (act.ref === null) return fail(`no element: ${act.reason}`)
-          if (!inSnapshot(snapshot.success, act.ref)) return fail(`ref ${act.ref} is not in the snapshot`)
-          return yield* page.act(act.ref, act.action, act.value).pipe(
-            Effect.map(() => ok),
-            Effect.catch((e) => Effect.succeed(fail(`${act.action} on ${act.ref}: ${e.message}`))),
+          // The model keeps answering a click with no ref for a tab switch, because the snapshot lists no tab. Where it found no
+          // element and the instruction asks to move to a tab the page opened, the step is the `tab` action.
+          if (act.ref === null && act.action !== 'tab' && act.action !== 'scroll' && asksForOpenedTab(instruction)) {
+            act = { ...act, action: 'tab' }
+          }
+          // The same for a key pressed on the page: the model finds no element for it and may answer a click with no ref.
+          const pageKey =
+            act.ref === null && act.action !== 'tab' && act.action !== 'scroll' ? pageKeyOf(instruction) : null
+          if (pageKey !== null)
+            act = { ...act, action: 'press', value: act.action === 'press' && act.value !== '' ? act.value : pageKey }
+          const ref = act.action === 'tab' ? null : act.ref
+          if (ref === null && act.action !== 'tab' && act.action !== 'scroll' && act.action !== 'press')
+            return fail(`no element: ${act.reason}`)
+          if (ref !== null && !inSnapshot(snapshot.success, ref)) return fail(`ref ${ref} is not in the snapshot`)
+          return yield* page.act(ref, act.action, act.value).pipe(
+            Effect.map((note): Done => (note === null ? ok : { status: 'passed', message: note })),
+            Effect.catch((e) => Effect.succeed(fail(`${act.action}${ref === null ? '' : ` on ${ref}`}: ${e.message}`))),
           )
         }
       })
 
     const checkValue = (step: Extract<Step, { kind: 'check' }>): Effect.Effect<Done> =>
       Effect.gen(function* () {
+        const subject = subjectOf(step.description)
+        if (subject === 'page') {
+          // The whole page is no one element: code reads its visible text, no model, no retry (0132 §2).
+          const read = yield* page.text().pipe(Effect.result)
+          if (read._tag === 'Failure') return broken(read.failure.message)
+          const text = norm(read.success)
+          if (compare(step.op, text, step.expected)) return ok
+          const at = text.indexOf(norm(step.expected))
+          const near = at < 0 ? '' : ` ...${text.slice(Math.max(0, at - 40), at + norm(step.expected).length + 40)}...`
+          return failReading(
+            step.op === 'contains'
+              ? `the page's text does not contain "${step.expected}"`
+              : `the page's text contains "${step.expected}":${near}`,
+            'the page',
+          )
+        }
         let last: Done = fail('not run')
         for (let tries = 1; tries <= 2; tries++) {
           const snapshot = yield* page.snapshot().pipe(Effect.result)
           if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
           // The expected value is not in this prompt: the model reads, code compares.
           const got = yield* ask(
-            `${EXTRACT_SYSTEM}\n\nDescribe: ${step.description}\n\nPage address: ${page.url()}\n\nSnapshot:\n${snapshot.success}`,
+            `${EXTRACT_SYSTEM}\n\nDescribe: ${step.description}\n\n${subject === 'address' ? `Page address: ${page.url()}\n\n` : ''}Snapshot:\n${snapshot.success}`,
             EXTRACT_SCHEMA,
-            step.line,
+            callLine(step),
             tries,
           )
           const read = asRead(got.answer)
@@ -474,6 +584,12 @@ function runSteps(
             last = fail('provenance: the model named no element it read the value from')
             continue
           }
+          if (read.ref === 'url' && subject !== 'address') {
+            last = fail(
+              `misread: the model answered the page's address for "${step.description}", which does not name it`,
+            )
+            continue
+          }
           if (read.ref === 'url') {
             if (!isAddress(page.url(), read.value)) {
               last = fail(`provenance: "${read.value}" is not the address ${page.url()}`)
@@ -485,7 +601,7 @@ function runSteps(
               last = fail(`ref ${read.ref} is not in the snapshot`)
               continue
             }
-            const el = yield* page.textContent(read.ref).pipe(Effect.result)
+            const el = yield* page.shown(read.ref).pipe(Effect.result)
             if (el._tag === 'Failure') {
               last = fail(`ref ${read.ref}: ${el.failure.message}`)
               continue
@@ -498,9 +614,11 @@ function runSteps(
             const strip = (t: string) => t.replace(/\s+/g, '')
             const bare = strip(text)
             const parts = value.split(', ').map(strip)
-            const inElement =
-              (parts.every((p) => p !== '') && partsInOrder(bare, parts)) ||
-              (el.success.href !== '' && el.success.href === value)
+            // A state (`checked`, `not checked`) is matched whole: `checked` is inside `notchecked`.
+            const inElement = el.success.state
+              ? strip(value) === bare
+              : (parts.every((p) => p !== '') && partsInOrder(bare, parts)) ||
+                (el.success.href !== '' && el.success.href === value)
             if (!inElement) {
               last = failReading(
                 `provenance: "${read.value}" is not in ${read.ref}'s text "${text.slice(0, 200)}"`,
@@ -588,7 +706,10 @@ function runSteps(
         stop,
       })
       // A failed `do:` or `given:` and any broken step end the use case; a failed `check:` does not.
-      if (final.status === 'broken' || (final.status === 'failed' && (step.kind === 'do' || step.kind === 'given'))) {
+      if (
+        final.status === 'broken' ||
+        (final.status === 'failed' && (step.kind === 'do' || step.kind === 'given' || step.kind === 'untranslated'))
+      ) {
         halted = true
       }
     }

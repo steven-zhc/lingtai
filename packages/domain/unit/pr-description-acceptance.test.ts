@@ -45,6 +45,75 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
     expect(body.indexOf('Acceptance not passed')).toBeLessThan(body.indexOf('Closes #5'))
   })
 
+  it('a landing says its dispute and ruling under the red heading, and an older row says nothing more (#1859)', () => {
+    const row = (reason: string | null): DescribedPr['tickets'] => [
+      {
+        ticket: '5',
+        title: 'Five',
+        open: true,
+        acceptance: [
+          {
+            environment: 'web',
+            why: 'red',
+            casesPath: 'tickets/5/cases.md',
+            reason,
+            useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot: null }],
+          },
+        ],
+      },
+    ]
+    const said = prDescription(pr(row('the implementer disputed: wrong\nruling: a person decides'))).body
+    expect(said).toContain(
+      '#5 — acceptance not passed\n  > the implementer disputed: wrong\n  > ruling: a person decides',
+    )
+    expect(said.indexOf('> ruling')).toBeLessThan(said.indexOf('A card opens (line 3)'))
+    expect(prDescription(pr(row(null))).body).not.toContain('  > ')
+  })
+
+  it('a ticket that passed with blocked lines lists each, with its ticket or as a Lingtai issue (#1826)', () => {
+    const base = {
+      part: 'seed',
+      quote: 'taken-if refused',
+      useCase: 'A card opens',
+      caseKey: 'k1',
+      stepIndex: 0,
+      environment: 'web',
+      url: null,
+    } as const
+    const { body } = prDescription(
+      pr([
+        {
+          ticket: '5',
+          title: 'Five',
+          open: true,
+          acceptance: [
+            {
+              environment: 'web',
+              why: 'blocked',
+              casesPath: 'tickets/5/cases.md',
+              reason: null,
+              useCases: [
+                {
+                  name: 'A card opens',
+                  line: 3,
+                  status: 'failed',
+                  screenshot: null,
+                  blocked: [
+                    { ...base, line: 4, sentence: 'open it', ticket: '1830', lingtaiIssue: false },
+                    { ...base, line: 6, sentence: 'see it', part: 'runner', ticket: null, lingtaiIssue: true },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ]),
+    )
+    expect(body).toContain('#5 — acceptance passed with lines blocked by tooling')
+    expect(body).toContain("line 4 blocked by a seed of the project's — #1830")
+    expect(body).toContain('a Lingtai issue: runner, "taken-if refused"')
+  })
+
   it('no cases are listed with their reason, or say none was given', () => {
     const flagged = (reason: string | null) =>
       prDescription(
@@ -218,5 +287,63 @@ describe('the cases a fix round changed (#1714)', () => {
   it('says so where the record could not be read, and writes nothing where no round changed the cases', () => {
     expect(prDescription(pr('unread')).body).toContain('the changes to its cases could not be read')
     expect(prDescription(pr(null)).body).not.toContain('Acceptance cases changed')
+  })
+})
+
+describe('a PR body shows each sentence beside its translation (0132 §8)', () => {
+  const ticket = (translated: unknown) =>
+    ({ ticket: '1820', title: 'sentences', open: true, translated }) as DescribedPr['tickets'][number]
+
+  it('lists every sentence with the step it was translated to', () => {
+    const { body } = prDescription(
+      pr([
+        ticket([
+          {
+            sentence: 'the Upcoming line does not say Overdue',
+            step: 'check: the line of "X" does not contain "Overdue"',
+          },
+          { sentence: 'open the board', step: 'do: open /board' },
+        ]),
+      ]),
+    )
+    expect(body).toContain('**Acceptance cases: each sentence and what it was translated to**')
+    expect(body).toContain(
+      '  - the Upcoming line does not say Overdue → `check: the line of "X" does not contain "Overdue"`',
+    )
+    expect(body).toContain('  - open the board → `do: open /board`')
+  })
+
+  it('has no section where nothing was translated, and says so where the record could not be read', () => {
+    expect(prDescription(pr([ticket(null)])).body).not.toContain('translated to')
+    expect(prDescription(pr([ticket([])])).body).not.toContain('translated to')
+    expect(prDescription(pr([ticket('unread')])).body).toContain('its translated cases could not be read')
+  })
+})
+
+describe('a PR body says acceptance was skipped on the verification path (#1858)', () => {
+  it('names the files and the use cases that did not run', () => {
+    const { body } = prDescription(
+      pr([
+        {
+          ticket: '5',
+          title: 'Five',
+          open: true,
+          acceptance: [
+            {
+              environment: 'web',
+              why: 'verification-path',
+              casesPath: 'tickets/5/cases.md',
+              reason: null,
+              files: ['packages/verify/src/cases.ts'],
+              useCases: [{ name: 'A card opens', line: 3, status: 'skipped', screenshot: null }],
+            },
+          ],
+        },
+      ]),
+    )
+    expect(body).toContain('#5 — acceptance skipped: this change is the verification path')
+    expect(body).toContain('`packages/verify/src/cases.ts`')
+    expect(body).toContain('A card opens (line 3): skipped')
+    expect(body).not.toContain('no acceptance cases')
   })
 })

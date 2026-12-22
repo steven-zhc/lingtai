@@ -1,4 +1,4 @@
-import type { WaitReason } from '@lingtai/domain/wait'
+import { waitMoves, type WaitReason } from '@lingtai/domain/wait'
 import { describe, expect, it } from 'vitest'
 
 import { waitCommand, waitEntries } from '../src/wait-command.ts'
@@ -67,6 +67,22 @@ describe('waitCommand', () => {
   it('makes the body mandatory only when no bare requeue is allowed', () => {
     const line = waitCommand({ first: 'EditBodyAndStartNewAttempt', rest: [] }, at({ _tag: 'BudgetExhausted' }))
     expect(line).toBe('lingtai start-new-attempt p --issue 3 --into-body "<text>"   (or the board)')
+  })
+
+  it('an environment stop reads start-new-attempt with an optional body, answerRefused or not (#1835)', () => {
+    const proposal = { _tag: 'EnvironmentFailed', from: 'build', said: 'no server' }
+    for (const extra of [{}, { answerRefused: true }]) {
+      const reason = {
+        _tag: 'ProposedEscalated',
+        run: { runId: 'r' },
+        proposal: { ...proposal, ...extra },
+        because: { _tag: 'NotAsked' },
+      } as unknown as WaitReason
+      const moves = waitMoves(reason, { triage: null })
+      expect(waitCommand(moves, at(reason))).toBe(
+        'one of: lingtai start-new-attempt p --issue 3 [--into-body "<text>"]   (or the board)',
+      )
+    }
   })
 
   it('falls back to the board when nothing is left', () => {

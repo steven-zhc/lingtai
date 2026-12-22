@@ -169,13 +169,29 @@ function budgetExhaustedColumns(run: AttemptRef, cause: 'out-of-turns' | 'out-of
   }
 }
 
-/** **One sentence for a base that is red** (#744), shared by the card and the run's `PassRouted.why`. */
-export function baseRedText(because: { command: string; base: string; baseSha: string }): string {
-  return (
-    `base is red: \`${because.command}\` fails on ${because.base} at ${because.baseSha.slice(0, 7)} before any ` +
-    `change, so a refusal fix would not be about this diff — make ${because.base} pass it, or drop it from ` +
-    `build, then lingtai start-new-attempt`
-  )
+/** **The two ways back from a red base** (#1837): both clear the red by themselves, and no person acts on the ticket. */
+export const baseRedWaysBack = (base: string): string =>
+  `taken again by itself once ${base} moves or the recipe's build command changes`
+
+/** The ticket that makes the base green, by number once one exists, and what Lingtai does until then (#1837). */
+export function baseFixText(fix: { readonly externalRef: string } | null, base: string): string {
+  return fix === null ? 'Lingtai opens a fix(base) ticket for it' : `fix(base) #${fix.externalRef} makes ${base} green`
+}
+
+/** The facts of a red base: the command, the base and the short sha (#744). */
+function baseRedFacts(because: { command: string; base: string; baseSha: string }): string {
+  return `base is red: \`${because.command}\` fails on ${because.base} at ${because.baseSha.slice(0, 7)} before any change`
+}
+
+/**
+ * **One sentence for a base that is red** (#744, #1837), the run's `PassRouted.why`: the facts, the fix
+ * ticket, and the two ways back. It tells a person to do nothing, because the ticket was released to the queue.
+ */
+export function baseRedText(
+  because: { command: string; base: string; baseSha: string },
+  fix: { readonly externalRef: string } | null,
+): string {
+  return `${baseRedFacts(because)}; ${baseFixText(fix, because.base)}, and this ticket is ${baseRedWaysBack(because.base)}`
 }
 
 /**
@@ -201,7 +217,8 @@ function reasonTextOf(because: EscalationBecause): string {
     case 'JudgeHandedOver':
       return because.why
     case 'BaseRed':
-      return baseRedText(because)
+      // A wait recorded before #1208 is a person's: no fix ticket and no way back is true of it, so the facts only.
+      return baseRedFacts(because)
     case 'UnreadableReply':
       return `the judge's answer could not be read: ${because.raw}`
     case 'UnknownCandidate':
@@ -257,6 +274,13 @@ function escalatedColumns(
   switch (proposal._tag) {
     case 'BuildRed': {
       const question = why(reasonText !== '' ? reasonText : proposal.output)
+      return judgement(question, run, because._tag === 'BaseRed' ? because.evidence : proposal.output)
+    }
+    case 'AcceptanceRed': {
+      // Its own words (#1824): the ticket's acceptance cases were red, not the build's checks.
+      const question = why(
+        reasonText !== '' ? reasonText : `The ticket's acceptance cases were red. ${proposal.output}`,
+      )
       return judgement(question, run, because._tag === 'BaseRed' ? because.evidence : proposal.output)
     }
     // `conflict` and `verify-failed` are also `RefusalReason`s, and the same
@@ -356,6 +380,10 @@ function escalatedColumns(
         run,
         proposal.said,
       )
+    // #1827: which agent disputed which lines, after the judge that gave them had ruled once more (or could not).
+    case 'ImplementerDisagrees':
+    case 'CasesDisagrees':
+      return judgement(stepLine('implement', 'declined', disputeText(proposal)), run, proposal.objection)
     case 'MergeRefused':
       return mergeRefusedColumns(run, proposal.reason, proposal.output, pass, proposal.landedAgain)
     case 'BaseMoved':
@@ -627,6 +655,19 @@ export function systemLineText(line: SystemLine): string {
 }
 
 /** The fixer's objection with the cases agent's answer to it beside, where a `verify:` red had one (#1714). */
+/** Who disputed which lines of a red acceptance, in their own words (#1827). */
+function disputeText(proposal: {
+  readonly _tag: 'ImplementerDisagrees' | 'CasesDisagrees'
+  readonly lines: readonly { readonly line: number; readonly sentence: string }[]
+  readonly objection: string
+}): string {
+  const who = proposal._tag === 'CasesDisagrees' ? 'the cases agent' : 'the implementer'
+  const which = proposal.lines
+    .map((l) => (l.sentence === '' ? `line ${l.line}` : `line ${l.line} (${l.sentence})`))
+    .join('; ')
+  return `${who} disputed ${which === '' ? 'the red acceptance' : which}: ${proposal.objection}`
+}
+
 function withCases(said: string, cases: string | undefined): string {
   return cases === undefined ? said : `${said}; the cases agent answered: ${cases}`
 }

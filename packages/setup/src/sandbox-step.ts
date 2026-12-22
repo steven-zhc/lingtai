@@ -21,7 +21,7 @@ export interface SandboxProposal {
 
 /** What turning the sandbox off gives up — one line, shown wherever off is chosen. */
 export const SANDBOX_OFF_LINE =
-  'Agents and build commands will reach anything your user can: your other repositories, your credentials, the network.'
+  'Agents will reach anything your user can: your other repositories, your credentials, the network.'
 
 /** The sentence for a host that cannot provide the sandbox, srt's own sentences as srt wrote them; `null` where it can. */
 export function sandboxCannotSentence(p: SandboxProposal): string | null {

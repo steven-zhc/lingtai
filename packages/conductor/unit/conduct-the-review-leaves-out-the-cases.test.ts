@@ -34,7 +34,8 @@ describe("the review reads a diff without the attempt's acceptance cases", () =>
   it("ends the diff argv with a literal exclude of the attempt's own path", async () => {
     const diffs = await diffsOf(WITH_BLOCK(REVIEWED))
     expect(diffs.length).toBeGreaterThan(0)
-    for (const argv of diffs) expect(argv.slice(-3)).toEqual(diffPathspec('tickets/7/cases.md'))
+    for (const argv of diffs)
+      expect(argv.slice(-4)).toEqual(diffPathspec(['tickets/7/cases.md', 'tickets/7/cases.steps.json']))
   })
 
   it('is the whole diff, as before, with no verify block', async () => {

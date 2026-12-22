@@ -17,6 +17,7 @@
  */
 import { z } from 'zod'
 
+import { BlockedLine } from './blocked-line.ts'
 import { ImplementOutcome } from './implement-outcome.ts'
 import { TriageQuestion } from './triage.ts'
 import { Finding, RefusalReason, Step } from './vocabulary.ts'
@@ -37,16 +38,20 @@ export const AcceptanceNotPassed = z.object({
   /** The `verify.environments` name it ran in: a ticket may carry several `verify` actions, one flag each. */
   environment: z.string(),
   /** `no-script` is the word a row written before #1715 carries for `no-cases`: read, never written. */
-  why: z.enum(['red', 'no-cases', 'no-script']),
+  why: z.enum(['red', 'no-cases', 'no-script', 'blocked', 'verification-path']),
   /** Absent on a row written before #1715, which called it `scriptPath`. */
   casesPath: z.string().optional(),
   reason: z.string().nullable(),
+  /** The changed files on the verification path, for `verification-path` (#1858); absent on a row written before it. */
+  files: z.array(z.string()).optional(),
   useCases: z.array(
     z.object({
       name: z.string(),
       line: z.number().int().nonnegative(),
       status: z.enum(['passed', 'failed', 'broken', 'skipped']),
       screenshot: z.string().nullable(),
+      /** The lines of it a judge read as the tooling's and the attempt went on with (#1826); absent on a row written before it. */
+      blocked: z.array(BlockedLine).optional(),
     }),
   ),
 })
@@ -247,11 +252,23 @@ export const CaseEdit = z.object({
 })
 export type CaseEdit = z.infer<typeof CaseEdit>
 
+/** One sentence of the cases and the step it was translated to, as committed in `cases.steps.json` (0132 §2). */
+export const TranslatedStep = z.object({ sentence: z.string(), step: z.string() })
+export type TranslatedStep = z.infer<typeof TranslatedStep>
+
 /** What the cases agent answered in fix round `round` (#1714). */
 export const ReviewedCases = z.object({
   round: z.number().int().min(0),
   answer: z.discriminatedUnion('_tag', [
-    z.object({ _tag: z.literal('stand'), why: z.string() }),
+    z.object({
+      _tag: z.literal('stand'),
+      why: z.string(),
+      /**
+       * True only where the cases agent itself answered `stand` (#1827): an agent objecting to the line it was given. A person's
+       * cases, an unreadable reply and a refused or empty change record `stand` too and are no objection. Absent on a row written before.
+       */
+      disputed: z.literal(true).optional(),
+    }),
     z.object({ _tag: z.literal('change'), edits: z.array(CaseEdit).min(1) }),
   ]),
 })
@@ -271,6 +288,9 @@ const DesignAction = ActionBase.extend({
       // The cases agent's answer in a fix round bought by a red `verify:` (#1714): the cases stand, or these lines
       // changed, each quoting the ticket. Absent on every other run of the action.
       reviewed: ReviewedCases.optional(),
+      // The translation the run committed beside the cases, in full (0132 §2): what the PR body shows beside each
+      // sentence. Set where the run kept the cases or their translation; the last one recorded is the branch's.
+      translated: z.array(TranslatedStep).optional(),
     }),
     // `questions`: what was asked in triage's shape (#1253); `question` is its text. Absent on a row written before.
     z.object({
@@ -469,6 +489,38 @@ export function decidingAction(outcome: StepOutcome): Action | null {
   return index === -1 ? null : outcome.actions[index]!
 }
 
+/**
+ * Whether a `build` was stopped by its `verify:` — the acceptance cases, not a `run:` check (#1714, #1824).
+ * Read off the step outcome so a log written before `AcceptanceRed` existed (a `BuildRed` for the same stop) agrees.
+ */
+export function stoppedByVerify(outcome: StepOutcome): boolean {
+  return outcome.step === 'build' && decidingAction(outcome)?.plugin === 'verify'
+}
+
+/**
+ * The commits an acceptance red was observed on (#1840): the `onSha` of every `verify` action that ran in a `build`
+ * stopped by its `verify:`, empty values (unknown) dropped and repeats removed. Empty where the step was not that.
+ */
+export function verifiedOn(outcome: StepOutcome): readonly string[] {
+  if (!stoppedByVerify(outcome)) return []
+  const shas = outcome.actions
+    .filter((a) => a.plugin === 'verify' && a.result._tag !== 'NotReached' && a.onSha !== '')
+    .map((a) => a.onSha)
+  return shas.filter((sha, i) => shas.indexOf(sha) === i)
+}
+
+/**
+ * Whether a `build`'s `verify:` ran (#1859): every `verify` action was reached, and there is one. A landing is spent by the
+ * `verify` it told to land and only by a `build` that cleared, so a `build` an earlier `run:` check stopped before a later `verify` (`verify: api`, `pnpm test`
+ * red, `verify: web` not reached) never consumed it: the `verify` that did not run is the one still owed the landing.
+ */
+export function verifyRan(outcome: StepOutcome): boolean {
+  if (outcome.step !== 'build') return false
+  const verifies = outcome.actions.filter((a) => a.plugin === 'verify')
+  // A `run:` check that refused after the `verify` landed leaves the build red: the redo's `verify` is still owed the landing.
+  return verifies.length > 0 && verifies.every((a) => a.result._tag !== 'NotReached') && stepCleared(outcome)
+}
+
 function lastDecidingIndex(actions: Action[]): number {
   for (let i = actions.length - 1; i >= 0; i--) {
     if (actions[i]!.result._tag !== 'NotReached') return i
@@ -530,6 +582,15 @@ export function reviewedCasesOf(outcome: StepOutcome): ReviewedCases | null {
   for (const action of outcome.actions) {
     if (action.plugin === 'acceptance' && action.result._tag === 'Drafted' && action.result.reviewed !== undefined)
       return action.result.reviewed
+  }
+  return null
+}
+
+/** The sentence/translation pairs the acceptance action committed in this step, or `null` where it committed none. */
+export function translatedCasesOf(outcome: StepOutcome): readonly TranslatedStep[] | null {
+  for (const action of outcome.actions) {
+    if (action.plugin === 'acceptance' && action.result._tag === 'Drafted' && action.result.translated !== undefined)
+      return action.result.translated
   }
   return null
 }

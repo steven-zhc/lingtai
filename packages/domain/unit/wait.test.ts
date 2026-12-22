@@ -407,13 +407,20 @@ describe('allowedResolutions', () => {
       )
     })
 
-    it('EnvironmentFailed: Requeue, Close — the environment is the operator’s, and no round is on offer', () => {
+    it('EnvironmentFailed: Requeue, body edit, Close — the scope may be the way round it, and no round is on offer', () => {
       const reason = parseProposed({
         _tag: 'EnvironmentFailed',
         from: 'build',
         said: 'the dev server did not answer on the port',
       })
-      expect(allowedResolutions(reason)).toEqual(['StartNewAttempt', 'Close'])
+      expect(allowedResolutions(reason)).toEqual(['StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close'])
+      const refused = parseProposed({
+        _tag: 'EnvironmentFailed',
+        from: 'build',
+        said: 'the answer was refused',
+        answerRefused: true,
+      })
+      expect(allowedResolutions(refused)).toEqual(['StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close'])
     })
 
     it('SandboxRefused: Requeue, Close — allow the host or install the sandbox, then requeue', () => {
@@ -426,6 +433,27 @@ describe('allowedResolutions', () => {
         output: 'red',
       })
       expect(allowedResolutions(reason)).toEqual(['StartNewAttempt', 'Close'])
+    })
+
+    it('AcceptanceRed: the same resolutions as BuildRed (#1824)', () => {
+      expect(allowedResolutions(parseProposed({ _tag: 'AcceptanceRed', output: 'case 2 failed' }))).toEqual(
+        allowedResolutions(parseProposed({ _tag: 'BuildRed', output: 'case 2 failed' })),
+      )
+    })
+
+    it('an agent disputing its acceptance line twice: Requeue, EditBodyAndRequeue, Close, and a round a person may grant (#1827)', () => {
+      const lines = [
+        { line: 3, cause: 'code' as const, why: 'the cases are right', sentence: 'the page says Hello', key: 'k' },
+      ]
+      for (const _tag of ['ImplementerDisagrees', 'CasesDisagrees'] as const) {
+        const reason = parseProposed({ _tag, output: 'case 2 failed', lines, objection: 'not my line' })
+        expect(allowedResolutions(reason)).toEqual([
+          'StartNewAttempt',
+          'EditBodyAndStartNewAttempt',
+          'Close',
+          'FixRefusal',
+        ])
+      }
     })
 
     it('SetupRefused: Requeue, Close', () => {

@@ -1,0 +1,69 @@
+[
+  {
+    "hash": "8b561914b528e6dd00a6cb87250ffd6ab55d3565dea6960ac7b992ea53fdb162",
+    "sentence": "Open the task page of ticket 1 in project demo.",
+    "step": "do: open /p/demo/ticket/1"
+  },
+  {
+    "hash": "bf50df54eef87fcb9208e6223581505d3dae9be0f26140f88063beeb36539f7f",
+    "sentence": "Check that the page shows the ticket as waiting on a person.",
+    "step": "check: the ticket's wait status contains \"waiting on you\""
+  },
+  {
+    "hash": "e506d9fb14b8f6ea7e29730c5639e132bc9915bc72f085666927d6ba619b481b",
+    "sentence": "Check that the page shows the reason \"lint failed: 3 errors in src/a.ts\".",
+    "step": "check: the reason on the task page contains \"lint failed: 3 errors in src/a.ts\""
+  },
+  {
+    "hash": "1b3ef9ac4b7f5709712802e90565158e3672b8f6defb335bc8ae50a3e6091499",
+    "sentence": "Check that the page shows exactly five decision cards.",
+    "step": "check: the decision cards on the task page count = 5"
+  },
+  {
+    "hash": "b2fdc38aaa4e171c3f4ebe7023d1f909be2ce1a3f62f7f59012800568b95a5a5",
+    "sentence": "Check that the cards, from first to last, are fix the refusal, redo the step, start a new attempt, edit the body and start a new attempt, and close.",
+    "steps": [
+      "check: the first decision card contains \"fix the refusal\"",
+      "check: the second decision card contains \"redo the step\"",
+      "check: the third decision card contains \"start a new attempt\"",
+      "check: the fourth decision card contains \"edit the body and start a new attempt\"",
+      "check: the fifth decision card contains \"close\""
+    ]
+  },
+  {
+    "hash": "ca0e5cc98d2a18260e1ee137888d88fb46976b69dcb931f1a27c96f58e2e8e46",
+    "sentence": "Check that none of the cards approves or merges past the red build.",
+    "steps": [
+      "check: the decision cards on the task page does not contain \"approve\"",
+      "check: the decision cards on the task page does not contain \"merge\""
+    ]
+  },
+  {
+    "hash": "5b476393acdc599732df243cc9e0435fed5b1cfd10db4c816ad49fb68f94b176",
+    "sentence": "Look at the task page: is the question readable, and are the five cards laid out cleanly and separated from each other?",
+    "step": "look: is the question on the task page readable, and are the five cards laid out cleanly and separated from each other?"
+  },
+  {
+    "hash": "833afca4e12c518e5535ac19ca6ecb9e204ed5ac56ab400133180d76da0cc808",
+    "sentence": "Open the board of project demo.",
+    "step": "do: open /p/demo"
+  },
+  {
+    "hash": "16dc3e1015b6dc7a6b649f06e8d5878776eb7ec09913949413b9d80b3c103e4f",
+    "sentence": "Check that ticket 1 is shown as waiting on a person and not as running.",
+    "steps": [
+      "check: the waiting mark of ticket 1 on the board contains \"waiting on you\"",
+      "check: the waiting mark of ticket 1 on the board does not contain \"running\""
+    ]
+  },
+  {
+    "hash": "968d444476bce8ac2b6a92a649921e080cdc472f12dbe29c5c2fd308df223c1f",
+    "sentence": "Look at the board: does ticket 1's waiting mark look like that of a real wait, and is it easy to tell apart from a ticket whose attempt is still running?",
+    "step": "look: does ticket 1's waiting mark on the board look like that of a real wait, and is it easy to tell apart from a ticket whose attempt is still running?"
+  },
+  {
+    "hash": "27e6cae66be34f3887f5e52835e9335564900864b95a9285ad7e435b0d0d0333",
+    "sentence": "Check that the page shows the reason \"the acceptance run is red: 2 cases failed\".",
+    "step": "check: the reason on the task page contains \"the acceptance run is red: 2 cases failed\""
+  }
+]

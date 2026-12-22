@@ -20,7 +20,7 @@ import { TriageQuestion } from './triage.ts'
 import { Finding, RefusalReason, RUN_FAILURE_KINDS, Step } from './vocabulary.ts'
 
 /**
- * **The fifteen reasons a pass arrives at `proposed`**, which is what a
+ * **The eighteen reasons a pass arrives at `proposed`**, which is what a
  * `judge:` entry's `when:` names — and `SpentFor`'s `Judge` variant
  * (`events.ts`) needs this as a value import.
  */
@@ -40,6 +40,9 @@ export const JudgeWhen = z.enum([
   'sandbox-refused',
   'already-done',
   'environment',
+  'acceptance-red',
+  'implementer-disagrees',
+  'cases-disagrees',
 ])
 export type JudgeWhen = z.infer<typeof JudgeWhen>
 
@@ -62,6 +65,8 @@ export function judgeWhenOfTag(tag: StoredProposal['_tag']): JudgeWhen | null {
   switch (tag) {
     case 'BuildRed':
       return 'red'
+    case 'AcceptanceRed':
+      return 'acceptance-red'
     case 'VerifyRed':
       return 'verify-failed'
     case 'MergeConflict':
@@ -82,6 +87,10 @@ export function judgeWhenOfTag(tag: StoredProposal['_tag']): JudgeWhen | null {
       return 'needs-input'
     case 'FixerDisagrees':
       return 'fixer-disagrees'
+    case 'ImplementerDisagrees':
+      return 'implementer-disagrees'
+    case 'CasesDisagrees':
+      return 'cases-disagrees'
     case 'MergeRefused':
       return 'merge-refused'
     case 'BaseMoved':
@@ -102,6 +111,45 @@ export function judgeWhenOfTag(tag: StoredProposal['_tag']): JudgeWhen | null {
 /** `build`'s own refusal, with the rounds spent (0120 §2 table). */
 export const BuildRed = z.object({ _tag: z.literal('BuildRed'), output: z.string() })
 export type BuildRed = z.infer<typeof BuildRed>
+
+/**
+ * A `build` stopped by its `verify:` — the ticket's acceptance cases were red (0108 §18, #1824).
+ * The same payload as `BuildRed`; a separate tag because the router reads the reason from the tag alone.
+ */
+export const AcceptanceRed = z.object({ _tag: z.literal('AcceptanceRed'), output: z.string() })
+export type AcceptanceRed = z.infer<typeof AcceptanceRed>
+
+/**
+ * **An agent given a line of a red acceptance disputes that it is its own** (#1827, 0108 §18, §25). Two tags and not one with a
+ * `by`, because `judgeWhenOfTag` maps a tag alone to the `when:` a judge answers under. Both carry the red text that bought the
+ * round (the same evidence as `AcceptanceRed`), each disputed line with the judge's *first* ruling and the sentence it names (a
+ * line's identity: the cases agent's edits renumber), and the agent's own words.
+ */
+const DisputedLine = z.object({
+  line: z.number().int(),
+  cause: z.enum(['code', 'cases', 'tooling', 'flaky']),
+  why: z.string(),
+  /** The sentence of the cases the line is, read from the red text: what is shown of it. */
+  sentence: z.string(),
+  /** What a dispute is counted against (`redLineKey`): the line's use case and its sentence, never its line number, so a renumbering buys no second ruling and identical lines share one. */
+  key: z.string(),
+})
+
+const ImplementerDisagrees = z.object({
+  _tag: z.literal('ImplementerDisagrees'),
+  output: z.string(),
+  lines: z.array(DisputedLine),
+  objection: z.string(),
+})
+type ImplementerDisagrees = z.infer<typeof ImplementerDisagrees>
+
+const CasesDisagrees = z.object({
+  _tag: z.literal('CasesDisagrees'),
+  output: z.string(),
+  lines: z.array(DisputedLine),
+  objection: z.string(),
+})
+type CasesDisagrees = z.infer<typeof CasesDisagrees>
 
 /** A refusing `review`, with a finding that carries a failure scenario. */
 export const ReviewFindings = z.object({ _tag: z.literal('ReviewFindings'), findings: z.array(Finding) })
@@ -325,6 +373,7 @@ type AlreadyDone = z.infer<typeof AlreadyDone>
 /** Why the pass is at `proposed` — 0120 §2's fourteen reasons, and #1251's fifteenth. */
 export const Proposal = z.discriminatedUnion('_tag', [
   BuildRed,
+  AcceptanceRed,
   ReviewFindings,
   ReviewEmpty,
   InputNeeded,
@@ -337,6 +386,8 @@ export const Proposal = z.discriminatedUnion('_tag', [
   DiffTooLarge,
   NothingProduced,
   FixerDisagrees,
+  ImplementerDisagrees,
+  CasesDisagrees,
   MergeRefused,
   SandboxRefused,
   EnvironmentFailedProposal,
@@ -353,6 +404,7 @@ export type Proposal = z.infer<typeof Proposal>
  */
 const COPIED = {
   BuildRed: ['output'],
+  AcceptanceRed: ['output'],
   ReviewFindings: ['findings'],
   ReviewEmpty: ['said', 'findings'],
   MergeConflict: ['output'],
@@ -375,6 +427,7 @@ export function copiedFieldsOf(tag: Proposal['_tag']): readonly string[] {
  */
 export const StoredProposal = z.discriminatedUnion('_tag', [
   BuildRed.partial({ output: true }),
+  AcceptanceRed.partial({ output: true }),
   ReviewFindings.partial({ findings: true }),
   ReviewEmpty.partial({ said: true, findings: true }),
   InputNeeded,
@@ -387,6 +440,8 @@ export const StoredProposal = z.discriminatedUnion('_tag', [
   DiffTooLarge,
   NothingProduced,
   FixerDisagrees,
+  ImplementerDisagrees,
+  CasesDisagrees,
   MergeRefused.partial({ output: true }),
   SandboxRefused,
   EnvironmentFailedProposal,
@@ -417,6 +472,7 @@ export function stripEvidence(proposal: Proposal): StoredProposal {
 export function fromOf(proposal: StoredProposal): Step {
   switch (proposal._tag) {
     case 'BuildRed':
+    case 'AcceptanceRed':
       return 'build'
     case 'ReviewFindings':
     case 'ReviewEmpty':
@@ -432,6 +488,8 @@ export function fromOf(proposal: StoredProposal): Step {
       return proposal.from
     case 'NothingProduced':
     case 'FixerDisagrees':
+    case 'ImplementerDisagrees':
+    case 'CasesDisagrees':
     case 'AlreadyDone':
       return 'implement'
     case 'MergeConflict':

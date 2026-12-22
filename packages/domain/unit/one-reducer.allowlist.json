@@ -568,6 +568,14 @@
     "reason": "Names the tickets on a PR branch's lane — every ticket with an attempt, a refusal or a success there, not each one's last event — so each is decided by its own stream; keeps no state (#1395)."
   },
   {
+    "file": "packages/project/src/remove.ts",
+    "function": "prHolders",
+    "type": "SyncRoundStarted",
+    "count": 1,
+    "class": "select",
+    "reason": "Reads whether a PR stream's last event is a sync round start, to refuse a removal while a round runs; keeps no state (#1933)."
+  },
+  {
     "file": "packages/projector/src/backlog.ts",
     "function": "reduce",
     "type": "FindingsVoided",
@@ -578,10 +586,18 @@
   {
     "file": "packages/projector/src/backlog.ts",
     "function": "reduce",
-    "type": "RunStarted",
+    "type": "ProjectRemoved",
     "count": 1,
     "class": "join",
-    "reason": "The run-to-task link, from that payload alone; the first one wins."
+    "reason": "Deletes the project's rows from `finding_backlog` and `finding_backlog_run` and records it in `finding_backlog_removed`, so a later event of it is dropped (#1932, ADR 0128 §9)."
+  },
+  {
+    "file": "packages/projector/src/backlog.ts",
+    "function": "reduce",
+    "type": "RunStarted",
+    "count": 2,
+    "class": "join",
+    "reason": "The run-to-task link, from that payload alone; the first one wins. Also names the project a late `RunStarted` belongs to, so one of a removed project is dropped (#1932)."
   },
   {
     "file": "packages/projector/src/spend.ts",
@@ -646,6 +662,22 @@
     "count": 1,
     "class": "join",
     "reason": "Links a continued claim's runId to its ticket in task_view_run, the same link as TicketClaimed."
+  },
+  {
+    "file": "packages/projector/src/task-view.ts",
+    "function": "reduce",
+    "type": "ProjectRemoved",
+    "count": 1,
+    "class": "join",
+    "reason": "Deletes the project's rows from `task_view`, `task_view_run` and `task_view_ticket` and records it in `task_view_removed`, so a later event of it is dropped (#1932, ADR 0128 §9)."
+  },
+  {
+    "file": "packages/projector/src/task-view.ts",
+    "function": "reduce",
+    "type": "RunStarted",
+    "count": 1,
+    "class": "join",
+    "reason": "Names the project a late `RunStarted` belongs to, so one of a removed project is dropped before it links a run (#1932)."
   },
   {
     "file": "packages/projector/src/ticket-report.ts",

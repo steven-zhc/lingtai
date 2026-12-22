@@ -11,13 +11,39 @@ import type { CaseEdit } from '@lingtai/domain'
 export type CasesReview =
   | { readonly _tag: 'stand'; readonly why: string }
   | { readonly _tag: 'change'; readonly edits: readonly CaseEdit[] }
+  /** The sentences are right and these lines' translations are wrong: each is translated again, told why. */
+  | { readonly _tag: 'retranslate'; readonly lines: readonly Mistranslated[] }
+
+/** A line whose translation is wrong, why, and the sentence of the ticket it fails to carry. */
+export interface Mistranslated {
+  readonly line: number
+  readonly why: string
+  readonly quote: string
+}
 
 /** The structured answer as a review, or `null` where it is not one the schema allows. */
 export function casesReviewOf(structured: unknown): CasesReview | null {
   if (typeof structured !== 'object' || structured === null || Array.isArray(structured)) return null
-  const { answer, why, edits } = structured as { answer?: unknown; why?: unknown; edits?: unknown }
+  const { answer, why, edits, mistranslated } = structured as {
+    answer?: unknown
+    why?: unknown
+    edits?: unknown
+    mistranslated?: unknown
+  }
   if (typeof why !== 'string' || !Array.isArray(edits)) return null
   if (answer === 'stand') return { _tag: 'stand', why: why.trim() }
+  if (answer === 'retranslate') {
+    if (!Array.isArray(mistranslated) || mistranslated.length === 0) return null
+    const lines: Mistranslated[] = []
+    for (const m of mistranslated) {
+      if (typeof m !== 'object' || m === null || Array.isArray(m)) return null
+      const { line, why: said, quote } = m as { line?: unknown; why?: unknown; quote?: unknown }
+      if (typeof line !== 'number' || !Number.isInteger(line) || line < 1) return null
+      if (typeof said !== 'string' || said.trim() === '' || typeof quote !== 'string') return null
+      lines.push({ line, why: said.trim(), quote })
+    }
+    return { _tag: 'retranslate', lines }
+  }
   if (answer !== 'change' || edits.length === 0) return null
   const out: CaseEdit[] = []
   for (const e of edits) {
@@ -94,5 +120,10 @@ export function applyEdits(cases: string, edits: readonly CaseEdit[], body: stri
 export const CASES_CHANGE_TRAILER = 'lingtai-cases-change: '
 
 /** The message of a round's commit: the subject, and the changed lines with the sentences quoted for them. */
-export const roundMessage = (subject: string, edits: readonly CaseEdit[]): string =>
-  `${subject}\n\n${CASES_CHANGE_TRAILER}${JSON.stringify(edits)}\n`
+export const roundMessage = (subject: string, edits: readonly CaseEdit[], coverage?: string | null): string =>
+  `${subject}\n\n${CASES_CHANGE_TRAILER}${JSON.stringify(edits)}\n${
+    coverage == null || coverage === '' ? '' : `${CASES_COVERAGE_TRAILER}${JSON.stringify(coverage)}\n`
+  }`
+
+/** The trailer a round's commit carries what coverage said of it in (#1885), so a recovered commit still says it. */
+export const CASES_COVERAGE_TRAILER = 'lingtai-cases-coverage: '

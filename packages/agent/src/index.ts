@@ -90,14 +90,18 @@ export {
   type SmokeWhere,
 } from './hook-config.ts'
 export {
+  createHookServer,
   observedCall,
   redact,
+  runOutcome,
   serveHookServer,
+  type Answer,
   type HookName,
   type HookServer,
   type HookServerOptions,
   type ObservedCall,
   type RegisteredRun,
+  type RunReply,
 } from './hook-socket.ts'
 export {
   NO_RUN_LOG,

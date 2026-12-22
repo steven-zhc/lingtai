@@ -5,17 +5,33 @@ project's verify environment starts.
 
     ## UC1: <what a person does and sees>
     - given: <seed> —— <one sentence: the state this case needs>
-    - do: open /path
-    - do: open /path at 1857×900
-    - check: <something read off the page> = "<value>"
-    - look: <something only an eye can judge>
+    - Open /path.
+    - Open /path in a window 1857×900.
+    - Click <an element> and type <text> into <a field>.
+    - Check that <an element named by its label or heading> says "<value>".
+    - Check that <a list> has 0 rows.
+    - Check that the page says "<a heading>".
+    - Check that the page does not say "<words>".
+    - Look at <something only an eye can judge>: is it muted, aligned, readable?
+
+Every step is one plain sentence in a `- ` list item; write it as a person would say it, complete enough that nobody
+has to guess. Only `given:` keeps its word, and a sentence may start with a hint word (`check:`, `look:`, `do:`) when
+that makes it plainer.
 
 - `given:` names a seed, a directory under the recipe's `verify.seeds`, and says in a sentence the state this case
   needs; the seed and the seeds it `needs` run before the page is opened.
-- `do:` acts on the page. `check:` reads a value off it. `look:` is judged by eye.
-- `do: open /path at <W>×<H>` (or `at <W>`, height 720) opens the page in a window of that size, by code; use it when
-  the ticket is about a window narrower or wider than 1280, and the size holds until the next `open` that names one.
-  Every use case starts at 1280×720.
+- Lingtai translates each sentence once, when the cases are written, into the step the runner runs: an action on the
+  page, a value read off it and compared by code, or a question about the screen answered from a screenshot. Say what
+  the page should show or not show; do not say how to read it, and do not write `yes`/`no` as the expected value.
+- Write each check by these rules: name the thing being read (an element by its label or heading, quoted), and count a
+  group of things; "the page" only contains or does not contain a text; say that there are none as a count of 0; put a
+  negative after a positive sentence about the same page, after the last open; one thing per sentence; copy an
+  expected value word for word from the ticket, never paraphrase it.
+- A sentence about something off the page (an email, a command line, a file) cannot be run and is refused.
+- A use case may be made only of sentences about how the page looks: it walks the flow and leaves a screenshot for
+  each step.
+- A window size in a sentence ("in a window 1857×900", each side 200–7680) is set by code and holds until the next
+  one; every use case starts at 1280×720.
 - Routes such as `/path` are placeholders. Take the real ones from the ticket, and invent none it does not name.
 
 ## Seeds

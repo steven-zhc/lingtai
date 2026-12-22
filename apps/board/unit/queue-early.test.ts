@@ -23,7 +23,7 @@ vi.mock('@lingtai/projector/task-view', async (orig) => ({
 vi.mock('@lingtai/project', async (orig) => ({
   ...(await orig<object>()),
   loadAllProjects: vi.fn(
-    async () => [{ project: 'lingtai', owner: 'steven-zhc', base: 'main' }] as unknown as ProjectState[],
+    async () => [{ project: 'lingtai', owner: 'steven-zhc', base: 'main', removed: null }] as unknown as ProjectState[],
   ),
 }))
 vi.mock('@lingtai/conductor/filter', async (orig) => ({

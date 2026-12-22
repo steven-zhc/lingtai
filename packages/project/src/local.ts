@@ -43,6 +43,20 @@ export function recipePath(project: string, home: string = stateDir()): string {
   return recipeFileIn(home, project)
 }
 
+/**
+ * The sentence every refusal of a removed project's name says (ADR 0128 §9): what it is, when and by whom, where its
+ * files are, and what to do. The path is the recorded `archive` under the caller's home, never rebuilt from the name,
+ * and the date is the event's, never a clock's.
+ */
+export function removedSentence(
+  name: string,
+  removed: { by: string; archive: string; at: Date },
+  home: string = stateDir(),
+): string {
+  const on = removed.at.toISOString().slice(0, 10)
+  return `${name} was removed on ${on} by ${removed.by} — its files are in ${home}/${removed.archive}; choose another name`
+}
+
 /** This machine's own settings, under `stateDir()`. */
 export function machinePath(home: string = stateDir()): string {
   return machineFileIn(home)

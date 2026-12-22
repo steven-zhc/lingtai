@@ -81,9 +81,11 @@ describe('lingtai seed, with its five verbs', () => {
     const runners: Partial<Runners> = { ...allNever, seedList: (o) => (seen.push(o), Effect.succeed(0)) }
     expect((await capture(['seed', 'list'], runners)).code).toBe(0)
     expect((await capture(['seed', 'list', '--project', 'p'], runners)).code).toBe(0)
+    expect((await capture(['seed', 'list', '--here'], runners)).code).toBe(0)
     expect(seen).toEqual([
-      { project: null, json: false },
-      { project: 'p', json: false },
+      { project: null, json: false, here: false },
+      { project: 'p', json: false, here: false },
+      { project: null, json: false, here: true },
     ])
   })
 

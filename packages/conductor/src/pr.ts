@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
  *
  * The git side is a port, so the freeze is tested against a fake that answers by exit code, as git does.
  */
+import { currentEntries, stepsOf } from '@lingtai/actions'
 import {
   type CiCheck,
   type CiFailure,
@@ -34,6 +35,7 @@ import {
   mergeBackOwed,
   ciVerdict,
   reduceTicket,
+  stepsPathBeside,
   ticketStream,
 } from '@lingtai/domain'
 import type { AcceptanceNotPassed, DescribedTicket, RuntimeId, Usage } from '@lingtai/domain'
@@ -72,7 +74,16 @@ import {
   recordPrStepDone,
   recordPrWaiting,
 } from '@lingtai/project'
-import { type Recipe, assigneeTakenFor, ciOf, modeOf, remoteOf, ticketSourceOf } from '@lingtai/recipe'
+import {
+  type Recipe,
+  assigneeTakenFor,
+  casesPathOf,
+  ciOf,
+  modeOf,
+  remoteOf,
+  thePathForThisTicket,
+  ticketSourceOf,
+} from '@lingtai/recipe'
 import type { MergeInWorktreeResult, StandMergeResult } from '@lingtai/repo'
 import { Clock, Effect, Result, Semaphore } from 'effect'
 
@@ -147,6 +158,10 @@ export interface PrPorts {
       readonly acceptance?: readonly AcceptanceNotPassed[] | null | 'unread'
       /** The lines its cases agent changed in fix rounds (#1714); `'unread'` where that could not be read. */
       readonly amended?: DescribedTicket['amended']
+      /** Each sentence of its cases and the step it was translated to; `'unread'` where that could not be read. */
+      readonly translated?: DescribedTicket['translated']
+      /** The cases path its pass recorded (`<folder>/cases.md`, `{{issue}}` unexpanded); null or absent: none was recorded. */
+      readonly casesAt?: string | null
     }[]
   >
   /**
@@ -434,6 +449,45 @@ export const describePr = (
   describeRead(ports, project, n).pipe(Effect.map(({ title, body }) => ({ title, body })))
 
 /**
+ * The translation a ticket's cases have **in the commit the PR holds** (0132 §8), not the last one a visit logged: a
+ * person may have edited the cases and run `verify run` since. **Only the entries the commit's own `cases.md` has a
+ * sentence for** (`currentEntries`): the file is a person's and is never pruned, so it may hold an entry for a sentence
+ * since edited away, which `build` does not run and the PR must not show as what was tested. `casesAt` is the folder the
+ * ticket's pass recorded, not today's recipe's. Null where the commit has no `cases.steps.json` or no `cases.md` beside
+ * it (person-written cases with none); `'unread'` where git or either file cannot be read.
+ */
+const committedTranslation = (
+  ports: PrPorts,
+  project: string,
+  ref: string,
+  casesAt: string,
+  ticket: string,
+): Effect.Effect<DescribedTicket['translated']> =>
+  Effect.gen(function* () {
+    const placed = thePathForThisTicket(casesAt, ticket)
+    if ('escapes' in placed) return 'unread' as const
+    const read = (path: string) =>
+      Effect.gen(function* () {
+        const listed = yield* ports.git(project, ['ls-tree', '--name-only', ref, '--', path])
+        if (listed.code !== 0) return 'unread' as const
+        if (listed.stdout.trim() === '') return null
+        const shown = yield* ports.git(project, ['show', `${ref}:${path}`])
+        return shown.code === 0 ? shown.stdout : ('unread' as const)
+      })
+    const steps = yield* read(stepsPathBeside(placed.path))
+    if (steps === 'unread') return 'unread' as const
+    if (steps === null) return null
+    const cases = yield* read(placed.path)
+    if (cases === 'unread') return 'unread' as const
+    if (cases === null) return null
+    const current = currentEntries(cases, steps)
+    if (current === null) return 'unread' as const
+    return current.length === 0
+      ? null
+      : current.flatMap((e) => stepsOf(e).map((step) => ({ sentence: e.sentence, step })))
+  }).pipe(Effect.orElseSucceed(() => 'unread' as const))
+
+/**
  * `describePr` and whether every fact it needed was read. **A description with an unread fact in it is for a person to
  * see and is never taken as what the PR should say** (#1658): it is not recorded as pushed, so the next serve reads again.
  */
@@ -450,7 +504,22 @@ const describeRead = (
       tickets.map((t) => t.ticket),
     )
     const recipe = yield* ports.recipe(project)
-    const unread = facts.some((f) => f.acceptance === 'unread' || f.amended === 'unread')
+    // The translation is read off the commit the PR holds; the log's last record stands only where there is none yet.
+    const ref = state?.target ?? state?.frozenSha ?? null
+    const committed = new Map<string, DescribedTicket['translated']>()
+    if (ref !== null) {
+      for (const t of tickets) {
+        // The folder the ticket's own pass recorded (#1722), which is where `build` read the cases; the live recipe's
+        // is only for a pass that recorded none, and a recipe edited since must not point the PR at another file.
+        const casesAt = facts.find((f) => f.ticket === t.ticket)?.casesAt ?? casesPathOf(recipe)
+        committed.set(t.ticket, yield* committedTranslation(ports, project, ref, casesAt, t.ticket))
+      }
+    }
+    const translatedOf = (ticket: string, logged: DescribedTicket['translated']): DescribedTicket['translated'] =>
+      committed.has(ticket) ? committed.get(ticket)! : (logged ?? null)
+    const unread = facts.some(
+      (f) => f.acceptance === 'unread' || f.amended === 'unread' || translatedOf(f.ticket, f.translated) === 'unread',
+    )
     const described = prDescription({
       title: state?.summary?.title ?? null,
       summary: state?.summary?.text ?? null,
@@ -458,7 +527,13 @@ const describeRead = (
       board: ports.board?.() ?? null,
       tickets: tickets.map((t) => {
         const read = facts.find((f) => f.ticket === t.ticket)
-        return { ...t, open: read?.open ?? null, acceptance: read?.acceptance ?? null, amended: read?.amended ?? null }
+        return {
+          ...t,
+          open: read?.open ?? null,
+          acceptance: read?.acceptance ?? null,
+          amended: read?.amended ?? null,
+          translated: translatedOf(t.ticket, read?.translated),
+        }
       }),
     })
     return { ...described, unread }
@@ -1541,6 +1616,7 @@ const bounded = (ports: PrPorts, ms: number): PrPorts => {
                 spend: null,
                 acceptance: 'unread' as const,
                 amended: 'unread' as const,
+                translated: 'unread' as const,
               })),
             ),
         }),

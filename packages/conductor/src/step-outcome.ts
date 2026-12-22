@@ -268,6 +268,7 @@ function designResultOf(outcome: ActionOutcomeEntry): ResultOf<'design'> {
         ...(outcome.head === undefined ? {} : { head: outcome.head }),
         ...(outcome.declined === undefined ? {} : { declined: outcome.declined }),
         ...(outcome.reviewed === undefined ? {} : { reviewed: outcome.reviewed }),
+        ...(outcome.translated === undefined ? {} : { translated: [...outcome.translated] }),
       }
     case 'never-ran':
       return { _tag: 'NeverStarted', scope: 'conductor' }

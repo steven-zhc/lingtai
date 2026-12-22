@@ -18,7 +18,7 @@ steps and about five minutes.
 
   Two is better: one implements, the other reviews. Installing each, signing
   in, and the token a sandboxed run needs are in
-  [Setting up agents](agents.md), chapter 12.
+  [Setting up agents](agents.md), chapter 13.
 
 <!-- site: callout -->
 **Lingtai is free.** It charges nothing: no account, no
@@ -111,7 +111,8 @@ for working with GitHub, so install them before the chapter that asks.
 | Tool | Used in | Install |
 |---|---|---|
 | GitHub CLI (`gh`) | the tutorial's GitHub ways, and chapter 4 | [cli.github.com](https://cli.github.com/) |
-| Node.js, with npm | the tutorial, to build Chapter Garden | [nodejs.org](https://nodejs.org/en/download) |
+| Node.js 24, with npm | the tutorial, if you chose the Express LocalLibrary | [nodejs.org](https://nodejs.org/en/download) |
+| Python 3.12 or later | the tutorial, if you chose the Django LocalLibrary | [python.org](https://www.python.org/downloads/) |
 
 ## Next
 

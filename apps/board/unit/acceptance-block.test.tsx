@@ -270,11 +270,11 @@ describe('the build row with acceptance results', () => {
       onThisCommit: (sha) => sha === 'B',
       evidence: null,
     })
-    expect(view?.stale).toEqual({ round: 1 })
+    expect(view?.stale).toEqual({ round: 1, onSha: 'A', now: null })
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
     expect(html).toContain('acceptance of an earlier commit (round 1): 1 of 1 passed')
     expect(html).not.toContain('acceptance 1 of 1 passed')
-    expect(html).toContain('These results are of round 1, an earlier commit than this one')
+    expect(html).toContain('These results are of round 1, on A — an earlier commit than this one:')
     const now = await readAcceptance(fake(tree({ '2-1': { ...files, commit: enc('B') } })), {
       runId: RUN,
       events: [],
@@ -617,5 +617,165 @@ describe('a result file whose JSON is not a result', () => {
     )
     expect(view?.cases.map((c) => c.name)).toEqual(['UC1'])
     expect(view?.unreadable.map((u) => u.file)).toEqual(['bad-result.json', 'bad2-result.json'])
+  })
+})
+
+const FULL = 'e92ea5d0000000000000000000000000000000aa'
+const HEAD = '78ed5a00000000000000000000000000000000bb'
+const OLD = 'a1b2c3d0000000000000000000000000000000cc'
+const build = (round: number, verifyOnSha: string, tag = 'Completed') => ({
+  type: 'StepEnded',
+  data: {
+    outcome: {
+      step: 'build',
+      round,
+      actions: [
+        { plugin: 'run', yields: 'verdict', onSha: 'ffffffffff', result: { _tag: 'Completed' } },
+        { plugin: 'verify', yields: 'verdict', onSha: verifyOnSha, result: { _tag: tag } },
+      ],
+    },
+  },
+})
+const input = (over: Partial<Parameters<typeof readAcceptance>[1]> = {}) => ({
+  runId: RUN,
+  events: [],
+  running: false,
+  onThisCommit: () => true,
+  evidence: null,
+  ...over,
+})
+const passed = { 'a-result.json': result('UC1', 3, 'passed') }
+const html = (view: Awaited<ReturnType<typeof readAcceptance>>) =>
+  renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
+
+describe('the commit the results ran on (#1849)', () => {
+  it('names the directory’s own commit on the facts line, in 7 characters', async () => {
+    const view = await readAcceptance(fake(tree({ '1-1': { ...passed, commit: enc(`${FULL}\n`) } })), input())
+    expect(view?.onSha).toEqual(['e92ea5d'])
+    expect(html(view)).toContain('acceptance 1 of 1 passed · on e92ea5d')
+  })
+
+  it('names both commits in the earlier-commit note, and drops the parenthesis without a head', async () => {
+    const files = { ...passed, commit: enc(FULL) }
+    const stale = input({ onThisCommit: () => false, head: HEAD })
+    const view = await readAcceptance(fake(tree({ '5-1': files })), stale)
+    expect(view?.stale).toEqual({ round: 5, onSha: 'e92ea5d', now: '78ed5a0' })
+    expect(html(view)).toContain(
+      'These results are of round 5, on e92ea5d — an earlier commit than this one (78ed5a0): this commit&#x27;s build has not written any yet.',
+    )
+    const noHead = await readAcceptance(fake(tree({ '5-1': files })), { ...stale, head: null })
+    expect(html(noHead)).toContain('an earlier commit than this one: this commit')
+    expect(html(noHead)).not.toContain('(78ed5a0)')
+  })
+
+  it('falls back to the verify action’s onSha when the directory recorded no commit', async () => {
+    const view = await readAcceptance(fake(tree({ '2-1': passed })), input({ events: [build(2, FULL)] }))
+    expect(view?.onSha).toEqual(['e92ea5d'])
+    expect(html(view)).toContain(' · on e92ea5d')
+  })
+
+  it('does not give the newest execution an earlier one’s commit, and judges freshness on the fallback', async () => {
+    const mixed = await readAcceptance(
+      fake(tree({ '2-1': { ...passed, commit: enc(OLD) }, '2-2': passed })),
+      input({ events: [build(2, FULL)] }),
+    )
+    expect(mixed?.onSha).toEqual(['a1b2c3d', 'e92ea5d'])
+    const none = await readAcceptance(
+      fake(tree({ '2-1': { ...passed, commit: enc(OLD) }, '2-2': passed })),
+      input({ events: [] }),
+    )
+    expect(none?.onSha).toEqual(['a1b2c3d'])
+    // Freshness is the directory's own record: a fallback sha never proves the results are this commit's.
+    const stale = await readAcceptance(
+      fake(tree({ '2-1': { ...passed, commit: enc(OLD) }, '2-2': passed })),
+      input({ events: [build(2, FULL)], onThisCommit: (sha) => sha === FULL, head: FULL }),
+    )
+    expect(stale?.stale).not.toBeNull()
+    // A round still running: the round's last outcome is the previous invocation's, so it names nothing and proves nothing.
+    const running = await readAcceptance(
+      fake(tree({ '2-1': passed })),
+      input({ events: [build(2, FULL)], running: true, onThisCommit: (sha) => sha === FULL, head: FULL }),
+    )
+    expect(running?.onSha).toEqual([])
+    expect(running?.stale).not.toBeNull()
+    const ended = await readAcceptance(
+      fake(tree({ '2-1': passed })),
+      input({ events: [build(2, FULL)], onThisCommit: (sha) => sha === FULL, head: FULL }),
+    )
+    expect(ended?.onSha).toEqual(['e92ea5d'])
+    expect(ended?.stale).not.toBeNull()
+  })
+
+  it('falls back the same way when the directory is gone', async () => {
+    const view = await readAcceptance(
+      fake({ h: { runs: {} } }),
+      input({
+        events: [{ type: 'RunSpent', data: { for: { _tag: 'Acceptance', round: 2 }, costUsd: 0.1 } }, build(2, FULL)],
+      }),
+    )
+    expect(view?.gone).toBe(true)
+    expect(view?.onSha).toEqual(['e92ea5d'])
+  })
+
+  it('takes nothing from a verify that was not reached or never started, and nothing from an empty onSha', async () => {
+    for (const tag of ['NotReached', 'NeverStarted'])
+      expect(
+        (await readAcceptance(fake(tree({ '2-1': passed })), input({ events: [build(2, FULL, tag)] })))?.onSha,
+      ).toEqual([])
+    const blank = await readAcceptance(
+      fake(tree({ '2-1': { ...passed, commit: enc('') } })),
+      input({ events: [build(2, '')] }),
+    )
+    expect(blank?.onSha).toEqual([])
+    expect(html(blank)).not.toContain(' · on ')
+  })
+
+  it('names each commit of a rerun, oldest first, and one where they agree', async () => {
+    const two = await readAcceptance(
+      fake(tree({ '1-1': { ...passed, commit: enc(OLD) }, '1-2': { ...passed, commit: enc(FULL) } })),
+      input(),
+    )
+    expect(two?.onSha).toEqual(['a1b2c3d', 'e92ea5d'])
+    expect(html(two)).toContain(' · on a1b2c3d, then e92ea5d')
+    const same = await readAcceptance(
+      fake(tree({ '1-1': { ...passed, commit: enc(FULL) }, '1-2': { ...passed, commit: enc(FULL) } })),
+      input(),
+    )
+    expect(same?.onSha).toEqual(['e92ea5d'])
+  })
+
+  it('does not put the commit in the acceptance summary the build row’s collapsed line uses', () => {
+    const view = { onSha: ['e92ea5d'], stale: null, cases: [], unreadable: [], gone: false, running: false } as never
+    expect(acceptanceLine(view)).not.toContain('e92ea5d')
+  })
+})
+
+describe('the two about-an-earlier-commit lines (#1849)', () => {
+  const stale = (step: string, onSha: string | null, evidence: string) =>
+    ({ step, state: 'failed', stale: true, onSha, evidence, findings: [] }) as never
+  it('name the commit, each once and oldest first, and stay as they were where none is known', () => {
+    const out = renderToStaticMarkup(
+      <StepRows
+        verdicts={[stale('review:a', OLD, 'one'), stale('review:b', FULL, 'two'), stale('review:c', FULL, 'three')]}
+        progress={null}
+      />,
+    )
+    expect(out).toContain('three · about an earlier commit, a1b2c3d, then e92ea5d')
+    const none = renderToStaticMarkup(<StepRows verdicts={[stale('review:a', '', 'one')]} progress={null} />)
+    expect(none).toContain('one · about an earlier commit<')
+  })
+  it('name the commit on the labelled note under a fresh verdict', () => {
+    const fresh = {
+      step: 'review:z',
+      state: 'passed',
+      stale: false,
+      onSha: HEAD,
+      evidence: 'ok',
+      findings: [],
+    } as never
+    const out = renderToStaticMarkup(
+      <StepRows verdicts={[fresh, stale('review:old', FULL, 'old text')]} progress={null} />,
+    )
+    expect(out).toContain('review:old, about an earlier commit, e92ea5d:')
   })
 })

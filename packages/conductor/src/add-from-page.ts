@@ -13,6 +13,7 @@ import { gitEffect } from '@lingtai/repo'
 import {
   alreadyAdded,
   alreadyAddedSentence,
+  removedRefusal,
   discussAgentsOf,
   applySetup,
   personalFix,
@@ -312,21 +313,24 @@ export function exclusiveAdd<A, E>(
 function checkAndWrite(form: SetupForm, ports: AddPorts, path: string): Effect.Effect<Added, never> {
   return Effect.tryPromise({ try: () => ports.projects(), catch: reasonOf }).pipe(
     Effect.flatMap((projects) =>
-      alreadyAdded(projects, form.project) !== undefined
-        ? Effect.succeed<Added>({ ok: false, say: alreadyAddedSentence(form.project, ports.home) })
-        : makeBranch(form, ports).pipe(
-            Effect.flatMap(() => answersFor(form, ports)),
-            Effect.flatMap((answers) =>
-              applySetup({ home: ports.home, by: ports.by, store: ports.store }, answers, ports.register(form)),
+      // Removed is told first, whoever the owner (ADR 0128 §9): ahead of *already added*.
+      removedRefusal(alreadyAdded(projects, form.project), ports.home) !== null
+        ? Effect.succeed<Added>({ ok: false, say: removedRefusal(alreadyAdded(projects, form.project), ports.home)! })
+        : alreadyAdded(projects, form.project) !== undefined
+          ? Effect.succeed<Added>({ ok: false, say: alreadyAddedSentence(form.project, ports.home) })
+          : makeBranch(form, ports).pipe(
+              Effect.flatMap(() => answersFor(form, ports)),
+              Effect.flatMap((answers) =>
+                applySetup({ home: ports.home, by: ports.by, store: ports.store }, answers, ports.register(form)),
+              ),
+              Effect.map((done): Added => ({ ok: true, project: form.project, path: done.path })),
+              Effect.catch((err) =>
+                Effect.succeed<Added>({
+                  ok: false,
+                  say: err instanceof SetupWriteError ? err.message : `${err.message}. ${keptSentence(path)}`,
+                }),
+              ),
             ),
-            Effect.map((done): Added => ({ ok: true, project: form.project, path: done.path })),
-            Effect.catch((err) =>
-              Effect.succeed<Added>({
-                ok: false,
-                say: err instanceof SetupWriteError ? err.message : `${err.message}. ${keptSentence(path)}`,
-              }),
-            ),
-          ),
     ),
     Effect.catch((reason) =>
       Effect.succeed<Added>({ ok: false, say: `could not read the projects: ${reasonOf(reason)}` }),

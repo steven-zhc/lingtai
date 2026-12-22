@@ -413,6 +413,10 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
         case 'ReviewEmpty':
           return ['Approve', 'StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         case 'BuildRed':
+        case 'AcceptanceRed':
+        // #1827: an agent disputed its line twice, so a person decides; nothing is merged over a red acceptance.
+        case 'ImplementerDisagrees':
+        case 'CasesDisagrees':
         case 'VerifyRed':
           return ['StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         case 'MergeConflict':
@@ -447,8 +451,12 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
         // requeue runs under the edited recipe or the repaired host (#1157).
         case 'SetupRefused':
         case 'SandboxRefused':
-        case 'EnvironmentFailed':
           return ['StartNewAttempt', 'Close']
+        // An environment stop judged nothing about the change, so it buys no
+        // round (0108 §18; `action.ts`). A person may still change the
+        // ticket's scope, which no host repair can do (#1835).
+        case 'EnvironmentFailed':
+          return ['StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         // 0108 §14: no reviewer ran, so `Approve` here waives nothing — it
         // means *review the clipped diff anyway* (#892) — and there is no round
         // to grant. `Split` still waits on triage's plan.
@@ -557,6 +565,22 @@ export function grantCriterion(
       return text(proposal.output) === null
         ? null
         : { printed: { step: 'build', detail: proposal.output }, findings: [] }
+    case 'AcceptanceRed':
+      return text(proposal.output) === null
+        ? null
+        : { printed: { step: 'build', detail: `acceptance cases red: ${proposal.output}` }, findings: [] }
+    case 'ImplementerDisagrees':
+    case 'CasesDisagrees':
+      // A plain round's dispute may carry no output (a restart lost it, or an old event): the objection is then the criterion.
+      return text(proposal.output) === null && text(proposal.objection) === null
+        ? null
+        : {
+            printed: {
+              step: 'build',
+              detail: `acceptance cases red: ${proposal.output}\n\n${proposal._tag === 'CasesDisagrees' ? 'The cases agent' : 'The implementer'} disputed ${proposal.lines.length === 1 ? 'this line' : 'these lines'}: ${proposal.objection}`,
+            },
+            findings: [],
+          }
     case 'VerifyRed':
       return text(proposal.output) === null
         ? null
@@ -821,6 +845,7 @@ export function rerunStepOf(reason: WaitReason): Step | null {
     case 'ProposedEscalated':
       switch (reason.proposal._tag) {
         case 'BuildRed':
+        case 'AcceptanceRed':
           return 'build'
         case 'CheckRefused':
           return fromOf(reason.proposal) === 'proposed' ? 'proposed' : null
@@ -901,6 +926,9 @@ export function continuationOf(
           }
         }
         case 'BuildRed':
+        case 'AcceptanceRed':
+        case 'ImplementerDisagrees':
+        case 'CasesDisagrees':
         case 'InputNeeded':
         case 'MergeConflict':
         case 'VerifyRed':

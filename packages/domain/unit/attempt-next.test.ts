@@ -8,7 +8,7 @@
  */
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import { Action, StepOutcome } from '../src/action.ts'
+import { Action, StepOutcome, stoppedByVerify } from '../src/action.ts'
 import {
   ImpossibleOutcomeError,
   nextOf,
@@ -66,6 +66,40 @@ describe('nextOf: §2 Proposal table', () => {
       ]),
     )
     expect(result).toEqual({ _tag: 'Propose', proposal: { _tag: 'BuildRed', output: 'pnpm test failed' } })
+  })
+
+  it('build, verdict Completed{refused} from the verify plugin: AcceptanceRed{output} (#1824)', () => {
+    const result = next(
+      outcome('build', [
+        action(
+          'verdict',
+          { _tag: 'Completed', assessment: { verdict: 'refused', findings: [] } },
+          { plugin: 'verify', name: 'acceptance', evidence: 'case 2 failed' },
+        ),
+      ]),
+    )
+    expect(result).toEqual({ _tag: 'Propose', proposal: { _tag: 'AcceptanceRed', output: 'case 2 failed' } })
+    expect(
+      stoppedByVerify(outcome('build', [action('verdict', { _tag: 'Waived', waitId: 'w1' }, { plugin: 'verify' })])),
+    ).toBe(true)
+    expect(stoppedByVerify(outcome('build', [action('verdict', { _tag: 'Waived', waitId: 'w1' })]))).toBe(false)
+  })
+
+  it('build, a refused verify with a refused host: SandboxRefused, not AcceptanceRed (#1824)', () => {
+    const o = StepOutcome.parse({
+      step: 'build',
+      round: 0,
+      sandbox: { refused: ['example.com'] },
+      actions: [
+        action(
+          'verdict',
+          { _tag: 'Completed', assessment: { verdict: 'refused', findings: [] } },
+          { plugin: 'verify', name: 'acceptance', evidence: 'blocked' },
+        ),
+      ],
+    })
+    const result = next(o)
+    expect(result._tag === 'Propose' && result.proposal._tag).toBe('SandboxRefused')
   })
 
   it('review, verdict Completed{refused}, a finding with a failure scenario: ReviewFindings', () => {

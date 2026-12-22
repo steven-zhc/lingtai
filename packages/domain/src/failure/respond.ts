@@ -729,6 +729,36 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
     case 'BuildRed':
       round('fix-lines', 'implement', proposal.output.trim() !== '')
       break
+    case 'AcceptanceRed':
+      round('fix-lines', 'implement', proposal.output.trim() !== '')
+      // #1825, 0108 §25: a red a judge reads as flaky runs the build again, once an attempt, from `stepRedos`.
+      // Absent, never `unavailable`, as `rerun-setup` is: a spent retry is not a refusal to explain.
+      if ((spent.casesReruns ?? 0) < 1 && (spent.stepRedos ?? 0) < BOUNDS.stepRedos) {
+        available.push({
+          id: 'rerun-cases',
+          next: { _tag: 'RerunStep', step: 'build', retry: (spent.stepRedos ?? 0) + 1 },
+        })
+      }
+      // #1826: where every red line is one a ticket was filed for, the build runs again to pass them. Its own candidate and
+      // not `rerun-cases`, because that one is the attempt's single flaky run and a tooling line is not a flake, and not a
+      // step redo, so neither a flaky run nor a crash or registry retry already spent stops an attempt whose red lines are all
+      // blocked. **It is bounded by progress and never by a count:** a recipe may name any number of `verify` environments,
+      // and each one's tooling failure is a line filed and a rerun to pass it, so a constant would stop an attempt whose
+      // every line was filed successfully. A rerun is owed while the lines held (`blockedHeld`) are at least the reruns already
+      // taken, so each rerun has to have been bought by a line newly filed; one whose filing added nothing (the same line again,
+      // red as ever) is the last, and the next red is a person's. The lines are finite, so it ends.
+      if (proposal.output.trim() !== '' && (spent.blockedReruns ?? 0) <= (spent.blockedHeld ?? 0)) {
+        available.push({
+          id: 'rerun-blocked',
+          next: {
+            _tag: 'RerunStep',
+            step: 'build',
+            retry: (spent.stepRedos ?? 0) + 1,
+            blocked: (spent.blockedReruns ?? 0) + 1,
+          },
+        })
+      }
+      break
     case 'EnvironmentFailed':
       // Nothing is offered, as for `SandboxRefused`: the environment is the operator's to fix, and no diff can
       // win a round against it (0108 §18, #1648).
@@ -835,6 +865,18 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
       restart(false)
       break
     }
+    case 'ImplementerDisagrees':
+    case 'CasesDisagrees': {
+      // #1827, 0108 §25: an agent disputed a line a judge read by line, and the same judge rules once more with the
+      // objection. Once per line per attempt, and decided here and not in the judge: where any disputed line was already
+      // ruled a second time, nothing is offered, so no judge is paid whatever it would have said. A dispute that mixes
+      // lines new and old is a person's for the whole of it. A line is its use case and sentence (`key`), which the cases agent's edits keep.
+      // `rerun-cases` is never offered: the second ruling may name another owner, `tooling` or the same cause, not `flaky`.
+      const ruled = new Set(spent.reRuled ?? [])
+      const fresh = proposal.lines.length > 0 && proposal.lines.every((l) => !ruled.has(l.key))
+      if (fresh) round('fix-lines', 'implement', proposal.output.trim() !== '')
+      break
+    }
     case 'MergeRefused': {
       // #1221, 0108 §15: origin not answering is a rule's to answer, by landing
       // again from the same head. Free, and offered only while the attempt has
@@ -877,6 +919,22 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
     }
   }
 
+  // #1859, 0132 §8: a `brief` ticket whose acceptance is still red lands as *acceptance not passed* rather than going to a
+  // person: one more `build`, told to land, so the pass's last `build` carries the record the PR body reads. A rule's
+  // candidate, so absent and never `unavailable` (as `land-again` is), and never shown to a judge. A `spec` ticket and one
+  // whose mode could not be read are never offered it.
+  if (
+    policy.brief === true &&
+    (proposal._tag === 'AcceptanceRed' ||
+      proposal._tag === 'ImplementerDisagrees' ||
+      proposal._tag === 'CasesDisagrees')
+  ) {
+    available.push({
+      id: 'land-not-passed',
+      next: { _tag: 'RerunStep', step: 'build', retry: spent.stepRedos ?? 0, landing: true },
+    })
+  }
+
   available.push({ id: 'hand-to-person', next: { _tag: 'HandToPerson' } })
 
   return { proposal, available, unavailable }
@@ -914,6 +972,8 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
 export const BUILT_IN_FOR: Record<JudgeWhen, BuiltInJudge | null> = {
   red: 'same-worktree',
   'verify-failed': 'same-worktree',
+  // A declared judge, line by line (0108 §25); where none is declared, as `red` (#1824).
+  'acceptance-red': 'same-worktree',
   conflict: null,
   'needs-input': null,
   findings: null,
@@ -921,6 +981,9 @@ export const BUILT_IN_FOR: Record<JudgeWhen, BuiltInJudge | null> = {
   'check-refused': null,
   'answer-unreadable': null,
   'fixer-disagrees': null,
+  // The judge declared at `acceptance-red` rules once more (#1827); where none is declared, a person.
+  'implementer-disagrees': null,
+  'cases-disagrees': null,
   'merge-refused': null,
   'budget-exhausted': null,
   // Allowing a host or installing the sandbox is the operator's (#1157).

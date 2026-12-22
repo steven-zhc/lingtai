@@ -23,7 +23,7 @@ export type SandboxAnswer = { changes: RecipeChange[] } | { refused: string }
 
 type Validate = (answer: string) => Effect.Effect<string | null, unknown>
 
-/** Whether agents and build commands run in the sandbox: `on` or `off`. */
+/** Whether agents run in the sandbox: `on` or `off`. */
 export function askSandboxMode(
   world: QuestionWorld,
   at: {
@@ -38,7 +38,7 @@ export function askSandboxMode(
     name: 'the sandbox',
     flag: '--sandbox on|off',
     given: at.given,
-    prompt: 'run agents and build commands in the sandbox?',
+    prompt: 'run agents in the sandbox?',
     choices: ['on', 'off'],
     fallback: at.fallback ?? 'on',
     ...(at.current === null ? {} : { current: at.current }),

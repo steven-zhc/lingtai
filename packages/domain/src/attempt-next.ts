@@ -23,6 +23,7 @@ import { z } from 'zod'
 import { Action, cleared, decidingAction, Integration, reviewedCasesOf, StepOutcome } from './action.ts'
 import { disputedText, unclearText } from './implement-outcome.ts'
 import { mergeRefusalProposal, Proposal } from './proposal.ts'
+import { readEvidenceOfRed, redLineKey } from './verify-evidence.ts'
 import { Finding, Step, STEPS } from './vocabulary.ts'
 import { AttemptRef, WaitReason } from './wait.ts'
 
@@ -137,8 +138,19 @@ export type CheckDone = z.infer<typeof CheckDone>
  */
 export const RerunStep = z.object({
   _tag: z.literal('RerunStep'),
-  step: z.enum(['prepared', 'design', 'review', 'proposed', 'merge']),
+  step: z.enum(['prepared', 'design', 'build', 'review', 'proposed', 'merge']),
   retry: z.number().int(),
+  /**
+   * `rerun-blocked` (#1826): the build run again because every red line is one a ticket was filed for, so that it passes
+   * them. It is the `blocked`th of its kind (owed by progress, `Spent.blockedHeld`; it spends no `stepRedos` and keeps its own ordinal in `blockedReruns`) and **never the attempt's one flaky run** (`casesReruns`): a tooling line
+   * is not a flake, and filing one must not leave a later `flaky` answer with nothing to run.
+   */
+  blocked: z.number().int().optional(),
+  /**
+   * `land-not-passed` (#1859): the build run once more, told to land a `brief` ticket's red as *acceptance not passed*, so the
+   * pass's last `build` carries the record the PR body reads. It spends nothing: no `stepRedos`, no flaky run, no blocked ordinal.
+   */
+  landing: z.literal(true).optional(),
 })
 export type RerunStep = z.infer<typeof RerunStep>
 
@@ -171,6 +183,18 @@ export type Spent = {
   stepRedos?: number
   /** Landings again (`LandAgain` routes), against `landingRetries`; never spends a step redo. */
   landingRetries?: number
+  /** The `rerun-cases` routes taken (`RerunStep` of `build`, #1825): once per attempt, and also a `stepRedos`. */
+  casesReruns?: number
+  /** The `rerun-blocked` routes taken (#1826): a rerun is owed while `blockedHeld` is at least this. */
+  blockedReruns?: number
+  /** The distinct failed lines held as blocked by tooling (#1826): what each blocked rerun has to have been bought by. */
+  blockedHeld?: number
+  /**
+   * The keys of the lines a judge has ruled on a second time this attempt (#1827, 0108 §25): the union of the `lines` on
+   * every route whose proposal is an agent disputing its line, and of the `ruled` on every `StepStarted` of a visit it split.
+   * A line is its use case and its sentence and not its number, because the cases agent's edits renumber. Absent is none.
+   */
+  reRuled?: readonly string[]
 }
 
 type NextOfResult = Extract<AttemptNext, { _tag: 'Advance' | 'Propose' | 'WaitOnPerson' | 'Requeued' | 'Landed' }>
@@ -219,6 +243,94 @@ export function nextOf(outcome: StepOutcome, run: AttemptRef): NextOfResult {
   return { _tag: 'Advance', to: STEPS[STEPS.indexOf(step) + 1]! }
 }
 
+/**
+ * **A visit of a fix round a judge split by line, as the log records it** (#1825, 0108 §25): whose visit it is, the judge's
+ * whole answer, and the red text that answer was about. `role` and `lines` are `StepStarted.lineRound`, durable before the
+ * agent was dispatched; `output` is the `AcceptanceRed`'s.
+ */
+export type SplitVisit = {
+  readonly role: 'code' | 'cases'
+  readonly lines: readonly {
+    readonly line: number
+    readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    readonly why: string
+  }[]
+  readonly output: string
+}
+
+/**
+ * **An agent given a line of a red acceptance disputes that it is its own** (#1827, 0108 §18, §25), read off the visit that
+ * ended and the role the log says it had: the implementer's `Disputed` (only the lines it names), or the cases agent's own
+ * `stand` (its whole visit). Null for anything else — including a `stand` a person's cases, an unreadable reply or a refused
+ * change recorded, which no agent said.
+ */
+export function disputeOf(outcome: StepOutcome, visit: SplitVisit | null, plainOutput = ''): Proposal | null {
+  if (outcome.step !== 'implement') return null
+  // No split visit: the round was bought plainly (no judge declared at `acceptance-red`, or one that named no line), so the
+  // lines are unknown and the dispute goes to a person under its own reason. It is read where `nextOf` reads the same
+  // `Disputed` after a cases review, whose answer is the cases agent standing.
+  if (visit === null) {
+    const reviewed = reviewedCasesOf(outcome)
+    const said = disputedOf(outcome)
+    if (reviewed === null || said === null || reviewed.answer._tag === 'change') return null
+    return {
+      _tag: 'ImplementerDisagrees',
+      output: plainOutput,
+      lines: [],
+      objection: `${said}; the cases agent answered: ${reviewed.answer.why}`,
+    }
+  }
+  // The lines an agent disputes are the ones it named (the implementer's `Disputed` indexes, which are acceptance-file line
+  // numbers on a visit of a split round) among the ones it was given; the cases agent's `stand` answers its whole visit.
+  const named = visit.role === 'code' ? disputedLinesOf(outcome) : null
+  const own = visit.lines.filter(
+    (l) => l.cause === visit.role && (named === null || named.some((n) => n.index === l.line)),
+  )
+  if (own.length === 0) return null
+  const objection =
+    visit.role === 'code'
+      ? named === null
+        ? null
+        : named.map((n) => `line ${n.index}: ${n.why}`).join('\n')
+      : (() => {
+          const answer = reviewedCasesOf(outcome)?.answer
+          return answer?._tag === 'stand' && answer.disputed === true ? answer.why : null
+        })()
+  if (objection === null) return null
+  const read = readEvidenceOfRed(visit.output)
+  const lines = own.map((l) => {
+    const red = read.find((r) => r.stepLine === l.line)
+    return {
+      line: l.line,
+      cause: l.cause,
+      why: l.why,
+      sentence: red?.step ?? red?.useCase ?? '',
+      key: redLineKey(red, l.line),
+    }
+  })
+  return {
+    _tag: visit.role === 'code' ? 'ImplementerDisagrees' : 'CasesDisagrees',
+    output: visit.output,
+    lines,
+    objection,
+  }
+}
+
+/**
+ * `nextOf` for a visit that may be a split round's: the dispute where an agent disputed its line, and otherwise whatever
+ * `nextOf` answers. Run where `nextOf` is run, with the visit's role read from the log and never from memory, so a restart
+ * between the visit's `StepEnded` and the route's append proposes the same thing.
+ */
+export function nextOfIn(
+  outcome: StepOutcome,
+  run: AttemptRef,
+  visit: SplitVisit | null,
+  plainOutput = '',
+): NextOfResult {
+  const dispute = disputeOf(outcome, visit, plainOutput)
+  return dispute === null ? nextOf(outcome, run) : { _tag: 'Propose', proposal: dispute }
+}
+
 /** One `Action` narrowed to a single `yields`, the way each helper below takes it. */
 type OfYields<Y extends Action['yields']> = Extract<Action, { yields: Y }>
 
@@ -246,7 +358,7 @@ function fellShortAs(step: Step, action: Action, run: AttemptRef): NextOfResult 
 function verdictFellShort(step: Step, action: OfYields<'verdict'>, run: AttemptRef): NextOfResult {
   switch (action.result._tag) {
     case 'Completed':
-      return verdictRefusedAs(step, action.name, action.evidence, action.result.assessment.findings)
+      return verdictRefusedAs(step, action.name, action.plugin, action.evidence, action.result.assessment.findings)
     case 'NeverStarted':
       return requeuedNeverStarted(action.result.scope)
     case 'AnswerUnreadable':
@@ -451,6 +563,7 @@ function sandboxRefusedOr(outcome: StepOutcome, answer: NextOfResult): NextOfRes
   const proposal = answer.proposal
   if (
     proposal._tag !== 'BuildRed' &&
+    proposal._tag !== 'AcceptanceRed' &&
     proposal._tag !== 'VerifyRed' &&
     proposal._tag !== 'SetupRefused' &&
     proposal._tag !== 'CheckRefused'
@@ -477,12 +590,22 @@ function sandboxRefusedOr(outcome: StepOutcome, answer: NextOfResult): NextOfRes
 }
 
 /** A refusing `verdict`, by step (0120 §2's table). No `default` — `claim`, `end` cannot carry one, and `admit`, `design`, `implement` never legally run a `verdict`. */
-function verdictRefusedAs(step: Step, actionName: string, evidence: string, findings: Finding[]): NextOfResult {
+function verdictRefusedAs(
+  step: Step,
+  actionName: string,
+  plugin: string,
+  evidence: string,
+  findings: Finding[],
+): NextOfResult {
   switch (step) {
     case 'prepared':
       return setupRefused(step, evidence)
     case 'build':
-      return { _tag: 'Propose', proposal: { _tag: 'BuildRed', output: evidence } }
+      // A build stopped by its `verify:` is the acceptance cases red (0108 §18, #1824), not a red `run:` check.
+      return {
+        _tag: 'Propose',
+        proposal: { _tag: plugin === 'verify' ? 'AcceptanceRed' : 'BuildRed', output: evidence },
+      }
     case 'review': {
       // `fix.ts:375`'s `actionable`: a finding without a failure scenario is an opinion.
       const actionable = findings.some((f) => f.failureScenario.trim() !== '')
@@ -598,6 +721,20 @@ export function disputedFindingsOf(findings: readonly { why: string; finding?: F
   return findings.length > 0 && named.length === findings.length ? { disputed: named } : {}
 }
 
+/** The entries of the agent's `Disputed` (#1827), each with the number it named; `null` where it declared otherwise. */
+export function disputedLinesOf(outcome: StepOutcome): readonly { index: number; why: string }[] | null {
+  for (const action of outcome.actions) {
+    if (
+      action.yields === 'commit' &&
+      action.plugin === 'agent' &&
+      action.result._tag === 'Completed' &&
+      action.result.outcome?._tag === 'Disputed'
+    )
+      return action.result.outcome.findings
+  }
+  return null
+}
+
 /** What the agent said when it declared `Disputed` (#1250), finding by finding; `null` where it declared otherwise. */
 export function disputedOf(outcome: StepOutcome): string | null {
   for (const action of outcome.actions) {
@@ -630,7 +767,13 @@ export function spentAfter(spent: Spent, next: AttemptNext): Spent {
     case 'LandAgain':
       return { ...spent, landingRetries: next.retry }
     case 'RerunStep':
-      return { ...spent, stepRedos: next.retry }
+      if (next.step === 'build' && next.landing === true) return spent
+      if (next.step === 'build' && next.blocked !== undefined) {
+        return { ...spent, blockedReruns: next.blocked }
+      }
+      return next.step === 'build'
+        ? { ...spent, stepRedos: next.retry, casesReruns: Math.max(spent.casesReruns ?? 0, 1) }
+        : { ...spent, stepRedos: next.retry }
     case 'Requeued':
       return next.cause._tag === 'NewAttempt' ? { ...spent, rounds: 0, newAttempts: next.cause.newAttempt } : spent
     case 'Advance':

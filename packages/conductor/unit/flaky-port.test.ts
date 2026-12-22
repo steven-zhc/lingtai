@@ -1,3 +1,4 @@
+import type { FlakyAsk } from '@lingtai/actions'
 import { flakyClaim } from '@lingtai/domain'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -8,7 +9,13 @@ const ENTRY = 'src/a.test.ts > does a thing'
 const OUTPUT = [` FAIL  ${ENTRY}`, ' Test Files  1 failed (3)'].join('\n')
 const COMMAND = 'pnpm test'
 const outcome = (evidence: string) => ({ ok: false, evidence, timedOut: false, durationMs: 1, exitCode: 1 })
-const ask = { step: 'build' as const, action: 'check', command: COMMAND, first: outcome(OUTPUT), second: outcome('') }
+const ask: FlakyAsk = {
+  step: 'build' as const,
+  action: 'check',
+  command: COMMAND,
+  first: outcome(OUTPUT),
+  second: outcome(''),
+}
 
 function reads(over: Partial<FlakyReads> = {}): FlakyReads {
   return {
@@ -20,6 +27,13 @@ function reads(over: Partial<FlakyReads> = {}): FlakyReads {
 const answer = (r: FlakyReads, a = ask) => Effect.runPromise(flakyPortOf(r)(a))
 
 describe('flakyPortOf', () => {
+  it("passes the check's cwd to the reader (#1920)", async () => {
+    const node = ['ℹ fail 1', '✖ failing tests:', 'test at file:///w/t/test/a.mjs:1:1', '✖ x (1ms)'].join('\n')
+    const r = await answer(reads(), { ...ask, cwd: '/w/t', first: outcome(node) })
+    expect(r.passed && r.findings.map((f) => f.file)).toEqual(['test/a.mjs'])
+    expect((await answer(reads(), { ...ask, first: outcome(node) })).passed).toBe(false)
+  })
+
   it('a red then green outside the diff passes with no base event and no backlog row (#1696)', async () => {
     const r = await answer(reads())
     expect(r.passed).toBe(true)

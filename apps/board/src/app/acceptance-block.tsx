@@ -89,6 +89,7 @@ export function AcceptanceBlock({ view, problem }: { view: AcceptanceView | null
     <div className="acc">
       <p className="facts">
         {acceptanceLine(view)}
+        {view.onSha.length === 0 ? '' : ` · on ${view.onSha.join(', then ')}`}
         {view.durationMs === null ? '' : ` · ${secs(view.durationMs)}`}
         {view.gone ? '' : view.costUsd === null ? ' · cost unknown' : ` · $${view.costUsd.toFixed(2)}`}
         {view.executions > 1 ? ' · after a rerun' : ''}
@@ -102,8 +103,9 @@ export function AcceptanceBlock({ view, problem }: { view: AcceptanceView | null
       </p>
       {view.stale === null ? null : (
         <p className="muted">
-          These results are of round {view.stale.round}, an earlier commit than this one: this commit's build has not
-          written any yet.
+          These results are of round {view.stale.round}
+          {view.stale.onSha === null ? ',' : `, on ${view.stale.onSha} —`} an earlier commit than this one
+          {view.stale.now === null ? '' : ` (${view.stale.now})`}: this commit&apos;s build has not written any yet.
         </p>
       )}
       {view.gone && view.cases.length > 0 ? (

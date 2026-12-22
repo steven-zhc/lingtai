@@ -3,13 +3,13 @@
  * parser accepts a sample the schema allows. The record is typed over `ANSWER_SCHEMAS`'s keys, so a schema added to
  * the table with no sample and parser here fails `pnpm typecheck`.
  */
-import { casesCheckOf, casesReviewOf, parseFindings } from '@lingtai/actions'
+import { casesReviewOf, parseFindings, readCoverage, translationOf as readTranslation } from '@lingtai/actions'
 import { ANSWER_SCHEMAS, ReviewAnswer } from '@lingtai/domain'
 import { strictShapeViolations } from '@lingtai/domain/test/strict-shape'
 import { unwrapTriageEnvelope } from '@lingtai/domain/wait'
 import { describe, expect, it } from 'vitest'
 
-import { causeIn, chosenIn } from '../src/judge-agent.ts'
+import { causeIn, chosenIn, linesIn } from '../src/judge-agent.ts'
 import { parseTicketFileAnswer } from '../src/ticket-file.ts'
 import { parseTriage } from '../src/triage.ts'
 
@@ -62,16 +62,36 @@ const cases = {
       expect(chosenIn(null, ['claim'], { next: 'claim', why: 'only one' })).toEqual({ next: 'claim', why: 'only one' })
     },
   },
+  linesJudge: {
+    schemas: () => [
+      ANSWER_SCHEMAS.linesJudge(['code', 'cases', 'tooling', 'flaky']),
+      ANSWER_SCHEMAS.linesJudge(['code', 'cases', 'tooling']),
+    ],
+    check: () => {
+      const causes = ['code', 'cases', 'tooling'] as const
+      expect(linesIn(null, { lines: [{ line: 4, cause: 'code', why: 'the route 500s' }] }, [4], causes, [])).toEqual({
+        lines: [{ line: 4, cause: 'code', why: 'the route 500s' }],
+      })
+    },
+  },
   casesCheck: {
     schemas: () => [ANSWER_SCHEMAS.casesCheck()],
     check: () => {
-      expect(casesCheckOf({ refused: [{ line: 4, why: 'a window size' }] }, new Set([4]))).toEqual([
-        { line: 4, why: 'a window size' },
-      ])
-      expect(casesCheckOf({ refused: [] }, new Set([4]))).toEqual([])
-      expect(casesCheckOf({ refused: [{ line: 2, why: 'x' }] }, new Set([4]))).toBeNull()
-      expect(casesCheckOf({ refused: [{ line: 4, why: 'x', rewrite: 'y' }] }, new Set([4]))).toBeNull()
-      expect(casesCheckOf({ refused: [], note: 'z' }, new Set([4]))).toBeNull()
+      const lines = new Set([4, 5])
+      expect(
+        readTranslation(
+          { refused: [{ line: 4, why: 'a window size' }], steps: [{ line: 5, step: 'do: open /x' }] },
+          lines,
+          [4, 5],
+        ),
+      ).toEqual({ refused: [{ line: 4, why: 'a window size' }], steps: [{ line: 5, step: 'do: open /x' }] })
+      expect(readTranslation({ refused: [], steps: [] }, lines, [])).toEqual({ refused: [], steps: [] })
+      expect(readTranslation({ refused: [{ line: 2, why: 'x' }], steps: [] }, lines, [4])).toEqual({
+        refused: [{ line: 4, why: 'no translation was given' }],
+        steps: [],
+      })
+      expect(readTranslation({ refused: [{ line: 4, why: 'x', rewrite: 'y' }], steps: [] }, lines, [4])).toBeNull()
+      expect(readTranslation({ refused: [], steps: [], note: 'z' }, lines, [])).toBeNull()
     },
   },
   casesReview: {
@@ -86,6 +106,28 @@ const cases = {
       )
       expect(casesReviewOf({ answer: 'change', why: '', edits: [] })).toBeNull()
       expect(casesReviewOf({ answer: 'maybe', why: '', edits: [] })).toBeNull()
+    },
+  },
+  coverage: {
+    schemas: () => [ANSWER_SCHEMAS.coverage()],
+    check: () => {
+      const useCases = [{ title: 'A copy', text: 'A copy that is Available is listed after the copies on loan.' }]
+      const answer = {
+        useCases: [
+          {
+            title: 'A copy',
+            claims: [
+              { claim: 'is listed after the copies on loan', lines: [] },
+              { claim: 'is Available', lines: [3] },
+              { claim: 'a phrase the use case never says', lines: [] },
+            ],
+          },
+        ],
+      }
+      expect(readCoverage(answer, useCases, new Set([3]))).toEqual([
+        { title: 'A copy', claim: 'is listed after the copies on loan' },
+      ])
+      expect(readCoverage({ useCases: 'x' }, useCases, new Set())).toBeNull()
     },
   },
   ticketFile: {

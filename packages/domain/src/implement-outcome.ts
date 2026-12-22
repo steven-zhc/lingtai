@@ -186,6 +186,11 @@ export interface DecideInput {
   readonly head: string
   /** How many findings the agent was shown: the 1-based range a `Disputed` index may name. */
   readonly findingsOffered: number
+  /**
+   * The acceptance-file lines the agent was shown as its own, in a visit of a round a judge split by line (#1827): a `Disputed`
+   * names one of these by its number, and not a finding's ordinal, so they replace the 1-based range above.
+   */
+  readonly linesOffered?: readonly number[]
   /** The body's `## Done when` items (`doneWhenItems`), `null` where it has none. */
   readonly doneWhen?: readonly string[] | null
   /** Whether this call may answer `AlreadyDone`: the first implement call only (#1251). */
@@ -203,8 +208,15 @@ export function decideImplementOutcome(input: DecideInput): ImplementOutcome {
         ? { _tag: 'AgentFailed', why: 'declared Implemented and the head did not move' }
         : { _tag: 'Implemented' }
     case 'Disputed': {
-      if (input.findingsOffered === 0)
+      const lines = input.linesOffered
+      if (lines === undefined ? input.findingsOffered === 0 : lines.length === 0)
         return { _tag: 'AgentFailed', why: 'declared Disputed with no finding to dispute' }
+      if (lines !== undefined) {
+        const off = d.findings.find((f) => !lines.includes(f.index))
+        if (off !== undefined)
+          return { _tag: 'AgentFailed', why: `Disputed names line ${off.index}, which was not offered` }
+        return { _tag: 'Disputed', findings: [...d.findings] }
+      }
       const bad = d.findings.find((f) => f.index < 1 || f.index > input.findingsOffered)
       if (bad !== undefined)
         return { _tag: 'AgentFailed', why: `Disputed names finding ${bad.index}, which was not offered` }
@@ -256,7 +268,7 @@ export function unclearText(o: Extract<ImplementOutcome, { _tag: 'Unclear' }>): 
 export type CasesCheck =
   | { readonly _tag: 'Untouched' }
   | { readonly _tag: 'Touched'; readonly path: string }
-  | { readonly _tag: 'SeedTouched'; readonly path: string }
+  | { readonly _tag: 'SeedTouched'; readonly path: string; readonly named: readonly string[] }
   | { readonly _tag: 'Unreadable' }
 
 const normalPath = (p: string): string =>
@@ -301,14 +313,68 @@ export function unquoteGitPath(line: string): string {
  * seeds directory puts a path under it in the list. The cases file is judged by equality; a seed is judged by
  * normalised segments, so `e2e/seeds-old/x` is not under `e2e/seeds` (#1701). The cases verdict wins.
  */
-export function casesCheckOf(casesPath: string, seedsDir: string, changed: readonly string[]): CasesCheck {
+/**
+ * **Where a pass's cases were, as the pass itself recorded it** (#1722): the first `AcceptanceModeDecided` that carries a
+ * `verify` block (its `cases`, `{{issue}}` unexpanded) or `StepsResolved` (the recipe the attempt began under, from which
+ * the caller reads its `ticket:` folder), whichever came first on the pass's stream. `null` where the pass recorded
+ * neither, and the live recipe is then the attempt's. A recipe edited since moves nothing.
+ */
+export const recordedCasesOf = (
+  events: readonly { readonly type: string; readonly data: unknown }[],
+): { readonly cases: string } | { readonly recipe: unknown } | null => {
+  const first = events.find(
+    (e) =>
+      e.type === 'StepsResolved' ||
+      (e.type === 'AcceptanceModeDecided' && (e.data as { verify?: unknown } | null)?.verify !== undefined),
+  )
+  if (first === undefined) return null
+  if (first.type === 'AcceptanceModeDecided') {
+    const cases = (first.data as { verify: { cases?: unknown } }).verify.cases
+    return typeof cases === 'string' ? { cases } : null
+  }
+  const recipe = (first.data as { recipe?: Record<string, unknown> } | null)?.recipe
+  return recipe === undefined || recipe.verify === undefined ? null : { recipe }
+}
+
+/** The translation file beside the cases (0132 §2): the same folder, `cases.steps.json`. */
+export const stepsPathBeside = (casesPath: string): string => {
+  const slash = casesPath.lastIndexOf('/')
+  return slash < 0 ? 'cases.steps.json' : `${casesPath.slice(0, slash + 1)}cases.steps.json`
+}
+
+/**
+ * A seed name the design may list is one plain directory name: not empty, not `.` or `..`, no separator. Anything
+ * else is recorded as written and matches nothing, so `seeds: [.]` cannot pass every seed (#1828).
+ */
+const plainSeedName = (n: string): boolean => n !== '' && n !== '.' && n !== '..' && !/[/\\]/.test(n)
+
+/**
+ * `named` is the list `design` committed (#1828, 0132 §7): a path inside `<seedsDir>/<name>/` for a listed name is
+ * the implementer's to change, compared by whole segment so `<name>-old/x` is not. The cases and their translation
+ * are judged first and the list never reaches them.
+ */
+export function casesCheckOf(
+  casesPath: string,
+  seedsDir: string,
+  changed: readonly string[],
+  named: readonly string[] = [],
+): CasesCheck {
   const want = normalPath(casesPath)
   const dir = normalPath(seedsDir)
   const paths = changed.map((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))))
   if (paths.some((p) => p === want)) return { _tag: 'Touched', path: want }
+  // The translation is the cases' too: the implementer's change to it is the same failure (0132 §7).
+  const steps = normalPath(stepsPathBeside(casesPath))
+  if (paths.some((p) => p === steps)) return { _tag: 'Touched', path: steps }
   // A seeds root of `.` normalises to '' and holds every path, so the root is judged apart from `dir + '/'`.
-  const seed = paths.find((p) => p !== '' && (dir === '' || p === dir || p.startsWith(dir + '/')))
-  return seed === undefined ? { _tag: 'Untouched' } : { _tag: 'SeedTouched', path: seed }
+  const listed = named.filter(plainSeedName).map((n) => (dir === '' ? n : dir + '/' + n))
+  const seed = paths.find(
+    (p) =>
+      p !== '' &&
+      (dir === '' || p === dir || p.startsWith(dir + '/')) &&
+      !listed.some((l) => p === l || p.startsWith(l + '/')),
+  )
+  return seed === undefined ? { _tag: 'Untouched' } : { _tag: 'SeedTouched', path: seed, named }
 }
 
 /**
@@ -328,7 +394,11 @@ export function withCasesCheck(outcome: ImplementOutcome, check: CasesCheck): Im
     case 'SeedTouched':
       return {
         _tag: 'AgentFailed',
-        why: `the commits change the seed ${check.path} under verify.seeds, which is not the implementer's to edit; revert it. If the seed itself is wrong, declare Disputed naming the seed.`,
+        why: `the commits change the seed ${check.path} under verify.seeds, which is not the implementer's to edit${
+          check.named.length === 0
+            ? ''
+            : `; the seeds this ticket's design names are ${check.named.map((n) => `\`${n}\``).join(', ')}, and any other is not the implementer's to edit`
+        }; revert it. If the seed itself is wrong, declare Disputed naming the seed.`,
       }
     case 'Unreadable':
       return {

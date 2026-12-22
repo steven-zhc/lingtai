@@ -8,9 +8,9 @@
  */
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import type { Spent } from '../src/attempt-next.ts'
-import { BOUNDS, offerFor } from '../src/failure/respond.ts'
-import type { Proposal } from '../src/proposal.ts'
+import { spentAfter, type Spent } from '../src/attempt-next.ts'
+import { BOUNDS, BUILT_IN_FOR, offerFor } from '../src/failure/respond.ts'
+import { judgeWhenOfTag, type Proposal } from '../src/proposal.ts'
 import type { ExcludedCandidate } from '../src/route.ts'
 import {
   type Candidate,
@@ -47,6 +47,7 @@ const inputNeededImplement: Proposal = {
   said: 'rename to X or Y?',
 }
 const buildRed: Proposal = { _tag: 'BuildRed', output: 'pnpm test failed' }
+const acceptanceRed: Proposal = { _tag: 'AcceptanceRed', output: 'case 2 failed' }
 const buildRedEmpty: Proposal = { _tag: 'BuildRed', output: '' }
 const reviewFindings: Proposal = { _tag: 'ReviewFindings', findings: [finding()] }
 const reviewFindingsNoCriterion: Proposal = {
@@ -131,6 +132,60 @@ const ALL_PROPOSALS = [
   budgetExhaustedAtDesign,
 ]
 
+describe('offerFor: the landing a brief ticket is offered (#1859)', () => {
+  const zero: Spent = { rounds: 0, newAttempts: 0 }
+  const brief: RoutingPolicy = { ...policy, brief: true }
+  const disputed = (_tag: 'ImplementerDisagrees' | 'CasesDisagrees'): Proposal => ({
+    _tag,
+    output: 'case 2 failed',
+    lines: [{ key: 'k1', line: 3 }] as never,
+    objection: 'the case is wrong',
+  })
+  const landing = {
+    id: 'land-not-passed',
+    next: { _tag: 'RerunStep', step: 'build', retry: 0, landing: true },
+  }
+
+  it.each([
+    ['AcceptanceRed', acceptanceRed],
+    ['ImplementerDisagrees', disputed('ImplementerDisagrees')],
+    ['CasesDisagrees', disputed('CasesDisagrees')],
+  ])('%s: the landing is on offer for a brief ticket, ahead of the person', (_name, proposal) => {
+    const ids = offerFor(proposal, brief, zero).available.map((c) => c.id)
+    expect(ids).toContain('land-not-passed')
+    expect(ids.at(-1)).toBe('hand-to-person')
+    expect(offerFor(proposal, brief, zero).available).toContainEqual(landing)
+  })
+
+  it.each([
+    ['spec', { ...policy, brief: false }],
+    ['unset', policy],
+  ])('a %s ticket is never offered it, and it is absent rather than unavailable', (_name, p) => {
+    const offer = offerFor(acceptanceRed, p, zero)
+    expect(offer.available.map((c) => c.id)).not.toContain('land-not-passed')
+    expect(offer.unavailable.map((c) => c.id)).not.toContain('land-not-passed')
+  })
+
+  it.each([
+    ['BuildRed', buildRed],
+    ['ReviewFindings', reviewFindings],
+    ['VerifyRed', verifyRed],
+    ['MergeConflict', mergeConflict],
+  ])('%s is never offered it, brief or not', (_name, proposal) => {
+    expect(offerFor(proposal, brief, zero).available.map((c) => c.id)).not.toContain('land-not-passed')
+  })
+
+  it('a landing spends nothing', () => {
+    const next = { _tag: 'RerunStep', step: 'build', retry: 0, landing: true } as const
+    expect(spentAfter({ rounds: 1, newAttempts: 0, stepRedos: 2, casesReruns: 1 }, next)).toEqual({
+      rounds: 1,
+      newAttempts: 0,
+      stepRedos: 2,
+      casesReruns: 1,
+    })
+  })
+})
+
 describe('offerFor: zero spent', () => {
   const zero: Spent = { rounds: 0, newAttempts: 0 }
 
@@ -154,6 +209,46 @@ describe('offerFor: zero spent', () => {
       ],
       unavailable: [],
     })
+  })
+
+  it('AcceptanceRed buys the same fix-lines round as BuildRed, and may run the build again once (#1824, #1825)', () => {
+    expect(offerFor(acceptanceRed, policy, zero)).toEqual({
+      proposal: acceptanceRed,
+      available: [
+        { id: 'fix-lines', next: { _tag: 'FixRefusal', to: 'implement', round: 1 } },
+        { id: 'rerun-cases', next: { _tag: 'RerunStep', step: 'build', retry: 1 } },
+        { id: 'rerun-blocked', next: { _tag: 'RerunStep', step: 'build', retry: 1, blocked: 1 } },
+        { id: 'hand-to-person', next: { _tag: 'HandToPerson' } },
+      ],
+      unavailable: [],
+    })
+    expect(judgeWhenOfTag('AcceptanceRed')).toBe('acceptance-red')
+    expect(BUILT_IN_FOR['acceptance-red']).toBe('same-worktree')
+  })
+
+  it('rerun-cases is offered once an attempt, and never when the step redos are spent (#1825)', () => {
+    const ids = (spent: Spent) => offerFor(acceptanceRed, policy, spent).available.map((c) => c.id)
+    // Taken once: the second red is not offered it, though a step redo is left.
+    // `rerun-blocked` is the build again for lines a ticket holds (#1826): it is no flake, and `stepRedos` does not bound it.
+    expect(ids({ ...zero, stepRedos: 1, casesReruns: 1 })).toEqual(['fix-lines', 'rerun-blocked', 'hand-to-person'])
+    // Step redos spent by other reruns take the flaky run's offer away (it is bounded by `stepRedos`, as a crash's redo is) and
+    // leave the blocked one's, which `stepRedos` does not bound.
+    expect(ids({ ...zero, stepRedos: BOUNDS.stepRedos })).toEqual(['fix-lines', 'rerun-blocked', 'hand-to-person'])
+    // A blocked rerun is bought by a line newly filed (#1826): one that filed nothing new is the last, however few were taken.
+    expect(ids({ ...zero, blockedReruns: 1 })).toEqual(['fix-lines', 'rerun-cases', 'hand-to-person'])
+    expect(ids({ ...zero, blockedReruns: 2, blockedHeld: 1 })).toEqual(['fix-lines', 'rerun-cases', 'hand-to-person'])
+    // ...and as many as there are environments with a filed line are offered, with no constant in the way.
+    for (const n of [1, 8, 9, 40]) {
+      expect(ids({ ...zero, blockedReruns: n, blockedHeld: n })).toContain('rerun-blocked')
+    }
+    // A route taken folds into the count that makes the second offer absent.
+    const taken = offerFor(acceptanceRed, policy, zero).available.find((c) => c.id === 'rerun-cases')!
+    expect(taken.next).toEqual({ _tag: 'RerunStep', step: 'build', retry: 1 })
+    const after = spentAfter(zero, { _tag: 'RerunStep', step: 'build', retry: 1 })
+    expect(after).toMatchObject({ stepRedos: 1, casesReruns: 1 })
+    expect(ids(after)).toEqual(['fix-lines', 'rerun-blocked', 'hand-to-person'])
+    // And a rerun of another step does not count as one.
+    expect(spentAfter(zero, { _tag: 'RerunStep', step: 'prepared', retry: 1 }).casesReruns).toBeUndefined()
   })
 
   it('BuildRed with empty output: fix-lines is unavailable{NoCriterion}', () => {

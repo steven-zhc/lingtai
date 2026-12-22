@@ -1,0 +1,15 @@
+The change is already written: it is attempt 1's commit `ae155a9ce` on `agent/1914`. Bring that diff over and check it. Do not rewrite it.
+
+**Take `ae155a9ce`, and only that commit.** It touches only `doc/concepts.md` (`git show agent/1914 --stat`: 4 insertions, 4 deletions), at `:5`, `:9`, `:25` and `:26` as the ticket asks. It will apply cleanly: `git diff agent/1914~2 HEAD --stat -- doc/concepts.md` is empty, so the page has not moved since attempt 1 started from `56b8a93d7`. Leave out the other commit on that branch, `0e9509463`. It is attempt 1's own design note (`tickets/1914/design.md`) and is not part of the change.
+
+**What it already does right, so these are not things to redo:**
+- `:5` says *"your LocalLibrary fork"* and `:9` says *"the LocalLibrary"*. Neither names Express or Django, because the reader has already picked one of the two forks in chapter 1.
+- The `implement` row keeps its sentence and adds: *"If your recipe [turns acceptance on](acceptance.md#turning-it-on), a cases agent starts beside it, reads only the ticket and writes the cases."* The anchor is real: `doc/acceptance.md:101` is `## Turning it on`.
+- The wording follows chapter 9. `doc/acceptance.md:17` says *"the cases agent starts beside the implementer. It reads the ticket and never sees the code"*.
+- The `build` row keeps *"Red goes back to the agent before anyone reads the code."* unchanged and adds *"If your recipe turns acceptance on, `verify:` then runs those cases in a real browser."* It has no second link and says nothing about judging a red case line by line (0108 §25). Chapter 9 covers that at `doc/acceptance.md:72`, and the word limit leaves no room for it.
+
+**The word count is the constraint, and there are 4 words to spare.** `proseOf` (`apps/site/unit/docs.test.ts:125-130`) strips code fences and `<!-- -->` comments and then splits on whitespace. That count gives 796 for the page at `agent/1914`, against `toBeLessThanOrEqual(800)` at `:178`. So any polish has to be word-neutral or remove words. Rely on the test's count rather than `wc` (raw `wc -w` on HEAD gives 767, not the ticket's 763). No assertion in `docs.test.ts` names Chapter Garden for `concepts.md`. The `not.toContain('Chapter Garden')` at `:478` and the heading at `:442` belong to other pages, so no test needs to change.
+
+**Leave `doc/zh/concepts.md` alone, including its front matter.** It pins `blob: 3be17dbe4…` (`doc/zh/concepts.md:3`). That hash is the English page's blob today, so once the English page changes the Chinese page reads as *behind*. That is the state the ticket asks for, and `apps/site/unit/translation.test.ts:33` (*"is behind with a stale blob"*) treats it as a normal state, not a failure. Updating the blob would mark a page current when it has not been translated. The twin ticket will do that.
+
+**Checks:** `pnpm fmt:check`, `pnpm lint`, `pnpm typecheck` and `pnpm test`. No cases and no `verify:`: the answer on the ticket says a documentation ticket is proven by those checks alone. No seed changes, no ADR involved, and nothing that needs `pnpm test:integration`.

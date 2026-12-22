@@ -36,6 +36,7 @@ import {
   findingKey,
   findingsRaisedOf,
   isBacklogStream,
+  isTicketStream,
   parsePrStream,
   parseTicketStream,
 } from '@lingtai/domain'
@@ -175,6 +176,13 @@ export const backlogProjection: Projection = {
         run_id  text primary key,
         task_id text not null
       )`)
+
+      // Projects removed by hand (ADR 0128 §9, #1932): a later event of one is dropped.
+      yield* ctx.query(`
+      create table if not exists finding_backlog_removed (
+        project text primary key,
+        seq     bigint not null
+      )`)
     }).pipe(Effect.withSpan('projector.backlog.create'))
   },
 
@@ -182,13 +190,44 @@ export const backlogProjection: Projection = {
     return Effect.gen(function* () {
       yield* ctx.query('drop table if exists finding_backlog')
       yield* ctx.query('drop table if exists finding_backlog_run')
+      yield* ctx.query('drop table if exists finding_backlog_removed')
     }).pipe(Effect.withSpan('projector.backlog.reset'))
   },
 
   reduce(events, ctx) {
     return Effect.gen(function* () {
+      const removed = new Set(
+        (yield* ctx.query<{ project: string }>('select project from finding_backlog_removed')).map((r) => r.project),
+      )
       for (const event of events) {
         const seq = event.seq.toString()
+
+        if (event.type === 'ProjectRemoved') {
+          // By `project`, or by parsing the ticket id at its last hyphen: never a prefix (`foo` is not `foo-bar`).
+          const project = (event.data as PayloadOf<'ProjectRemoved'>).project
+          removed.add(project)
+          yield* ctx.query('delete from finding_backlog where project = $1', [project])
+          const links = yield* ctx.query<{ run_id: string; task_id: string }>(
+            'select run_id, task_id from finding_backlog_run',
+          )
+          for (const l of links)
+            if (parseTicketStream(l.task_id)?.project === project)
+              yield* ctx.query('delete from finding_backlog_run where run_id = $1', [l.run_id])
+          yield* ctx.query(
+            'insert into finding_backlog_removed (project, seq) values ($1, $2) on conflict (project) do nothing',
+            [project, seq],
+          )
+          continue
+        }
+        if (removed.size > 0) {
+          const named =
+            (isTicketStream(event.streamId) ? parseTicketStream(event.streamId)?.project : undefined) ??
+            parsePrStream(event.streamId)?.project ??
+            (event.type === 'RunStarted'
+              ? parseTicketStream((event.data as PayloadOf<'RunStarted'>).ticketId)?.project
+              : undefined)
+          if (named !== undefined && removed.has(named)) continue
+        }
 
         if (isBacklogStream(event.streamId)) {
           // Read the row again for every event: an earlier event of this batch

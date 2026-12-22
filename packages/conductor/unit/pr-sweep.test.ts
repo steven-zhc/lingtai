@@ -103,6 +103,8 @@ function ports(store: EventStore, w: World, recipe: Recipe = team): PrPorts {
               return { code: 0, stdout: `${w.probeMain ?? MAIN}\n`, stderr: '' }
             if (args[0] === 'rev-parse') return { code: 0, stdout: `${FROZEN}\n`, stderr: '' }
             if (args[0] === 'cat-file') return { code: 0, stdout: '', stderr: '' }
+            // No cases.steps.json at the PR head: the description reads it and finds none.
+            if (args[0] === 'ls-tree') return { code: 0, stdout: '', stderr: '' }
             if (args[0] === 'merge-base' && args[2]?.startsWith('m')) return { code: 0, stdout: '', stderr: '' }
             return { code: w.reach, stdout: '', stderr: '' }
           }),

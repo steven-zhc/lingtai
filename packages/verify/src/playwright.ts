@@ -27,21 +27,190 @@ const pw = <A>(f: () => Promise<A>): Effect.Effect<A, PageError> => Effect.tryPr
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim()
 
+/** What the browser says about one element; `shownOf` picks from it. */
+export interface ElementFacts {
+  readonly tag: string
+  readonly type: string
+  readonly value: string
+  readonly checked: boolean
+  /** What each selected option of a `<select>` shows: its `label` attribute if it has one, else its text. */
+  readonly selected: readonly string[]
+  readonly text: string
+}
+
+const TEXT_INPUTS = new Set(['text', 'search', 'email', 'number', 'url', 'tel', 'password'])
+
+/** The one call that touches the browser for a read; self-contained, because Playwright serialises it. */
+const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts> =>
+  loc.evaluate(
+    (el) => {
+      // No DOM lib here: the element is typed by the fields read.
+      const e = el as unknown as {
+        type?: unknown
+        value?: unknown
+        checked?: unknown
+        selectedOptions?: ArrayLike<{ label: string }>
+      }
+      return {
+        tag: el.tagName.toLowerCase(),
+        type: typeof e.type === 'string' ? e.type : '',
+        value: typeof e.value === 'string' ? e.value : '',
+        checked: e.checked === true,
+        selected: el.tagName === 'SELECT' ? Array.from(e.selectedOptions ?? []).map((o) => o.label) : [],
+        text: el.textContent ?? '',
+      }
+    },
+    undefined,
+    { timeout: 2000 },
+  )
+
+/** What an element shows, by its kind; `state` says the text is a state, to be matched whole. */
+export function shownOf(f: ElementFacts): { text: string; state: boolean } {
+  if (f.tag === 'textarea' || (f.tag === 'input' && TEXT_INPUTS.has(f.type))) return { text: f.value, state: false }
+  if (f.tag === 'select') return { text: f.selected.join(', '), state: false }
+  if (f.tag === 'input' && (f.type === 'checkbox' || f.type === 'radio'))
+    return { text: f.checked ? 'checked' : 'not checked', state: true }
+  return { text: f.text, state: false }
+}
+
 type Ref = { getByRef(ref: string): ReturnType<PwPage['locator']> }
 
-/** `load`, then until two snapshots agree, at most 10 s. Never `networkidle`: the board's SSE never idles. */
-const settle = (page: PwPage): Effect.Effect<void, PageError> =>
+/** What `settle` reads: the page's clock, its aria tree, and a label for each element that is `aria-busy="true"`. */
+export interface Settling {
+  waitForTimeout(ms: number): Promise<void>
+  ariaSnapshot(): Promise<string>
+  busy(): Promise<readonly string[]>
+}
+
+/**
+ * Until two snapshots agree and no element is `aria-busy="true"`, at most 10 s (40 tries of 250 ms). Never `networkidle`:
+ * the board's SSE never idles. At the bound a page whose content kept changing fails; one that is stable and only still busy
+ * goes on, and the note says which elements stayed busy. Null when the page settled clean.
+ */
+export const settle = (page: Settling): Effect.Effect<string | null, PageError> =>
   Effect.gen(function* () {
     let last = ''
+    let note: string | null = null
     for (let i = 0; i < 40; i++) {
       yield* pw(() => page.waitForTimeout(250))
       const now = yield* pw(() => page.ariaSnapshot()).pipe(Effect.orElseSucceed(() => ''))
-      if (now !== '' && now === last) return
+      if (now !== '' && now === last) {
+        // A count that fails is not "none busy".
+        const busy = yield* pw(() => page.busy()).pipe(Effect.orElseSucceed(() => null))
+        if (busy !== null && busy.length === 0) return null
+        note =
+          busy === null
+            ? 'still aria-busy: its busy elements could not be counted'
+            : `still aria-busy: ${busy.length} element${busy.length === 1 ? '' : 's'} (${busy.slice(0, 3).join(', ')})`
+      } else note = null
       last = now
     }
+    if (note === null)
+      return yield* Effect.fail(
+        new PageError({ message: 'the page never settled in 10 s: its content kept changing', unsettled: true }),
+      )
+    return note
   })
 
-function adapt(page: PwPage): Page {
+const settlingOf = (page: PwPage): Settling => ({
+  waitForTimeout: (ms) => page.waitForTimeout(ms),
+  ariaSnapshot: () => page.ariaSnapshot(),
+  busy: () =>
+    page.locator('[aria-busy="true"]').evaluateAll((els) =>
+      els.map((el) => {
+        const own =
+          el.getAttribute('role') ?? `${el.tagName.toLowerCase()}${el.classList[0] ? `.${el.classList[0]}` : ''}`
+        const anc = el.parentElement?.closest(
+          'dialog, [role="dialog"], main, nav, header, footer, aside, [role="main"]',
+        )
+        if (!anc) return own
+        const name = anc.getAttribute('role') ?? anc.tagName.toLowerCase()
+        return `${own} in ${name}${anc.classList[0] ? `.${anc.classList[0]}` : ''}`
+      }),
+    ),
+})
+
+/**
+ * The tab a `tab` step moves to: the newest page still open, the case's first one not counted. `pages` lists open pages in
+ * the order they were created, so a closed one is already gone. Null when the page opened none.
+ */
+export function newestOpened<P>(pages: readonly P[], first: P): P | null {
+  const others = pages.filter((p) => p !== first)
+  return others.length === 0 ? null : (others[others.length - 1] ?? null)
+}
+
+/** How long a `tab` step waits for the tab the page opened: Playwright lists a popup only once its first navigation commits. */
+export const TAB_BOUND_MS = 15_000
+
+/** What `awaitOpened` reads: the open pages, the next page to be listed, and the URL of a tab that has asked for one. */
+export interface TabWatch<P> {
+  pages(): readonly P[]
+  /** Resolves when a page is listed, rejects at `timeoutMs`. */
+  nextPage(timeoutMs: number): Promise<P>
+  /** The newest navigation of a page other than the first (any of its frames) still in flight; null when none. */
+  pendingUrl(): string | null
+}
+
+/**
+ * The tab a `tab` step moves to: one already listed is taken at once; otherwise wait up to `boundMs` for the next page.
+ * The wait starts before `pages()` is read again, so a page that commits between the two reads is not missed. The failure
+ * says whether no tab opened or one opened and never finished its first load.
+ */
+export const awaitOpened = <P>(watch: TabWatch<P>, first: P, boundMs: number): Effect.Effect<P, PageError> =>
+  Effect.gen(function* () {
+    const now = newestOpened(watch.pages(), first)
+    if (now !== null) return now
+    const next = watch.nextPage(boundMs).then(
+      () => undefined,
+      () => undefined,
+    )
+    const again = newestOpened(watch.pages(), first)
+    if (again !== null) return again
+    yield* Effect.promise(() => next)
+    const after = newestOpened(watch.pages(), first)
+    if (after !== null) return after
+    const url = watch.pendingUrl()
+    const within = `within ${boundMs / 1000} s`
+    return yield* Effect.fail(
+      new PageError({
+        message:
+          url === null
+            ? `no tab was opened by the page ${within}`
+            : `a tab opened (${url}) but its first load did not finish ${within}`,
+      }),
+    )
+  })
+
+/**
+ * `current` is the page every method reads: the case's first page until a `tab` step, and again after an `open`. It dies
+ * with the adapter, which `useCase` builds per case. Only a `tab` step moves it; a click that opens a tab leaves it where it
+ * was. Known limit: a tab the page opens has the context's size, not the one an earlier `open … at` gave the first page.
+ */
+function adapt(first: PwPage): Page {
+  let page = first
+  // A tab the page opens is listed only once its first navigation commits, but its request is seen at once.
+  // Only requests still in flight count: one that finished or failed is history. So is one whose page has closed: a page
+  // that closes mid-navigation gets no requestfailed, so the request's end says nothing about its page's.
+  const inFlight = new Map<object, { url: string; page: PwPage | null }>()
+  const pendingUrl = (): string | null => {
+    let url: string | null = null
+    for (const e of inFlight.values()) if (e.page === null || !e.page.isClosed()) url = e.url
+    return url
+  }
+  const context = first.context()
+  context.on('request', (req) => {
+    if (!req.isNavigationRequest()) return
+    let owner: PwPage | null = null
+    try {
+      owner = req.frame().page()
+    } catch {
+      // A frame Playwright has not listed yet may throw: that is not the first page's.
+    }
+    // Any frame of the first page (an iframe too) is the first page's, not a new tab's.
+    if (owner !== first) inFlight.set(req, { url: req.url(), page: owner })
+  })
+  context.on('requestfinished', (req) => inFlight.delete(req))
+  context.on('requestfailed', (req) => inFlight.delete(req))
   const locate = (ref: string) => (page as unknown as Ref).getByRef(ref)
   const click = (ref: string): Effect.Effect<void, PageError> =>
     Effect.gen(function* () {
@@ -61,25 +230,67 @@ function adapt(page: PwPage): Page {
       }
     })
   return {
-    goto: (url) => pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 })).pipe(Effect.andThen(settle(page))),
+    goto: (url) =>
+      Effect.sync(() => {
+        page = first
+        inFlight.clear()
+      }).pipe(
+        Effect.andThen(pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 }))),
+        Effect.flatMap((response) =>
+          settle(settlingOf(page)).pipe(Effect.map((note) => ({ note, status: response?.status() ?? null }))),
+        ),
+      ),
     setViewport: (width, height) => pw(() => page.setViewportSize({ width, height })),
     snapshot: () => pw(() => page.ariaSnapshot({ mode: 'ai' } as never)),
     url: () => page.url(),
-    textContent: (ref) =>
+    text: () => pw(() => page.evaluate<string>('document.body?.innerText ?? ""')),
+    shown: (ref) =>
       Effect.gen(function* () {
         const loc = locate(ref)
-        const text = yield* pw(() => loc.textContent({ timeout: 2000 }))
+        const facts = yield* pw(() => elementFacts(loc))
         const href = yield* pw(() => loc.getAttribute('href', { timeout: 2000 })).pipe(Effect.orElseSucceed(() => null))
-        return { text: norm(text ?? ''), href: href ?? '' }
+        const { text, state } = shownOf(facts)
+        return { text: norm(text), href: href ?? '', state }
       }),
     act: (ref, action, value) =>
       Effect.gen(function* () {
+        if (action === 'tab') {
+          const opened = yield* awaitOpened(
+            {
+              pages: () => context.pages(),
+              nextPage: (timeout) => context.waitForEvent('page', { timeout }),
+              pendingUrl,
+            },
+            first,
+            TAB_BOUND_MS,
+          )
+          page = opened
+          yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
+          // Reaching the tab is the step; a page that stays busy (a loading state that never ends) is the next step's to judge.
+          return yield* settle(settlingOf(page)).pipe(
+            Effect.catch((e) => (e.unsettled ? Effect.succeed(null) : Effect.fail(e))),
+          )
+        }
+        if (action === 'scroll') {
+          if (ref === null) {
+            const dy = value === 'up' ? -1 : 1
+            yield* pw(() => page.evaluate(`window.scrollBy(0, ${dy} * window.innerHeight)`))
+          } else yield* pw(() => locate(ref).scrollIntoViewIfNeeded())
+          return yield* settle(settlingOf(page))
+        }
+        if (ref === null && action === 'press') {
+          // A page-level key press (a shortcut) names no element: the key goes to the page.
+          yield* pw(() => page.keyboard.press(value === '' ? 'Enter' : value))
+          yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
+          return yield* settle(settlingOf(page))
+        }
+        if (ref === null) return yield* Effect.fail(new PageError({ message: `${action} needs an element` }))
         if (action === 'fill') yield* pw(() => locate(ref).fill(value))
         else if (action === 'press') yield* pw(() => locate(ref).press(value === '' ? 'Enter' : value))
         else if (action === 'hover') yield* pw(() => locate(ref).hover())
         else yield* click(ref)
         yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
-        yield* settle(page)
+        return yield* settle(settlingOf(page))
       }),
     screenshot: () => pw(() => page.screenshot()).pipe(Effect.map((b) => new Uint8Array(b))),
     // The case's own context: the next case's starts empty.

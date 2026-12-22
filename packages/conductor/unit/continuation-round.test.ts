@@ -48,12 +48,25 @@ describe('continuation spent accounting (#1200)', () => {
     expect(run.baseMerges).toBe(2)
     expect(run.conflictRounds).toBe(1)
     expect(run.stepRedos).toBeUndefined()
-    expect(continuationSpent(run)).toEqual({ baseMerges: 2, conflictRounds: 1, stepRedos: 0, landingRetries: 0 })
+    expect(continuationSpent(run)).toEqual({
+      baseMerges: 2,
+      conflictRounds: 1,
+      stepRedos: 0,
+      landingRetries: 0,
+      casesReruns: 0,
+      blockedLines: [],
+      blockedReruns: 0,
+      reRuled: [],
+    })
     expect(continuationSpent(reduceAttempt([]))).toEqual({
       baseMerges: 0,
       conflictRounds: 0,
       stepRedos: 0,
       landingRetries: 0,
+      casesReruns: 0,
+      blockedLines: [],
+      blockedReruns: 0,
+      reRuled: [],
     })
   })
 })

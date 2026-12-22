@@ -44,7 +44,9 @@ export function runProjectList(
               ? 'declined'
               : flag === 'yes'
                 ? 'will run'
-                : 'defaults',
+                : input.defaults || !input.interactive
+                  ? 'defaults'
+                  : 'will run',
       }
     }
     const resolution = fork.view.resolution()
@@ -74,10 +76,10 @@ export function runProjectList(
       if (ctx.ports.trial === undefined && (ctx.answers.checks?.length ?? 0) > 0)
         ctx.answers.trial = { trial: 'not-run', because: 'no checkout' }
       // Preview diagnostics are discarded. Completion still runs against the live ports.
-      // The trial descriptor owns the safe defaults rule; registration retains the original input.
+      // The switch is on, the flag is not: the trial descriptor owns the safe defaults rule; registration retains the original input.
       const trial = yield* runSetupList(
         list.filter((q) => q.id === 'trial'),
-        { ...input, defaults: true },
+        { ...input, switchedOn: true },
         ctx,
       )
       const registration =

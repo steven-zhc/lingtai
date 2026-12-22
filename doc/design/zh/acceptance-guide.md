@@ -158,9 +158,9 @@ verify:
       ports:
         board: free
       env:
-        LINGTAI_HOME: '{run:dir}/home'
-        LINGTAI_BOARD_PORT: '{port:board}'
-        LINGTAI_BOARD_HOST: 127.0.0.1
+        E2E_HOME: '{run:dir}/home'
+        E2E_BOARD_PORT: '{port:board}'
+        E2E_BOARD_HOST: 127.0.0.1
         NEXT_TELEMETRY_DISABLED: '1'
       setup: pnpm e2e:init
       reset: pnpm e2e:reset
@@ -172,20 +172,20 @@ verify:
 几个要点：
 
 - **不再有 `seed:` 键。** 环境里写 `seed:` 会被拒绝；seed 是 `verify.seeds`（默认 `e2e/seeds`）下的目录，不属于某个环境（`packages/recipe/src/verify-block.ts:49-64` 的环境 schema 里没有它，`:226-239` 只在读旧的 `StepsResolved` 时丢掉它）。
-- `env` 里的**值**不能读 `$LINGTAI_*` 变量；`LINGTAI_HOME` 作为**键**没问题，它是给被测应用的一次性值（`verify-block.ts:93-104`）。
-- `pnpm e2e:init` 只会在 `{run:dir}` 里建一个新的 home，**它拒绝写 `~/.lingtai`**（`e2e/env/init.ts`）；`pnpm e2e:reset` 同样要求 `LINGTAI_HOME` 已设置，把那份 SQLite 里的行删光、文件留着，所以正在读它的看板不用重起（`e2e/env/reset.ts:1-12`）。
+- `env` 里的**值**不能读 `$LINGTAI_*` 变量；环境里不能声明任何 `LINGTAI_*` 名字（`verify-block.ts:97-108`，#1843）：环境声明 `E2E_*`，由 `e2e/` 下的脚本在它们启动的进程上设置 `LINGTAI_*`。
+- `pnpm e2e:init` 只会在 `{run:dir}` 里建一个新的 home，**它拒绝写 `~/.lingtai`**（`e2e/env/init.ts`）；`pnpm e2e:reset` 同样要求 `E2E_HOME` 已设置，把那份 SQLite 里的行删光、文件留着，所以正在读它的看板不用重起（`e2e/env/reset.ts:1-12`）。
 - 旧的目录占位符（花括号里只写 `tmp`）和不带名字的 `port` 会被拒绝，错误里写着该换成什么（`packages/verify/src/placeholders.ts:40-55`）。
 
-**`verify run` 不跑 seed：** 它没有接上 seed 的执行器（`apps/cli/src/verify.ts:434-460` 没有传 seed 端口，`doc/cli.md` 的 `verify run` 一节也这样写）。所以带 `given:` 的用例文件，比如 `tickets/1547/cases.md`（每个用例都以 `given: pr-history …` 开头），用 `verify run` 跑会让每个用例都是 `broken`（`no seed declared`），浏览器步骤全部跳过（`packages/verify/src/run.ts:339`）。带 `given:` 的用例只在流水线的 `build` 里跑（第四节），那里 seed 才会执行。
-
-用 `verify run --env web` 手动跑的，是**不带 `given:`** 的用例文件，数据靠页面上点出来：
+**`--env` 下 `given:` 会跑 seed：** `verify run` 在 Lingtai 自己起的环境里执行 `given:` 的 seed，`seeds.log` 写在 `environment.log` 旁边，seed 模型的调用计入花费行（`apps/cli/src/verify.ts:317`，`doc/cli.md` 的 `--env` 一节，#1839）。所以带 `given:` 的用例文件，比如 `tickets/1547/cases.md`，可以直接手动跑：
 
 ```bash
-pnpm -s lingtai verify run <没有 given 的用例文件> --env web --out /tmp/verify-web
+pnpm -s lingtai verify run tickets/1547/cases.md --env web --out /tmp/verify-web
 npx allure serve /tmp/verify-web/allure-results
 ```
 
-想看 `tickets/1547/cases.md` 要的那个状态，用 `seed run`（2.5）：它起环境、跑 seed、把应用留在那个状态，你自己打开 `/p/demo/pr` 看。
+**`--base` 下 `given:` 会失败：** 那个应用是你自己起的，没有 Lingtai 的环境可以让 seed 跑在里面，所以 `given:` 以 `baseSeed` 的消息失败，叫你改用 `--env` 或 `seed run`（`apps/cli/src/verify.ts:225-237`，接线在 `:657`）。它不是「没声明 seed」：代码注释写的是 *A seed that fails, not an absent one*。读者看到的结果是 `broken`，不是红：`given:` 只有 seed 试过而没有生效（`SeedNotTaken`）才算红，`SeedFailed` 一律是 `broken`（`packages/verify/src/run.ts:378-382`），浏览器步骤随之跳过。
+
+`seed run`（2.5）仍在：它起环境、跑 seed、把应用留在那个状态，你自己打开 `/p/demo/pr` 用手看。它是留下一个状态去看的办法，不再是带 `given:` 用例文件的替代办法。
 
 **不要在你平时跑看板的那个仓库里跑 `--env web`**：Next 16 不允许同一个目录同时跑两个 `next dev`，环境会起不来（`⨯ Another next dev server is already running`），算环境故障。要另开一个 worktree 再跑：
 
@@ -208,11 +208,11 @@ cd - && git worktree remove --force /tmp/wt-verify
 - **开头的 frontmatter**：`name`（必须等于目录名，字母、数字、`_`、`-`）、`description`（它造出什么状态、什么时候用）、`needs`（先要有哪些 seed 的数据，写成 `needs: [project]`；不写就是什么都不需要。不是列表、指向不存在或被拒绝的 seed、成环，都会连同原因拒绝这个 seed，`packages/verify/src/seeds.ts:96`、`:218`、`:233-235`；被别人 `needs` 的 seed 必须以 `taken-if:` 结尾）、`params`（每个参数一行说明，只给模型看，不校验）。
 - **一个 seed 造一种数据，状态是参数，不是名字。** 项目、票、attempt 各是一个 seed；“一个跑到 proposed 的 attempt”和“一个 build 红了的 attempt”是 `attempt` 的 `until` 和 `red` 两个参数，不是两个 seed。四个 seed 的参数：`project`：`project`；`ticket`：`project`、`number`、`title`、`kind`；`attempt`：`project`、`ticket`、`until`、`red`、`evidence`、`worktree`；`pr-history`：`project`、`merged`、`closed`。新状态是在造这种数据的 seed 上加一个参数，只有新的数据种类才是新 seed；
 - **正文**：告诉模型怎么造这个状态。Lingtai 不认识任何一种数据，SQL、拷贝目录、应用自己的 API 或命令行，都只是正文里写的命令；
-- **最后一行**说怎么确认造成了（`seeds.ts:107-113`）：`taken-if: <命令>`（在 seed 的 shell 里跑，退出码 0 就是造成了，`pr-history` 就是这样），或 `taken-when: <页面上应该看到什么>`（载入 cookies 之后在浏览器里查，由模型答 YES / NO）；两个都没有，就看模型说 done 且最后一条命令退出码是 0。`taken-if:` 和正文里可以写 `{param:<名字>}`，展开成这个 seed 的参数（`packages/verify/src/placeholders.ts:6`），所以检查回答的是这份数据，不是上一条命令。别的以 `taken-` 开头的最后一行会被拒绝；
+- **最后一行**说怎么确认造成了（`seeds.ts:107-113`）：`taken-if: <命令>`（在 seed 的 shell 里跑，退出码 0 就是造成了，`pr-history` 就是这样），或 `taken-when: <页面上应该看到什么>`（载入 cookies 之后在浏览器里查，由模型答 YES / NO）；两个都没有，就看模型说 done 且最后一条命令退出码是 0。每个参数都是同名的环境变量，`taken-if:` 和正文里的命令写 `"$名字"` 读它（`packages/verify/src/seed-lint.ts`），灵台不改写命令，所以检查回答的是这份数据，不是上一条命令。参数名只能是小写字母、数字和 `_`；代码块和 `taken-if:` 里写 `{param:名字}`、或把 `$名字` 放进单引号的，读的时候就拒绝，并说该怎么写。别的以 `taken-` 开头的最后一行会被拒绝；
 - **缺了上游只说，不补。** seed 自己的命令发现上游数据不在，就以退出码 2 退出并说出该先跑哪个 seed（`e2e/seeds/lib/seeds.ts:52`），不会自己去造上游的数据；
 - 需要登录的 seed 把 cookies 写到 `{run:dir}/cookies.txt`（curl 的 `-c` 格式），Lingtai 在用例第一条 `do:` 之前把它们装进浏览器。
 
-**一条 `given:` 跑的是一条链。** 它点名最低的那个 seed（`given: attempt …`），Lingtai 顺着 `needs` 往上走，上游在前（`chainOf`，`seed-loop.ts:134`），先打印链：`chain: project → ticket → attempt`。然后一次 `verify.seedModel` 调用拿到链上每个 seed 的 `params` 和那句话，给每个 seed 定下参数（`seed-loop.ts:163-176`），打印成 `params <seed>: k="v", …`。再从最上游起，每个 seed 先用自己的参数跑 `taken-if`：造成了就 `<seed>: skipped (taken)`，没有才跑，跑完 `<seed>: took`。所以同一个用例里第二条 `given: attempt …` 不会再造一遍同一个项目，换一个项目才会造。声明了参数、`taken-if:` 却没用 `{param:}` 提到其中任何一个的 seed，说不清检查的是哪份数据，所以从不跳过：它总是跑，事后才检查（`seed-loop.ts:470`）。
+**一条 `given:` 跑的是一条链。** 它点名最低的那个 seed（`given: attempt …`），Lingtai 顺着 `needs` 往上走，上游在前（`chainOf`，`seed-loop.ts:134`），先打印链：`chain: project → ticket → attempt`。然后一次 `verify.seedModel` 调用拿到链上每个 seed 的 `params` 和那句话，给每个 seed 定下参数（`seed-loop.ts:163-176`），打印成 `params <seed>: k="v", …`。再从最上游起，每个 seed 先用自己的参数跑 `taken-if`：造成了就 `<seed>: skipped (taken)`，没有才跑，跑完 `<seed>: took`。所以同一个用例里第二条 `given: attempt …` 不会再造一遍同一个项目，换一个项目才会造。声明了参数、`taken-if:` 却没用 `"$名字"` 提到其中任何一个的 seed，说不清检查的是哪份数据，所以从不跳过：它总是跑，事后才检查（`seed-loop.ts:470`）。
 
 **链上每个要跑的 seed** 是这样跑的（`seed-loop.ts:1-14`）：`verify.seedModel`（默认 Haiku）读 seed 正文、定下的参数和那句话（占位符已展开），**一次提一条 shell 命令**，Lingtai 在沙箱里执行再把结果还给它。最多 20 轮、不超过环境的 `timeout`、不超过 $0.50，每条都说明是哪个界限停的。shell 是 Lingtai 的进程不是模型的，所以没有任何凭据（`apps/cli/src/seed-shell.ts:1-10`）：
 

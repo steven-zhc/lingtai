@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 
 /**
  * **What a check says on the commit a pass was cut at** (#743, 0108 §13) — the
@@ -32,26 +31,12 @@ import { dirname, join, resolve } from 'node:path'
  *   append is at the version just read and retries on a lost race, bounded.
  *   A failed append is noted and the answer is still returned; `conduct.ts`'s
  *   `appendNow` is not used because it turns a failure into a defect.
- * - The key is the commit, the `run:` text exactly, and the **boundary** it ran under (0108 §13, 0127 §15):
- *   `unsandboxed`, or the fingerprint of the sandbox policy. An answer recorded under one boundary never
- *   answers a question asked under another, and an event with no `boundary` is `unsandboxed`. The install
- *   command, env and timeout are not in it.
- * - **A sandboxed question reads the operator's profile once per command, after the cut**, and the same
- *   value is fingerprinted and handed to the wrap: nothing on a command's path reads it twice. So the
- *   in-flight key carries only the fingerprint *before* any profile (it cannot name the profile without
- *   the tree), and the recorded boundary is the one the profile read made.
- * - A wrap that fails is an outcome with no exit code, which is `unknown` and recorded nowhere: a host that
- *   could not wrap says nothing about the commit, and a command is never spawned unwrapped instead.
+ * - The key is the commit, the `run:` text exactly, and the **boundary** it ran under (0108 §13, 0127 §15). Every
+ *   check runs on the host, so the boundary is `unsandboxed`; an answer an older conductor recorded under a sandbox
+ *   fingerprint never answers it, and an event with no `boundary` is `unsandboxed`. The install command, env and
+ *   timeout are not in it.
  */
-import {
-  type CommandOutcome,
-  type OperatorProfile,
-  type RunCommandOptions,
-  type RunSandbox,
-  boundedEvidence,
-  commandEffect,
-  wrapRefusal,
-} from '@lingtai/actions'
+import { type CommandOutcome, type RunCommandOptions, boundedEvidence, commandEffect } from '@lingtai/actions'
 import { extensionEnv, productionPatterns, renderEnvFile, runnableEnv, type AgentEnv } from '@lingtai/agent-env'
 import { failingTestsOf, integrationStream, parsePayload } from '@lingtai/domain'
 import { ConcurrencyError, type EventStore } from '@lingtai/event-store'
@@ -60,9 +45,6 @@ import { mirrorPathFor, mirrorWrite, worktreePath, type TokenSource } from '@lin
 import { Effect, Fiber, Result } from 'effect'
 
 import { Repo } from './ports.ts'
-import { runtimesOf } from './runtimes-of.ts'
-import { makeRunSandbox, type PassSandbox } from './sandbox-decision.ts'
-import { observedKindOfDecision } from './sandbox-record.ts'
 
 export interface BaseCheckQuestion {
   project: string
@@ -85,17 +67,6 @@ export interface BaseCheckQuestion {
    * the asking pass's own.
    */
   tree: BaseCheckTree
-  /**
-   * The wrap the commands go through, closed over the asking pass's own project, mirror and decision. Per ask
-   * for the same reason as `tree`. Absent is *unsandboxed*: the commands spawn as they always have.
-   */
-  sandbox?: RunSandbox
-  /**
-   * Which kind of boundary the asking pass ran under (#1180). Part of the in-flight key when unsandboxed, because
-   * *degraded* and *off by choice* are the same cache key but not the same observation: a join must not hand one
-   * pass the other's run.
-   */
-  observedAs?: string
 }
 
 /** The boundary of a command that ran with no sandbox, and what an event with no `boundary` reads as. */
@@ -185,12 +156,9 @@ export function createBaseCheck(deps: BaseCheckDeps): {
 
   function check(q: BaseCheckQuestion, stream: string, path: string): Effect.Effect<BaseCheckAnswer, unknown> {
     return Effect.gen(function* () {
-      const sandbox = q.sandbox
-      // Unsandboxed, the boundary is known before anything is cut, so a hit costs nothing.
-      if (sandbox === undefined) {
-        const hit = yield* lookup(q, stream, UNSANDBOXED)
-        if (hit !== undefined) return hit
-      }
+      // Every check runs on the host, so the boundary is known before anything is cut and a hit costs nothing.
+      const hit = yield* lookup(q, stream, UNSANDBOXED)
+      if (hit !== undefined) return hit
 
       const ran = yield* Effect.gen(function* () {
         const cut = yield* Effect.result(attempt(() => q.tree.cut(path, q.baseSha)))
@@ -200,26 +168,7 @@ export function createBaseCheck(deps: BaseCheckDeps): {
           } as const
         }
         const commands: BaseCheckCommand[] = [...q.prepared, { run: q.command, env: q.env, timeoutMs: q.timeoutMs }]
-        // Sandboxed: the operator's profile is read here, once per command, in the tree it will be read from
-        // by nothing else. The boundary is made from these values and the wrap is handed these same values.
-        let boundary = UNSANDBOXED
-        const profiles: OperatorProfile[] = []
-        if (sandbox !== undefined) {
-          for (const c of commands) profiles.push(sandbox.profile(path, c.env))
-          const refused = profiles.find((p) => !p.ok)
-          if (refused !== undefined && !refused.ok) {
-            return {
-              answer: unknownWith(`the sandbox would not wrap the base check: ${refused.refusal.sentence}`),
-            } as const
-          }
-          for (const p of profiles) if (p.ok && p.note !== undefined) deps.note(`base check: ${p.note}`)
-          const fps = profiles.map((p) => sandbox.fingerprint(path, p))
-          boundary = fps.every((f) => f === fps[0])
-            ? (fps[0] as string)
-            : createHash('sha256').update(JSON.stringify(fps)).digest('hex')
-          const hit = yield* lookup(q, stream, boundary)
-          if (hit !== undefined) return { answer: hit } as const
-        }
+        const boundary = UNSANDBOXED
         const planted = yield* Effect.result(attempt(() => q.tree.plant(path)))
         if (Result.isFailure(planted)) {
           return {
@@ -229,58 +178,22 @@ export function createBaseCheck(deps: BaseCheckDeps): {
         // An abort that landed while the cut or the plant was pending: `runCommand` only hears
         // aborts that come after it starts, so nothing may be started with the signal already down.
         if (q.signal.aborted) return { answer: unknownWith('the check was aborted') } as const
-        const spawn = (
-          c: BaseCheckCommand,
-          wrapped?: { argv: readonly string[]; env: Readonly<Record<string, string>> },
-        ) =>
-          deps.run({
-            run: c.run,
-            timeoutMs: c.timeoutMs,
-            cwd: path,
-            env: c.env,
-            signal: q.signal,
-            ownGroup: true,
-            ...(wrapped === undefined ? {} : { wrapped }),
-          })
-        const runIn = (c: BaseCheckCommand, i: number): Effect.Effect<CommandOutcome, unknown> => {
-          if (sandbox === undefined) return spawn(c)
-          // The scope encloses the command: closing it cleans srt up, which must not happen under a running child.
-          return Effect.scoped(
-            Effect.gen(function* () {
-              const wrapped = yield* Effect.result(
-                sandbox.wrap(['/bin/sh', '-c', c.run], path, c.env, profiles[i] as OperatorProfile),
-              )
-              if (Result.isFailure(wrapped)) {
-                return {
-                  ok: false,
-                  exitCode: null,
-                  timedOut: false,
-                  durationMs: 0,
-                  evidence: wrapRefusal(c.run, wrapped.failure),
-                }
-              }
-              // The wrap is awaited, and `runCommand` only hears an abort that comes after it starts.
-              if (q.signal.aborted) {
-                return { ok: false, exitCode: null, timedOut: false, durationMs: 0, evidence: 'the check was aborted' }
-              }
-              return yield* spawn(c, { argv: wrapped.success.argv, env: wrapped.success.env })
-            }),
-          )
-        }
-        for (const [i, prep] of q.prepared.entries()) {
-          const prepared = yield* runIn(prep, i)
+        const runIn = (c: BaseCheckCommand): Effect.Effect<CommandOutcome, unknown> =>
+          deps.run({ run: c.run, timeoutMs: c.timeoutMs, cwd: path, env: c.env, signal: q.signal, ownGroup: true })
+        for (const prep of q.prepared) {
+          const prepared = yield* runIn(prep)
           if (q.signal.aborted) return { answer: unknownWith('the check was aborted') } as const
           if (prepared.timedOut || prepared.exitCode !== 0) {
             return { answer: unknownWith(`\`${prep.run}\` did not succeed: ${prepared.evidence}`) } as const
           }
         }
         const last = commands[commands.length - 1] as BaseCheckCommand
-        let outcome = yield* runIn(last, commands.length - 1)
+        let outcome = yield* runIn(last)
         let first: CommandOutcome | undefined
         // 0108 §17: a non-zero exit is run once more, at once, in this tree. `prepared` is not run again.
         if (!q.signal.aborted && !outcome.timedOut && outcome.exitCode !== null && outcome.exitCode !== 0) {
           first = outcome
-          outcome = yield* runIn(last, commands.length - 1)
+          outcome = yield* runIn(last)
         }
         return { outcome, first, boundary } as const
       }).pipe(
@@ -356,22 +269,7 @@ export function createBaseCheck(deps: BaseCheckDeps): {
       return Effect.suspend(() => {
         const stream = integrationStream(q.project, q.base)
         const path = deps.worktreePath(q.project, q.baseSha.slice(0, 7), q.runId)
-        // The fingerprint before any profile: it reads nothing, and it is the same for every ask of one policy.
-        let fingerprint = UNSANDBOXED
-        try {
-          if (q.sandbox !== undefined) fingerprint = q.sandbox.fingerprint(path)
-        } catch (defect) {
-          return Effect.succeed(
-            unknownWith(`the sandbox policy could not be fingerprinted: ${(defect as Error).message}`),
-          )
-        }
-        const key = JSON.stringify([
-          stream,
-          q.baseSha,
-          q.command,
-          fingerprint,
-          fingerprint === UNSANDBOXED ? (q.observedAs ?? null) : null,
-        ])
+        const key = JSON.stringify([stream, q.baseSha, q.command])
         const shared = inFlight.get(key)
         if (shared) return Fiber.join(shared)
         const running = check(q, stream, path).pipe(
@@ -399,8 +297,6 @@ export interface BaseCheckQuestionInput {
   /** What `host.resolveEnv` gave: `merged` feeds each command's env, `values` is planted. */
   env: AgentEnv
   home: string
-  /** The host's sandbox, as `decidePassSandbox(recipe.sandbox, host)` decided it: one rule, never a second. */
-  sandbox: PassSandbox
   /** Names the cut worktree and is written as `BaseChecked.runId`. A pass passes its own `runId`. */
   checkId: string
   signal: AbortSignal
@@ -408,32 +304,19 @@ export interface BaseCheckQuestionInput {
   gitEnv: NodeJS.ProcessEnv | undefined
 }
 
-export type BuiltBaseCheckQuestion =
-  | {
-      question: BaseCheckQuestion
-      /** What the pass observes of its sandbox, for `observeTheSandbox`; null when nothing is to be said. */
-      observed: ReturnType<typeof observedKindOfDecision>
-    }
-  | { notBuilt: string }
+export type BuiltBaseCheckQuestion = { question: BaseCheckQuestion } | { notBuilt: string }
 
 /**
  * **The base check's question, built from a project and its recipe and no attempt** (#1206, 0122 §2).
  * A pass and a look both ask through this, so a question is built one way. It never throws: a read that
- * fails, or a sandbox the host cannot provide, is `notBuilt` — never an unsandboxed question in its place,
- * because that answer would be recorded under a boundary no pass asks about.
+ * fails is `notBuilt`. The commands run on the host, whatever the pass's sandbox decision is (0127 §15), so
+ * the question never reads one.
  *
  * The git runs against the mirror, not a pass's worktree, so there is no attempt in scope.
  */
 export const baseCheckQuestion = (input: BaseCheckQuestionInput): Effect.Effect<BuiltBaseCheckQuestion, never, Repo> =>
   Effect.gen(function* () {
-    const { recipe, sandbox: passSandbox, project, home } = input
-    const decision = passSandbox.decision
-    if (decision.kind === 'refused') return { notBuilt: decision.why }
-    if (decision.kind === 'sandboxed' && passSandbox.service === undefined) {
-      return {
-        notBuilt: 'the recipe sandboxes its runs and this host provided no Sandbox service to wrap them with',
-      }
-    }
+    const { recipe, project, home } = input
     const action = recipe.steps.build.find((a) => a.name === input.action)
     if (action === undefined || !('run' in action)) return { notBuilt: 'not a run: action in the recipe' }
 
@@ -460,19 +343,6 @@ export const baseCheckQuestion = (input: BaseCheckQuestionInput): Effect.Effect<
     const mirror = mirrorPathFor(project, home)
     const git = (args: string[], cwd: string) => repo.git(args, { token: input.token, env: input.gitEnv, cwd })
 
-    // Without `appends`: the base check names no step, so it records nothing on an attempt, and the wrap is identical.
-    const runSandbox =
-      decision.kind === 'sandboxed' && passSandbox.service !== undefined
-        ? makeRunSandbox(passSandbox.service, {
-            project,
-            mirror,
-            cache: join(home, 'cache', project),
-            additions: decision.project_additions,
-            codexNamed: runtimesOf(recipe).includes('codex'),
-          })
-        : undefined
-    const observed = observedKindOfDecision(decision, runSandbox !== undefined)
-
     const question: BaseCheckQuestion = {
       project,
       base: input.base,
@@ -483,8 +353,6 @@ export const baseCheckQuestion = (input: BaseCheckQuestionInput): Effect.Effect<
       runId: input.checkId,
       signal: input.signal,
       timeoutMs: built.success.timeoutMs,
-      ...(runSandbox === undefined ? {} : { sandbox: runSandbox }),
-      ...(observed === null ? {} : { observedAs: observed }),
       tree: {
         cut: (path, sha) =>
           detached(
@@ -520,7 +388,7 @@ export const baseCheckQuestion = (input: BaseCheckQuestionInput): Effect.Effect<
         },
       },
     }
-    return { question, observed }
+    return { question }
   })
 
 const baseChecks = new WeakMap<EventStore, ReturnType<typeof createBaseCheck>>()

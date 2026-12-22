@@ -369,10 +369,16 @@ const answer = Command.make(
     ),
 ).pipe(Command.withDescription(definitionOf('answer').task))
 
+/** What `now` prints for a missing project's or issue's refusal: what it does, then each spelling. */
+export const NOW_USAGE = [
+  definitionOf('now').task,
+  ...definitionOf('now').usage.filter((l) => l.startsWith('lingtai ')),
+].join('\n')
+
 const now = Command.make(
   'now',
   {
-    project: projectArg,
+    project: Argument.String('project').pipe(Argument.optional),
     second: Argument.String('issue').pipe(Argument.optional),
     issue: integerOption('now', 'issue').pipe(Flag.optional),
     json,
@@ -382,9 +388,12 @@ const now = Command.make(
     answerWith('now', args, () =>
       Effect.gen(function* () {
         const issue = args.issue._tag === 'Some' ? args.issue.value : Number(given(args.second) ?? Number.NaN)
-        if (!Number.isInteger(issue)) return refusal(2, 'usage', 'lingtai now <project> --issue <n>')
+        if (!Number.isInteger(issue)) return refusal(2, 'usage', NOW_USAGE)
+        const pr = yield* lift(() => import('./pr.ts'))
+        const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts, 'now')
+        if ('refused' in chosen) return refusal(2, 'usage', `${chosen.refused.verdict.detail}\n${NOW_USAGE}`)
         const { nowVerdict } = yield* lift(() => import('./now.ts'))
-        return yield* nowVerdict(args.project, issue, `human:${process.env['USER'] ?? 'operator'}`)
+        return yield* nowVerdict(chosen.project, issue, `human:${process.env['USER'] ?? 'operator'}`)
       }),
     ),
 ).pipe(Command.withDescription(definitionOf('now').task))
@@ -398,7 +407,7 @@ const prSubmit = Command.make('submit', { project: prProject, json, noColor }, (
   answerWith('pr submit', args, () =>
     Effect.gen(function* () {
       const pr = yield* lift(() => import('./pr.ts'))
-      const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+      const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
       if ('refused' in chosen) return chosen.refused
       return yield* pr.prSubmitVerdict(chosen.project, `human:${process.env['USER'] ?? 'operator'}`, pr.livePrWorld())
     }),
@@ -409,7 +418,7 @@ const prRetry = Command.make('retry', { project: prProject, pr: prNumber, json, 
   answerWith('pr retry', args, () =>
     Effect.gen(function* () {
       const pr = yield* lift(() => import('./pr.ts'))
-      const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+      const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
       if ('refused' in chosen) return chosen.refused
       return yield* pr.prRequestVerdict(
         'retry',
@@ -427,7 +436,7 @@ const prRounds = Command.make('rounds', { project: prProject, pr: prNumber, json
   answerWith('pr rounds', args, () =>
     Effect.gen(function* () {
       const pr = yield* lift(() => import('./pr.ts'))
-      const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+      const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
       if ('refused' in chosen) return chosen.refused
       return yield* pr.prRequestVerdict(
         'rounds',
@@ -445,7 +454,7 @@ const prBack = Command.make('back', { project: prProject, json, noColor }, (args
   answerWith('pr back', args, () =>
     Effect.gen(function* () {
       const pr = yield* lift(() => import('./pr.ts'))
-      const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+      const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
       if ('refused' in chosen) return chosen.refused
       return yield* pr.prRequestVerdict(
         'back',
@@ -464,7 +473,7 @@ const prSummary = Command.make(
     answerWith('pr summary', args, () =>
       Effect.gen(function* () {
         const pr = yield* lift(() => import('./pr.ts'))
-        const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+        const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
         if ('refused' in chosen) return chosen.refused
         return yield* pr.prSummaryVerdict(
           chosen.project,
@@ -480,7 +489,7 @@ const prCommand = Command.make('pr', { project: prProject, json, noColor }, (arg
   Effect.gen(function* () {
     if (args.noColor) applyNoColor()
     const pr = yield* lift(() => import('./pr.ts'))
-    const chosen = yield* pr.chooseProject(given(args.project), pr.registeredProjects)
+    const chosen = yield* pr.chooseProject(given(args.project), pr.projectPorts)
     if ('refused' in chosen) {
       if (args.json) printJson('pr', verdictJson(chosen.refused.verdict))
       else console.log(chosen.refused.verdict.detail)
@@ -610,12 +619,16 @@ export interface TicketRequest {
   issue?: number
   all?: boolean
   json?: boolean
-  /** `new`: the flag form — no editor. `labels` is the raw comma-separated value, and `body` may be `-` for stdin. */
+  /** `new` and `edit`: the flag form — no editor. `labels` is the raw comma-separated value, and `body` may be `-` for stdin. */
   title?: string
   labels?: string
   /** `new`: raw, comma-separated ticket numbers. */
   blockedBy?: string
   body?: string
+  /** `edit`: one more paragraph at the end of the body. */
+  append?: string
+  /** `edit`: the whole body, from a file or `-` for stdin. */
+  bodyFile?: string
 }
 export type BacklogRequest =
   | { verb: 'list'; project?: string; all: boolean; json: boolean }
@@ -654,8 +667,13 @@ export interface Runners {
   verifyInit: (options: { project: string | null; name: string }) => Effect.Effect<number, unknown>
   verifyInstall: () => Effect.Effect<number, unknown>
   seedWrite: (options: SeedNewOptions) => Effect.Effect<number, unknown>
-  seedList: (options: { project: string | null; json: boolean }) => Effect.Effect<number, unknown>
-  seedShow: (options: { name: string; project: string | null; json: boolean }) => Effect.Effect<number, unknown>
+  seedList: (options: { project: string | null; json: boolean; here: boolean }) => Effect.Effect<number, unknown>
+  seedShow: (options: {
+    name: string
+    project: string | null
+    json: boolean
+    here: boolean
+  }) => Effect.Effect<number, unknown>
   seedMerge: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
   seedDrop: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
 }
@@ -663,8 +681,9 @@ export interface Runners {
 const liveRunners: Runners = {
   verify: (options) =>
     Effect.gen(function* () {
-      const { verifyRun } = yield* lift(() => import('./verify.ts'))
-      return yield* verifyRun(options)
+      const { verifyRunInWorktree } = yield* lift(() => import('./verify-run.ts'))
+      const { liveSeedBranchParts } = yield* lift(() => import('./seed-branch-live.ts'))
+      return yield* verifyRunInWorktree(options, undefined, liveSeedBranchParts)
     }),
   seedRun: (options) =>
     Effect.gen(function* () {
@@ -674,13 +693,23 @@ const liveRunners: Runners = {
     }),
   seedList: (options) =>
     Effect.gen(function* () {
-      const { seedListing } = yield* lift(() => import('./verify-seed.ts'))
-      return yield* seedListing(options)
+      if (options.here) {
+        const { seedListing } = yield* lift(() => import('./verify-seed.ts'))
+        return yield* seedListing(options)
+      }
+      const { seedListAt } = yield* lift(() => import('./seed-run.ts'))
+      const { liveSeedBranchParts } = yield* lift(() => import('./seed-branch-live.ts'))
+      return yield* seedListAt(options, undefined, liveSeedBranchParts)
     }),
   seedShow: (options) =>
     Effect.gen(function* () {
-      const { seedShow } = yield* lift(() => import('./verify-seed.ts'))
-      return yield* seedShow(options)
+      if (options.here) {
+        const { seedShow } = yield* lift(() => import('./verify-seed.ts'))
+        return yield* seedShow(options)
+      }
+      const { seedShowAt } = yield* lift(() => import('./seed-run.ts'))
+      const { liveSeedBranchParts } = yield* lift(() => import('./seed-branch-live.ts'))
+      return yield* seedShowAt(options, undefined, liveSeedBranchParts)
     }),
   verifyInstall: () =>
     Effect.gen(function* () {
@@ -690,7 +719,8 @@ const liveRunners: Runners = {
   verifyInit: (options) =>
     Effect.gen(function* () {
       const { verifyInit } = yield* lift(() => import('./verify-init.ts'))
-      return yield* verifyInit(options)
+      const { liveSeedBranchParts } = yield* lift(() => import('./seed-branch-live.ts'))
+      return yield* verifyInit(options, undefined, undefined, liveSeedBranchParts)
     }),
   seedWrite: (options) =>
     Effect.gen(function* () {
@@ -756,7 +786,13 @@ const liveRunners: Runners = {
             ...(request.body === undefined ? {} : { body: request.body }),
           })
         case 'edit':
-          return yield* ticketEdit({ ...project, issue: request.issue! })
+          return yield* ticketEdit({
+            ...project,
+            issue: request.issue!,
+            ...(request.title === undefined ? {} : { title: request.title }),
+            ...(request.append === undefined ? {} : { append: request.append }),
+            ...(request.bodyFile === undefined ? {} : { bodyFile: request.bodyFile }),
+          })
       }
     }),
   backlog: (request) =>
@@ -937,12 +973,13 @@ const endCommand = Command.make('end', {}, () => refuse(END_USAGE)).pipe(
 
 const TICKET_USAGE =
   'lingtai ticket list [--all] [--project <p>]\nlingtai ticket close <n> [--project <p>]\n' +
-  'lingtai ticket new [--project <p>]\nlingtai ticket edit <n> [--project <p>]'
+  'lingtai ticket new [--project <p>]\n' +
+  'lingtai ticket edit <n> [--project <p>] [--title <t>] [--append <text> | --body-file <path|->]'
 
 const projectOption = optionalText('project')
 
 /** `close` and `edit` take a number as the argument, checked here so the sentence and exit 2 are the ones they always had. */
-function ticketNumbered(verb: 'close' | 'edit') {
+function ticketNumbered(verb: 'close') {
   return Command.make(
     verb,
     { number: Argument.String('n').pipe(Argument.optional), project: projectOption, noColor },
@@ -957,6 +994,41 @@ function ticketNumbered(verb: 'close' | 'edit') {
       }).pipe(orFailed('ticket', false)),
   )
 }
+
+const EDIT_USAGE = 'lingtai ticket edit <n> [--project <p>] [--title <t>] [--append <text> | --body-file <path|->]'
+
+const ticketEditCommand = Command.make(
+  'edit',
+  {
+    number: Argument.String('n').pipe(Argument.optional),
+    project: projectOption,
+    title: optionalText('title'),
+    append: optionalText('append'),
+    bodyFile: optionalText('body-file'),
+    noColor,
+  },
+  (args) =>
+    Effect.gen(function* () {
+      if (args.noColor) applyNoColor()
+      const issue = Number(given(args.number))
+      if (!given(args.number) || !Number.isInteger(issue)) return yield* refuse(EDIT_USAGE)
+      const project = given(args.project)
+      const title = given(args.title)
+      const append = given(args.append)
+      const bodyFile = given(args.bodyFile)
+      if (append !== undefined && bodyFile !== undefined) return yield* refuse(EDIT_USAGE)
+      yield* ranWith(
+        runners.ticket({
+          verb: 'edit',
+          issue,
+          ...(project === undefined ? {} : { project }),
+          ...(title === undefined ? {} : { title }),
+          ...(append === undefined ? {} : { append }),
+          ...(bodyFile === undefined ? {} : { bodyFile }),
+        }),
+      )
+    }).pipe(orFailed('ticket', false)),
+)
 
 const ticketList = Command.make(
   'list',
@@ -1009,7 +1081,7 @@ const ticketNew = Command.make(
 
 const ticketCommand = Command.make('ticket', {}, () => refuse(TICKET_USAGE)).pipe(
   Command.withDescription(definitionOf('ticket').task),
-  Command.withSubcommands([ticketList, ticketNew, ticketNumbered('close'), ticketNumbered('edit')]),
+  Command.withSubcommands([ticketList, ticketNew, ticketNumbered('close'), ticketEditCommand]),
 )
 
 const rest = Argument.String('arg').pipe(Argument.variadic())
@@ -1460,6 +1532,22 @@ const clean = Command.make(
     ),
 ).pipe(Command.withDescription(definitionOf('clean').task))
 
+const remove = Command.make(
+  'remove',
+  {
+    project: Argument.String('name'),
+    yes: Flag.Boolean('yes').pipe(Flag.withDefault(false)),
+    noColor,
+  },
+  (args) =>
+    daemonHandler(args, () =>
+      Effect.gen(function* () {
+        const { removeCommand } = yield* lift(() => import('./remove.ts'))
+        return yield* removeCommand(args.project, { yes: args.yes })
+      }),
+    ),
+).pipe(Command.withDescription(definitionOf('remove').task))
+
 const accountLift = Command.make(
   'lift',
   { account: Argument.String('account').pipe(Argument.optional), noColor },
@@ -1627,6 +1715,7 @@ const verifyRunCommand = Command.make(
     env: Flag.String('env').pipe(Flag.optional),
     project: Flag.String('project').pipe(Flag.optional),
     keep: Flag.Boolean('keep').pipe(Flag.withDefault(false)),
+    here: Flag.Boolean('here').pipe(Flag.withDefault(false)),
     seed: Flag.String('seed').pipe(Flag.optional),
     out: Flag.String('out').pipe(Flag.optional),
     noColor,
@@ -1640,6 +1729,7 @@ const verifyRunCommand = Command.make(
           env: args.env._tag === 'Some' ? args.env.value : null,
           project: args.project._tag === 'Some' ? args.project.value : null,
           keep: args.keep,
+          here: args.here,
           seed: args.seed._tag === 'Some' ? args.seed.value : null,
           out: args.out._tag === 'Some' ? args.out.value : null,
         })
@@ -1739,7 +1829,13 @@ const seedRunCommand = Command.make(
 
 const seedShowCommand = Command.make(
   'show',
-  { name: Argument.String('name'), project: seedProject, json, noColor },
+  {
+    name: Argument.String('name'),
+    project: seedProject,
+    json,
+    here: Flag.Boolean('here').pipe(Flag.withDefault(false)),
+    noColor,
+  },
   (args) =>
     daemonHandler(
       args,
@@ -1748,18 +1844,31 @@ const seedShowCommand = Command.make(
           name: args.name,
           project: args.project._tag === 'Some' ? args.project.value : null,
           json: args.json,
+          here: args.here,
         }),
       args.json ? 'seed show' : undefined,
     ),
 )
 
-const seedListCommand = Command.make('list', { project: seedProject, json, noColor }, (args) =>
-  daemonHandler(
-    args,
-    () => runners.seedList({ project: args.project._tag === 'Some' ? args.project.value : null, json: args.json }),
-    args.json ? 'seed list' : undefined,
+const seedListCommand = Command.make(
+  'list',
+  { project: seedProject, json, here: Flag.Boolean('here').pipe(Flag.withDefault(false)), noColor },
+  (args) =>
+    daemonHandler(
+      args,
+      () =>
+        runners.seedList({
+          project: args.project._tag === 'Some' ? args.project.value : null,
+          json: args.json,
+          here: args.here,
+        }),
+      args.json ? 'seed list' : undefined,
+    ),
+).pipe(
+  Command.withDescription(
+    'print the seeds the base branch has as pushed (--here: this checkout), each with its params, and the directories refused',
   ),
-).pipe(Command.withDescription('print the seeds this checkout has, each with its params, and the directories refused'))
+)
 
 const seedCommand = Command.make('seed', {}, () =>
   Effect.suspend(() => {
@@ -1814,6 +1923,7 @@ export const root = Command.make('lingtai').pipe(
     shutdown,
     accountCommand,
     clean,
+    remove,
     pause,
     resume,
     ceilingCommand,
@@ -1892,6 +2002,8 @@ const TAKES: Record<string, { flag: string; sentence: string; trimmed: boolean }
     { flag: 'if-head', sentence: '--if-head takes the commit SHA, full or at least 7 characters', trimmed: false },
   ],
 }
+
+const usageRefusal = (detail: string): Answered => refusal(2, 'usage', detail)
 
 /** The sentence refusing an integer flag whose value is not a whole number, in any form it arrives in, else undefined (#770). */
 function integerRefusal(args: readonly string[]): string | undefined {
@@ -1994,6 +2106,14 @@ export const cli = (
     }
     const refusal = integerRefusal(args)
     if (refusal !== undefined) {
+      if (args[0] === 'now') {
+        // `now` answers this the way its handler answers a missing issue: the usage verdict, not a bare sentence.
+        if (args.includes('--no-color')) applyNoColor()
+        const { verdict } = usageRefusal(`${refusal}\n${NOW_USAGE}`)
+        if (args.some(jsonOn)) printJson('now', verdictJson(verdict))
+        else for (const line of renderVerdict(VERBS.now.refused, verdict)) console.log(line)
+        return 2
+      }
       if (args.some(jsonOn)) printJsonError(args[0]!, 'usage', refusal)
       else console.error(`${symbol.fail()} ${refusal}`)
       return 2

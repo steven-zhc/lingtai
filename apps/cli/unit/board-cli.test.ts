@@ -31,7 +31,7 @@ afterEach(() => {
   else process.env['NO_COLOR'] = saved
 })
 
-const PATH = '/Users/x/Library/LaunchAgents/ai.nextloom.lingtai.board.plist'
+const PATH = '/Users/x/Library/LaunchAgents/lingtai.board.plist'
 const WHERE = 'board.port in ~/.lingtai/config.yml, or --port for this one run'
 const status = (over: Partial<BoardStatus> = {}): BoardStatus => ({
   port: 17820,

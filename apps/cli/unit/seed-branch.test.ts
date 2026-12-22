@@ -66,6 +66,8 @@ const rig = (options: {
   list?: string[]
   /** Ids another command holds: a claim on one is refused. */
   held?: string[]
+  /** Who the refusal names; null is a holder that did not name itself. */
+  holder?: string | null
   seedsDir?: string
 }): Rig => {
   const out: string[] = []
@@ -108,9 +110,13 @@ const rig = (options: {
     remove: (path) => Effect.sync(() => void r.files.delete(path)),
     claim: (id) =>
       Effect.sync(() => {
-        if (options.held?.includes(id) === true) return false
+        if (options.held?.includes(id) === true)
+          return {
+            ok: false,
+            holder: options.holder === undefined ? 'lingtai pid 4242 on testhost' : options.holder,
+          } as const
         r.claims.push(id)
-        return true
+        return { ok: true } as const
       }),
     readSeeds: () => Effect.succeed(options.seeds ?? { names: ['admins'], refused: [] }),
     agent: (request) =>
@@ -140,7 +146,8 @@ const status = (...entries: string[]) => `${entries.join('\0')}\0`
 describe('the write-seed skill', () => {
   it('names the rules, through the pre-check and cookies', () => {
     // 1 SEED.md
-    for (const word of ['name', 'description', 'params', 'taken-if:', 'taken-when:']) expect(SKILL).toContain(word)
+    for (const word of ['name', 'description', 'params', 'run:', 'taken-if:', 'taken-when:'])
+      expect(SKILL).toContain(word)
     // 2 the order
     const order = ['API', 'CLI or its framework', 'SQL', 'copied directory'].map((w) => SKILL.indexOf(w))
     expect(order.every((i) => i >= 0)).toBe(true)
@@ -156,9 +163,20 @@ describe('the write-seed skill', () => {
     expect(SKILL).toContain('**lowest** kind')
     // needs
     expect(SKILL).toContain('needs:')
-    expect(SKILL).toContain('exits 2')
+    expect(SKILL).toContain('run the project seed first')
     // the pre-check
-    expect(SKILL).toContain('{param:')
+    expect(SKILL).toContain('taken-if: node taken.ts --order "$order"')
+    // the two commands and what they answer
+    for (const word of ['"taken": true', '"made": true', '"is_error": true', 'last line of its stdout']) {
+      expect(SKILL).toContain(word)
+    }
+    expect(SKILL).toContain('`is_error` is not `taken: false`')
+    // params are environment variables, and a seed never rests on data that happens to be there
+    expect(SKILL).toContain('The two commands, and what they answer')
+    expect(SKILL).toContain('Never inside single quotes')
+    expect(SKILL).toContain('os.environ["book"]')
+    expect(SKILL).toContain('Never rest on data that happens to be there')
+    expect(SKILL).toContain('If the parent seed does not exist yet, still declare it')
     // 6 cookies
     expect(SKILL).toContain('{run:dir}/cookies.txt')
     expect(SKILL).toContain('-c')
@@ -253,7 +271,7 @@ describe('seed write', () => {
     expect(r.tries).toHaveLength(1)
     expect(r.tries[0]).toMatchObject({ name: 'admins', root: '/wt/seed.admins', sentence: 'admins exist' })
     expect(r.out).toContain('+++ the seed')
-    expect(r.out.some((l) => l.startsWith('took'))).toBe(true)
+    expect(r.out.some((l) => l.startsWith('proven'))).toBe(true)
     // One spend line: the agent and the try.
     expect(r.out.at(-1)).toMatch(/1 agent \(claude-code\) call.*1 seed-model call/)
   })
@@ -363,7 +381,7 @@ describe('seed write', () => {
     const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
     expect(code).toBe(1)
     expect(r.agents).toHaveLength(2)
-    expect(r.out.some((l) => l.startsWith('not taken'))).toBe(true)
+    expect(r.out.some((l) => l.startsWith('not proven'))).toBe(true)
     expect(r.out).toContain('seeds.log: /work/seeds.log')
     expect(r.out.some((l) => l.includes('seed merge admins'))).toBe(true)
     expect(r.out.some((l) => l.includes('seed drop admins'))).toBe(true)
@@ -410,6 +428,34 @@ describe('seed write', () => {
     expect(refused.agents[1]!.prompt).toContain('the seed admins is refused: no taken line')
   })
 
+  // LocalLibrary, 2026-12-15: 27 rounds went by with nothing on screen but their numbers, each sent back the same way.
+  it('says what each round is sent back with, and stops when a round would be sent back with what the last one was', async () => {
+    const r = rig({
+      git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
+      seeds: { names: [], refused: [{ name: 'admins', reason: 'no taken line' }] },
+    })
+    const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
+    expect(code).toBe(1)
+    expect(r.agents).toHaveLength(2)
+    expect(r.out.join('\n')).toContain('  sent back: the seed admins is refused: no taken line')
+  })
+
+  it('stops at once when the seed needs a parent that has no seed yet, and says to write that one first', async () => {
+    const r = rig({
+      git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
+      seeds: {
+        names: [],
+        refused: [{ name: 'admins', reason: 'needs names "user", which is no seed under verify.seeds' }],
+      },
+    })
+    const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
+    expect(code).toBe(1)
+    expect(r.agents).toHaveLength(1)
+    expect(r.err.join('\n')).toContain(
+      'admins needs user, which has no seed yet — write that one first (lingtai seed write "<a user>"), then this one again',
+    )
+  })
+
   it('sees what the agent committed itself, and a rename that leaves the seed’s directory', async () => {
     let call = 0
     const r = rig({
@@ -447,7 +493,7 @@ describe('seed write', () => {
     expect(broke.tries).toHaveLength(0)
     // What was written is still pushed and offered to the person.
     expect(broke.gits.some((g) => g.args[0] === 'push')).toBe(true)
-    expect(broke.out.some((l) => l.includes('not taken: the bound is spent'))).toBe(true)
+    expect(broke.out.some((l) => l.includes('not proven: the bound is spent'))).toBe(true)
   })
 
   it('ends not taken when the try was stopped by the bound it was given', async () => {
@@ -458,7 +504,7 @@ describe('seed write', () => {
     const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
     expect(code).toBe(1)
     expect(r.agents).toHaveLength(1)
-    expect(r.out.some((l) => l.includes('not taken: the bound is spent'))).toBe(true)
+    expect(r.out.some((l) => l.includes('not proven: the bound is spent'))).toBe(true)
   })
 
   it('refuses before anything is made when the skill cannot be read', async () => {
@@ -524,6 +570,7 @@ describe('seed drop', () => {
       expect(removed).toEqual([])
       expect(r.gits.some((g) => g.args[0] === 'push' || g.args[0] === 'worktree')).toBe(false)
       expect(r.err.join('\n')).toContain('is in use by another seed command')
+      expect(r.err.join('\n')).toContain('lingtai pid 4242 on testhost')
     }
   })
 

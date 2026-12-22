@@ -1090,7 +1090,10 @@ export const makeGitHub = (
 
         listOpenIssues: Effect.fn('github.listOpenIssues')(function* () {
           const out: Issue[] = []
-          for (let page = 1; page <= 10; page++) {
+          // **Every page, however many.** A listing that stops early reads as the whole of the open tickets, and a caller that
+          // searches it (the tooling filing, #1826) would open a duplicate of a ticket on a page it never saw. A page shorter
+          // than the one asked for is the end.
+          for (let page = 1; ; page++) {
             const raw = yield* send<Parameters<typeof toIssue>[0][]>(
               'GET',
               `${repoPath}/issues?state=open&per_page=100&page=${page}`,

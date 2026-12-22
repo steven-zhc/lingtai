@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@anthropic-ai/sandbox-runtime@0.0.83': 93267a7555c6a30d862a56b8b066531c38f98358c8b3bbb14d88cc2c275da368
+
 importers:
 
   .:
@@ -831,7 +834,7 @@ importers:
     dependencies:
       '@anthropic-ai/sandbox-runtime':
         specifier: 0.0.83
-        version: 0.0.83
+        version: 0.0.83(patch_hash=93267a7555c6a30d862a56b8b066531c38f98358c8b3bbb14d88cc2c275da368)
       '@lingtai/env':
         specifier: workspace:*
         version: link:../env
@@ -4962,7 +4965,7 @@ snapshots:
 
   '@alchemy.run/node-utils@2.0.0-beta.74': {}
 
-  '@anthropic-ai/sandbox-runtime@0.0.83':
+  '@anthropic-ai/sandbox-runtime@0.0.83(patch_hash=93267a7555c6a30d862a56b8b066531c38f98358c8b3bbb14d88cc2c275da368)':
     dependencies:
       '@pondwader/socks5-server': 1.0.10
       commander: 12.1.0

@@ -2,10 +2,22 @@
 import { Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { INTEGER_FLAGS } from '../src/cli.ts'
+import { INTEGER_FLAGS, NOW_USAGE } from '../src/cli.ts'
 import { runCli } from '../test/cli.ts'
 
-const seen = vi.hoisted(() => ({ calls: [] as { command: string; options: unknown }[] }))
+const seen = vi.hoisted(() => ({
+  calls: [] as { command: string; options: unknown }[],
+  projects: [] as string[],
+}))
+
+vi.mock('../src/pr.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../src/pr.ts')>()
+  const { Effect: E } = await import('effect')
+  return {
+    ...original,
+    projectPorts: { registered: () => E.sync(() => [...seen.projects]), here: () => E.succeed([]) },
+  }
+})
 
 vi.mock('../src/close.ts', () => ({
   closeVerdict: (options: unknown) => {
@@ -71,6 +83,7 @@ async function capture(args: string[]): Promise<{ code: number; out: string; err
 const saved = process.env['NO_COLOR']
 beforeEach(() => {
   seen.calls.length = 0
+  seen.projects = []
   process.env['NO_COLOR'] = '1'
 })
 afterEach(() => {
@@ -197,9 +210,39 @@ describe('now', () => {
   it('refuses a missing or non-numeric issue with its usage line, exit 2', async () => {
     const none = await capture(['now', 'p'])
     expect(none.code).toBe(2)
-    expect(none.out).toContain('lingtai now <project> --issue <n>')
+    for (const l of NOW_USAGE.split('\n')) expect(none.out).toContain(l)
     const word = await capture(['now', 'p', 'seven'])
     expect(word.code).toBe(2)
+    expect(seen.calls).toEqual([])
+  })
+
+  it('a --issue with no value or a word prints the usage, and --json a usage verdict', async () => {
+    for (const args of [
+      ['now', 'p', '--issue'],
+      ['now', 'p', '--issue', 'seven'],
+    ]) {
+      const r = await capture(args)
+      expect(r.code).toBe(2)
+      expect(r.err).toBe('')
+      for (const l of NOW_USAGE.split('\n')) expect(r.out).toContain(l)
+      expect(r.out).toContain('--issue takes an issue number')
+      const j = await capture([...args, '--json'])
+      expect(j.code).toBe(2)
+      const doc = JSON.parse(j.out)
+      expect(doc).toMatchObject({ command: 'now', outcome: 'refused', reason: 'usage' })
+      expect(doc.detail).toContain(NOW_USAGE)
+    }
+    expect(seen.calls).toEqual([])
+  })
+
+  it('a missing project prints the usage after the names, with none or several registered', async () => {
+    for (const projects of [[], ['a', 'b']]) {
+      seen.projects = projects
+      const r = await capture(['now', '--issue', '7'])
+      expect(r.code).toBe(2)
+      for (const l of NOW_USAGE.split('\n')) expect(r.out).toContain(l)
+      expect(r.out).toContain(projects.length === 0 ? 'no project is registered' : 'lingtai now <project> (a, b)')
+    }
     expect(seen.calls).toEqual([])
   })
 })
@@ -229,14 +272,20 @@ describe('integer flags (#770)', () => {
     for (const [rest, tail] of cases) {
       const r = await capture([command, ...rest])
       expect(r.code).toBe(2)
-      expect(r.out).toBe('')
-      expect(r.err).toMatch(new RegExp(`^✗ --${flag} takes (an issue number|a number|a port number)${tail}\\n$`))
-      expect(r.err).not.toContain('a integer')
+      // `now` answers with its usage verdict on stdout (the sentence, then NOW_USAGE); the rest with a sentence on stderr.
+      const said = command === 'now' ? r.out : r.err
+      if (command === 'now') expect(r.err).toBe('')
+      else expect(r.out).toBe('')
+      if (command === 'now') for (const l of NOW_USAGE.split('\n')) expect(said).toContain(l)
+      else expect(said).toMatch(new RegExp(`^✗ --${flag} takes (an issue number|a number|a port number)${tail}\\n$`))
+      expect(said).toContain(`--${flag} takes`)
+      expect(said).not.toContain('a integer')
       vi.restoreAllMocks()
       const j = await capture([command, ...rest, '--json'])
       expect(j.code).toBe(2)
       expect(j.out.trim().split('\n')).toHaveLength(1)
-      expect(JSON.parse(j.out)).toMatchObject({ command, error: { code: 'usage' } })
+      if (command === 'now') expect(JSON.parse(j.out)).toMatchObject({ command, outcome: 'refused', reason: 'usage' })
+      else expect(JSON.parse(j.out)).toMatchObject({ command, error: { code: 'usage' } })
       vi.restoreAllMocks()
     }
   })
@@ -255,5 +304,29 @@ describe('integer flags (#770)', () => {
     await capture(['close', 'p', '--issue', '5', 'done'])
     await capture(['close', 'p', '--issue=5', 'done'])
     expect(seen.calls.map((c) => (c.options as { issue: number }).issue)).toEqual([5, 5])
+  })
+
+  it('with no arguments prints the usage, not the parser sentence', async () => {
+    seen.projects = ['p']
+    const r = await capture(['now'])
+    expect(r.code).toBe(2)
+    for (const l of NOW_USAGE.split('\n')) expect(r.out).toContain(l)
+    expect(r.out).toContain('ask for one ticket ahead of the queue')
+    expect(r.out).not.toContain('Missing required argument')
+  })
+
+  it('--issue alone requests the only registered project', async () => {
+    seen.projects = ['solo']
+    const r = await capture(['now', '--issue', '7'])
+    expect(r.code).toBe(0)
+    expect(seen.calls.map((c) => c.options)).toMatchObject([{ project: 'solo', issue: 7 }])
+  })
+
+  it('--issue alone with two projects refuses naming both and appends nothing', async () => {
+    seen.projects = ['a', 'b']
+    const r = await capture(['now', '--issue', '7'])
+    expect(r.code).toBe(2)
+    expect(r.out).toContain('lingtai now <project> (a, b)')
+    expect(seen.calls).toEqual([])
   })
 })

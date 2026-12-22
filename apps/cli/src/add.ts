@@ -13,9 +13,11 @@ import {
   alreadyAdded,
   machineSnapshotRows,
   alreadyAddedSentence,
+  removedRefusal,
   type Answers,
   applySetup,
   keptSentence,
+  reservedNameRefusal,
   type RepositoryList,
   SetupWriteError,
 } from '@lingtai/setup'
@@ -303,6 +305,7 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
       kinds: result.card.kinds,
       slug: null,
       takes: result.card.takes,
+      verify: verifyFact(result.recipe, { checkout: result.remote }),
     }
     const first = firstTicketStep(source)
     // The recipe is written and the project registered: offer each missing credential before the card says what is left.
@@ -333,6 +336,14 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
   }
   return 0
 })
+
+/** Declared means at least one `verify.environments` entry, the test the recipe's own refusal uses. */
+function verifyFact(
+  recipe: Recipe,
+  where: { checkout: string } | { slug: string | null },
+): Parameters<typeof addSteps>[0]['verify'] {
+  return Object.keys(recipe.verify?.environments ?? {}).length > 0 ? { declared: true } : { declared: false, ...where }
+}
 
 /** Which command is drawing the card, and what only it knows (`init`'s config is new, and its store may have left things). */
 export interface GithubProjectEntry {
@@ -368,6 +379,18 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
   // An owner never recorded (`filter.ts`'s "re-run lingtai add <owner>/<repo>") asks nothing, writes no recipe and only registers again.
   const repo = slugRepo(slug)
   const found = repo === null ? undefined : alreadyAdded(yield* world.project.projects(), repo)
+  // A removed project's name is never used again (ADR 0128 §9): refused before a rerun, an owner repair or a question.
+  const removedFirst = removedRefusal(found, world.project.home)
+  if (removedFirst !== null) {
+    world.error(removedFirst)
+    return { exit: 1 }
+  }
+  // A new project named after a folder of the home is refused before anything is asked or written (#1929); a registered one is not refused retroactively.
+  const reserved = repo === null || found !== undefined ? null : reservedNameRefusal(repo)
+  if (reserved !== null) {
+    world.error(reserved)
+    return { exit: 1 }
+  }
   const ownerRepair = found !== undefined && found.owner === null && found.configHash !== null
   const rerun = found !== undefined && !ownerRepair
   let repaired: string | null = null
@@ -574,6 +597,7 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
     slug: `${owner}/${repo}`,
     takes: recipeCard.takes,
     forms,
+    verify: verifyFact(read.ok.recipe, { slug: `${owner}/${repo}` }),
   }
   const left = [...(entry.leftBehind ?? []), ...(asked.leftBehind ?? [])]
   // The recipe is written and the project registered: offer each missing credential before the card says what is left.
@@ -662,16 +686,22 @@ function addWithSetup(
           ),
     ),
     Effect.flatMap((projects) =>
-      rerun || alreadyAdded(projects, answers.project) === undefined
-        ? applySetup(
-            { by: world.by, store: world.store },
-            answers,
-            world.github.add(opts, log).pipe(
-              Effect.mapError((err) => (err instanceof Error ? err : new Error(String(err)))),
-              Effect.flatMap((result) => (result.ok ? Effect.succeed(result) : Effect.fail(new Declined(result)))),
+      // Ahead of `rerun`: a removal that landed between the first read and this lock is still refused (ADR 0128 §9).
+      removedRefusal(alreadyAdded(projects, answers.project), world.home) !== null
+        ? Effect.fail(new SetupWriteError(removedRefusal(alreadyAdded(projects, answers.project), world.home)!))
+        : rerun ||
+            (alreadyAdded(projects, answers.project) === undefined && reservedNameRefusal(answers.project) === null)
+          ? applySetup(
+              { by: world.by, store: world.store },
+              answers,
+              world.github.add(opts, log).pipe(
+                Effect.mapError((err) => (err instanceof Error ? err : new Error(String(err)))),
+                Effect.flatMap((result) => (result.ok ? Effect.succeed(result) : Effect.fail(new Declined(result)))),
+              ),
+            )
+          : Effect.fail(
+              new SetupWriteError(reservedNameRefusal(answers.project) ?? alreadyAddedSentence(answers.project)),
             ),
-          )
-        : Effect.fail(new SetupWriteError(alreadyAddedSentence(answers.project))),
     ),
   )
   return exclusiveAdd(answers.project, guarded, world.locker).pipe(

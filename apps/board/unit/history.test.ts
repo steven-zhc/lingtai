@@ -333,6 +333,7 @@ const SAMPLES = {
   ProjectRefused: [{ project: 'lingtai', detail: 'no recipe', ref: null, codeSha: null }],
   ProjectRecovered: [{ project: 'lingtai', ref: null, codeSha: null }],
   ProjectPaused: [{ project: 'lingtai', by: 'human:steven' }],
+  ProjectRemoved: [{ project: 'lingtai', by: 'human:steven', archive: 'removed/lingtai' }],
   ProjectResumed: [{ project: 'lingtai', by: 'human:steven' }],
   PrDraftTicketAdded: [{ ticket: 'lingtai#1', mergeCommit: SHA, from: null }],
   PrSubmitRequested: [{ by: 'human:steven' }],

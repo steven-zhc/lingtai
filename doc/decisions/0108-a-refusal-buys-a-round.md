@@ -1,6 +1,6 @@
 # 0108 — Failure and recovery: a rule answers first, a judge or triage names the cause and the system acts on it, and a person is the floor
 
-**Status** accepted · 2026-10-01 · amended 2026-11-13 · amended 2026-12-06: a flaky red need not have failed on the base before (§17) · amended 2026-11-18: a red base is the project's, lifted by a commit and fixed by one ticket Lingtai opens · rewritten 2026-11-17: nine named actions with one bound each, committed work kept on the branch, a step redone whole from its head, implement's five outcomes, a judge or triage answers a cause and the system acts on it, and a person only for a spent bound, an unclear requirement or a broken environment · amended 2026-11-30: Lingtai's own IO is retried by its port, by the kind of failure, within a bound (§24)
+**Status** accepted · 2026-10-01 · amended 2026-11-13 · amended 2026-12-06: a flaky red need not have failed on the base before (§17) · amended 2026-11-18: a red base is the project's, lifted by a commit and fixed by one ticket Lingtai opens · rewritten 2026-11-17: nine named actions with one bound each, committed work kept on the branch, a step redone whole from its head, implement's five outcomes, a judge or triage answers a cause and the system acts on it, and a person only for a spent bound, an unclear requirement or a broken environment · amended 2026-11-30: Lingtai's own IO is retried by its port, by the kind of failure, within a bound (§24) · amended 2026-12-16: a red acceptance is judged line by line, as the code's, the cases', the tooling's or a flake (§25); a seed the ticket's design names may be changed by the implementer (§21)
 
 A failure is answered in three layers. A **rule** answers what is mechanical or
 transient, costs nothing and runs no agent. What a rule cannot answer is a
@@ -103,7 +103,8 @@ fixes the actions, their bounds and the endings that router works inside.
    - A red check (`red`) and a re-verify that went red on a moved base
      (`verify-failed`) need no judgement: the built-in `same-worktree` judge
      sends them to `fixRefusal` while the bound allows (§17 first runs the
-     check twice).
+     check twice). A red acceptance is neither: it is
+     `acceptance-red`, judged line by line (§25).
    - A judgement within the bounds — `findings`, `fixer-disagrees`,
      `already-done` — goes to a **judge** the recipe declares at `proposed` for
      that `when:`. It reads only the step's own evidence (the findings, the
@@ -345,8 +346,17 @@ fixes the actions, their bounds and the endings that router works inside.
       result is red, so a green base costs it nothing. The board and
       `lingtai status` show the count with the check that is red, the same way
       they show `blocked-by`. No ticket carries a hold of its own: a ticket
-      released for a red base is an ordinary queued ticket, and a person's
-      requeue or `now` on it works as on any other.
+      released for a red base is a queued ticket that comes back by itself
+      (#1837), in two ways. The base moves, which is the comparison of two shas
+      above. Or the recipe's build command changes: a red recorded for a command
+      the recipe no longer runs counts as not red (`packages/domain/src/integration.ts:191`).
+      A person's commands do not bring it back: `requeue` and
+      `start-new-attempt` refuse it as `not-blocked`, because the ticket is
+      queued, not blocked (`packages/conductor/src/approve.ts:404`,
+      `apps/cli/src/start-new-attempt.ts:91`), and `now` passes it over as the
+      queue does (`passOverForRedBase`, `packages/conductor/src/base-red.ts`).
+      Every sentence about the red base names the fix(base) ticket, or says
+      Lingtai opens one (`baseFixText`, `packages/domain/src/wait-words.ts:177`).
     - **When the head has moved, the next claimed attempt checks the base
       first.** An attempt whose project's last base result is red asks the
       base check on its own base commit before anything else runs — before an
@@ -458,10 +468,12 @@ fixes the actions, their bounds and the endings that router works inside.
 
     | Reason | What it means | Answered by |
     | --- | --- | --- |
-    | `red`, `verify-failed` | A check refused, twice (§17); or a ticket's acceptance script was red at `build` ([0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) §7) | The built-in judge: `fixRefusal` |
-    | `environment` | The environment a `verify:` declared did not start, or a seed failed (0132 §6) | `askPerson(environment)`: no round is bought, since no diff can fix it |
+    | `red`, `verify-failed` | A check refused, twice (§17) | The built-in judge: `fixRefusal` |
+    | `acceptance-red` | A ticket's cases were red at `build` ([0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) §7), a seed that did not take included | A declared judge, line by line (§25); where none is declared, as `red` |
+    | `environment` | The environment a `verify:` declared did not start (0132 §6); a seed that ran and did not take is `acceptance-red` | `askPerson(environment)`: no round is bought, since no diff can fix it |
     | `findings` | The reviewer refused with findings | A declared judge (§6); triage where none is declared |
     | `fixer-disagrees` | A fixer declared `Disputed` (§5) | A declared judge, which may only send it back to `fixRefusal`; otherwise a person, who may void the findings (§5). Triage explains it and asks nothing |
+    | `implementer-disagrees`, `cases-disagrees` | After `acceptance-red`, the agent a line was given to declared it not its own (§25) | The same judge once more, with the objection; still split, a person |
     | `already-done` | `implement` declared `AlreadyDone` (§21) | `review` checks the evidence (§21) |
     | `conflict` | The lane could not merge | A rule: `resolveConflict` while `conflictResolutions` is left; a person once spent |
     | `setup-refused` | `prepared` failed before any agent ran | A rule: a transient error in the failure table (a registry's 5xx) is `redoStep`; anything else is triage, usually `SetupBroken` |
@@ -543,7 +555,12 @@ fixes the actions, their bounds and the endings that router works inside.
       `AgentFailed`, `AlreadyDone` with a moved head is `Implemented`, and any
       outcome whose commits change the ticket's acceptance script
       (at `verify.scripts`, [0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) §7)
-      is `AgentFailed` — in the first run and in every fix round.
+      is `AgentFailed` — in the first run and in every fix round. So is a
+      change under `verify.seeds`, except to a seed the ticket's design note
+      names as one this ticket changes
+      ([0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) §7): a
+      ticket about a seed is work on that seed, and the rule keeps the
+      implementer from passing its own exam, not from doing the ticket.
     - **`AlreadyDone` is checked, not taken on trust.** It skips `build` and
       `merge`, having nothing to land, but not `review`: the reviewer is given
       the ticket's `## Done when` as written, the agent's per-item evidence and
@@ -665,6 +682,68 @@ fixes the actions, their bounds and the endings that router works inside.
       and a process that stops mid-loop leaves the step unfinished, redone at
       the next start by the rules above.
 
+25. **A red check is a rule's; a red acceptance is a judge's, line by line.**
+    A `run:` check that went red (unit tests, lint, typecheck) is `red`, and the
+    built-in `same-worktree` sends it to `fixRefusal` as before: a red test is
+    nearly always the code's, and asking an agent which it is would buy a
+    judgement for nothing. A ticket's cases that went red at `build` are
+    `acceptance-red`, because a red case has three owners and no rule can tell
+    them apart: the code under test, the cases, and the tooling that runs them —
+    the seeds, the translation and the runner — which neither agent may change.
+    - **The judge is the recipe's.** `acceptance-red` goes to the judge declared
+      at `proposed` for it; where none is declared it is answered as `red` is,
+      and 0132 §7's both-agents round runs.
+    - **Each failed line gets one cause.** The judge is given, for every failed
+      line, its sentence, its translation, the step's evidence (the model's
+      reason, the value read, the screenshot's path, or the seed's log), the
+      ticket's body and the diff, and answers each line with one of four:
+
+      | Cause | Meaning | What the system does |
+      | --- | --- | --- |
+      | `code` | the code under test does not do what the line asks | the implementer's, in `fixRefusal` |
+      | `cases` | the line is wrong: the ticket does not ask it, or no page could show it | the cases agent's, which changes or retranslates it under 0132 §7's rules |
+      | `tooling` | a seed, the translation or the runner did the wrong thing | no agent: see below |
+      | `flaky` | a timeout, a service that answered late: nothing to fix | the cases run again once |
+
+      Lines of both `code` and `cases` run the cases agent first and alone,
+      then the implementer alone, as a mixed answer does (0132 §7). Every round
+      spends `refusalFixes`; there is no new bound. `flaky` is offered once per
+      attempt, and its run is one run whichever way it was bought: red again, the
+      judge must choose among the other three. A seed
+      whose log shows the environment itself down (the database not answering)
+      is not a line's at all but `environment` (§18).
+    - **`tooling` needs its evidence.** It is the one cause that lets a red
+      line go on without a fix, so the judge must name what in the tooling
+      went wrong: the seed's refusal in its own words, or the step the runner
+      or the translation got wrong, with what it read and what it should have.
+      An answer of `tooling` without that is refused as unreadable (§6).
+    - **A `tooling` line is filed, and the attempt goes on.** Lingtai looks for
+      an open `bug` ticket about the same failure first; it adds this line's
+      evidence to that one, or opens one, held (`lingtai:hold`), with the
+      evidence in its body. The line is recorded as *blocked by tooling*, with
+      the ticket's number, and counts as neither passed nor failed. Where the
+      tooling at fault is Lingtai's own (the translation, the runner) and the
+      project is not Lingtai, Lingtai opens nothing in the project: the task
+      page and the PR say plainly that it is Lingtai's issue. A seed is the
+      project's, and its ticket is opened in the project.
+    - **A ticket with blocked lines lands.** A `spec` ticket whose other lines
+      are green lands as if they were all green, and the PR's body lists each
+      blocked line beside its ticket. Running a blocked line again once its
+      ticket is fixed is not decided.
+    - **An agent may dispute its line.** The implementer or the cases agent
+      given a line it holds is not its own declares `Disputed`, naming the line
+      and why; the reason is `implementer-disagrees` or `cases-disagrees`,
+      after the agent that said it. The same judge rules once more with that
+      objection before it; a second ruling the agent still disputes is a
+      person's (`askPerson(unclear)`). The judge is the one declared at
+      `acceptance-red`, and a recipe may not declare one for either reason; a
+      line is ruled a second time once an attempt, and where any disputed line
+      already was, nothing is offered and no judge is paid. A dispute ends the
+      split round at that visit: the visits still owed are dropped and `build`
+      does not run, and the lines that visit never ran come back in the next
+      red. A line is its sentence and not its number, because the cases
+      agent's edits renumber.
+
 ## Consequences
 
 - A person is asked three kinds of question — a bound is spent, a requirement
@@ -695,6 +774,9 @@ that resumes at the cut-off action (#1201), WIP carried as a diff to the next
 attempt (#1170), triage that only advises, and a split a person approves.
 What changes:
 
+- **A seed the design names (§21).** The implementer's change under
+  `verify.seeds` is `AgentFailed` whatever the ticket asks; the design note's
+  list and the check reading it are not built.
 - **Names and bounds (§8).** `ticketSplits` and `triageRetries`;
   `personAsks` counting `implement`'s `Unclear` and triage's questions too, not
   only `design`'s. (Built: the grouped `limits`, the refusal of the old names,
@@ -722,6 +804,55 @@ What changes:
 - **A judge ruling for a fixer (§5).** A judge at `fixer-disagrees` that
   finds the fixer right sends the wait to a person rather than voiding the
   findings itself.
+- **A red acceptance judged line by line (§25), decided 2026-12-16.** The
+  `acceptance-red` reason is built (#1824: a build stopped by its `verify:`
+  proposes it, and with no judge declared it is answered as `red`). Built
+  (#1825): the judge and its four causes, each failed line answered, the cases
+  agent before the implementer on one round, and `flaky` as a `build` run once
+  more (`rerun-cases`, once an attempt) that runs the `verify:` action(s) and carries
+  each `run:` check that already passed on the same head instead of running it again
+  (#1919; the same for `rerun-blocked`; any other redo of a step still runs it whole). A round cut off by an account
+  limit resumes on the judge's split: the visit's own `StepStarted` records the
+  answer and whose visit it was, so the cut-off visit runs again with its own
+  lines and the implementer's follows the cases agent's, and nothing else runs
+  twice. A `flaky` line in a split answer is that round's `build` run once
+  (`acceptanceOnce`), and spends the attempt's one flaky run as `rerun-cases`
+  does. Built (#1826): a `tooling` answer carries `tooling: { part, quote,
+  read, expected }`, and `linesIn` refuses one whose quote is not in the output of
+  the part it blames — the seed's log for a `seed`, the translated step for the
+  `translation`, the failure message for the `runner` — or whose line it was not
+  shown. Each is filed (`tooling-filing.ts`): every open `bug` ticket is read, and
+  one about the same failure (this implementation's body marker, or a body that holds the same quote,
+  whitespace collapsed, and whose `Tooling part:` row — failing that, whose sentence about the quote, failing that the one part
+  the body names — is the same part; whoever filed it and however old) is commented on, otherwise one held `bug` is opened, assigned as
+  `source.assignee` says. The GitHub port repeats reads and nothing else, so the
+  filing tries the whole of search-then-write three times itself: a create that
+  landed and lost its answer is found by its marker and commented on, never opened
+  twice. Where the project is not Lingtai and the part is the translation or the
+  runner, nothing is opened and the record says *a Lingtai issue*. The line is
+  *blocked*: a `BlockedLine` names its environment, use case, the case itself (`caseKey`, a
+  hash of the title and every step's sentence) and sentence, and every
+  `build` after passes a red step that is exactly that (`ActionContext.blocked`;
+  never the sentence alone, since the same words may fail in another use case, environment or
+  case, and never a line number, which a cases round moves and a same-titled case can slide
+  onto: a case whose words changed is red and judged again, a case that only moved stays blocked).
+  `verify` passes a red whose every failing step is blocked, with an `acceptance` of
+  `why: 'blocked'` that the PR lists. Every line blocked is `rerun-blocked`: the build
+  once more, owed by progress and not by a count — a rerun is on offer while the lines held are at
+  least the blocked reruns taken, so each was bought by a line newly filed and any number of
+  `verify` environments can be filed — apart from `stepRedos`, and never spending the attempt's one flaky run
+  (`rerun-cases`), which blocked and `flaky` lines together still take. A filing
+  that fails after its tries leaves the line unblocked and the answer goes to a
+  person. The blocked set is the attempt's: it is folded off the routes and the split
+  round's own visit (`AttemptState.blockedLines`), so a continuation after a stop
+  passes them in its first build. A blocked rerun is spent on its own `StepRedone` (`blocked`, its ordinal), which is on the log
+  before the wait, and not only on the route that is appended after the pass. Not built: the task page's own drawing of blocked
+  lines.
+  An agent that disputes its line is `implementer-disagrees` or
+  `cases-disagrees`, read from the visit's role on its own `StepStarted` and,
+  for the cases agent, from its own `stand`; the judge declared at
+  `acceptance-red` rules the failed lines once more with the objection, and a line
+  disputed again — its use case and its sentence, never its line number — is a person's.
 - **`backlog:` does not set the bar.** The plugin is declared in
   `packages/recipe/src/recipe.ts`, but the `minor` bar is still a literal in
   `verdictFor` and in the backlog reduce. Wiring it means handing one value to

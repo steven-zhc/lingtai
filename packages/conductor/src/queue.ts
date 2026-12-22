@@ -11,7 +11,7 @@
  * there. A projection reduces; it does not choose what to run next.
  */
 import { ticketStream } from '@lingtai/domain'
-import { readTaskStatesEffect } from '@lingtai/projector'
+import { readTaskStatesEffect, readTasksEffect } from '@lingtai/projector'
 import type { Selection } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
@@ -116,6 +116,16 @@ export function selectRunnableEffect(options: RunnableOptions): Effect.Effect<Ru
         return Number(a.issue) - Number(b.issue)
       })
   })
+}
+
+/**
+ * The issues `task_view` has waiting on a person (#1872) — the same rows `lingtai status` prints under *Waiting on you*.
+ * It nominates; the sweep that closes one reads the stream again before it does.
+ */
+export function waitingOnAPersonEffect(project: string): Effect.Effect<readonly number[], unknown> {
+  return readTasksEffect({ project }).pipe(
+    Effect.map((cards) => cards.filter((c) => c.wait !== null).map((c) => Number(c.issue))),
+  )
 }
 
 /** The bit of a `task_view` row the backoff reads, and nothing more. */

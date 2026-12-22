@@ -2,9 +2,9 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const home = process.env.LINGTAI_HOME
+const home = process.env.E2E_HOME
 if (home === undefined || home === '') {
-  console.error('LINGTAI_HOME is not set; e2e:init never writes ~/.lingtai')
+  console.error('E2E_HOME is not set; e2e:init never writes ~/.lingtai')
   process.exit(2)
 }
 const config = join(home, 'config.yml')

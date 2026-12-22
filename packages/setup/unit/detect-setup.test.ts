@@ -261,14 +261,53 @@ describe('the Python detector', () => {
     )
   })
 
-  it('requirements.txt only gives no install, no build, and a note', async () => {
+  it('requirements.txt only gives the venv install and no build, even with pytest configured', async () => {
     const result = await detectSetup(
       reader({ 'requirements.txt': '', 'pyproject.toml': '[tool.pytest.ini_options]\nx = 1\n' }),
     )
-    expect(result.install).toBeNull()
+    expect(result.install?.run).toBe('python3 -m venv .venv && .venv/bin/pip install -r requirements.txt')
     expect(result.build).toEqual([])
-    expect(result.notes.join('\n')).toMatch(/create a virtual environment and type the install command/)
-    expect(result.notes.join('\n')).toMatch(/only through uv or poetry/)
+  })
+
+  it('requirements.txt with manage.py gives the venv install and manage.py test', async () => {
+    const result = await detectSetup(reader({ 'requirements.txt': '', 'manage.py': '' }))
+    expect(result.install?.run).toBe('python3 -m venv .venv && .venv/bin/pip install -r requirements.txt')
+    expect(result.build).toEqual([
+      {
+        name: 'test',
+        run: '.venv/bin/python manage.py test',
+        tool: 'python3',
+        because: 'manage.py is at the root',
+      },
+    ])
+  })
+
+  it('a lockfile still wins over requirements.txt and manage.py', async () => {
+    const result = await detectSetup(reader({ 'requirements.txt': '', 'manage.py': '', 'uv.lock': '' }))
+    expect(result.install?.run).toBe('uv sync --frozen')
+    expect(JSON.stringify([result.install, result.build])).not.toContain('.venv')
+  })
+
+  it('manage.py alone is not a Python project', async () => {
+    const python = DETECTORS.find((d) => d.stack === 'Python')
+    const found = await Effect.runPromise(python!.detect(reader({ 'manage.py': '' })))
+    expect(found.presence).toBe('absent')
+    expect(found.install).toBeNull()
+  })
+
+  it('a manage.py `has` that rejects gives a note and no build', async () => {
+    const base = reader({ 'requirements.txt': '', 'manage.py': '' })
+    const result = await detectSetup({
+      ...base,
+      has: (path) =>
+        lift(async () => {
+          if (path === 'manage.py') throw new Error('network')
+          return Effect.runPromise(base.has(path))
+        }),
+    })
+    expect(result.install?.run).toContain('.venv/bin/pip')
+    expect(result.build).toEqual([])
+    expect(result.notes).toContain('could not tell whether manage.py is at the root')
   })
 
   it('a pyproject.toml that does not parse gives a note and nothing from it', async () => {

@@ -49,9 +49,11 @@ import type {
 import { disputedText, needsAPerson, portFailureOf } from '@lingtai/domain'
 import type {
   AcceptanceNotPassed,
+  BlockedLine,
   PortFailure,
   ImplementOutcome,
   ReviewedCases,
+  TranslatedStep,
   RuntimeId,
   TriageQuestion,
 } from '@lingtai/domain'
@@ -316,6 +318,8 @@ interface ActionResultFields {
    * lines it changed and the sentence of the ticket behind each. Set only by the review mode of `acceptance:`.
    */
   reviewed?: ReviewedCases
+  /** **The translation committed beside the cases**, sentence by step, as `cases.steps.json` holds it (0132 §2). */
+  translated?: readonly TranslatedStep[]
   /**
    * **Where it kept that document** — absent where it kept it nowhere, which is
    * every action today (`#297`, 0066 §3).
@@ -578,6 +582,34 @@ export interface RedoNote {
 export interface ActionContext {
   runId: string
   /**
+   * **A fix round a judge split by line** (#1825, 0108 §25): whose visit this is — the implementer's for the code's lines or
+   * the cases agent's for the cases' — and the brief it was sent back with, which lists only that owner's lines. A round
+   * with this set is never read off the visit list: the implementer's visit after the cases agent's has no routing visit
+   * before it.
+   */
+  lineRound?: {
+    readonly role: 'code' | 'cases'
+    readonly again: SentBack
+    /**
+     * The judge's whole answer (#1827), every owner's lines: a `Disputed` in the implementer's visit may name only those whose
+     * `cause` is `code`, by their acceptance-file `line`.
+     */
+    readonly lines?: readonly { readonly line: number; readonly cause: 'code' | 'cases' | 'tooling' | 'flaky' }[]
+  }
+  /**
+   * **The run a judge asked for as a flake** (#1825, 0108 §25): the acceptance runs once in a fresh environment and its
+   * answer is the verdict. A red is not run again, and a green is a pass: a judge is asked about one more run, and
+   * another would be one nobody asked for. **Set for every build that is that run** — the redo a `rerun-cases` route makes
+   * and the build a split round with a `flaky` line makes after its fix — so no route buys a pair where one was owed.
+   */
+  acceptanceOnce?: true
+  /**
+   * **The failed lines of this attempt's acceptance a judge read as the tooling's and a ticket was filed for** (#1826,
+   * 0108 §25): a red use case whose every failing step is one of these sentences is not a red, and `verify` passes with an
+   * `acceptance` record that names each. Matched by environment, use case, the case's own words and the sentence — never by line number: a cases round moves lines, and a same-titled case can slide onto a line a blocked one left.
+   */
+  blocked?: readonly BlockedLine[]
+  /**
    * The head a person approved reviewing **clipped** (#892). The review action
    * skips its size stop only when this equals `onSha`, so a fix round's new head
    * is measured again. A fact about this run of the pipeline, as `recheck` is.
@@ -739,6 +771,12 @@ export interface ActionContext {
    * left: an unknown value is never a pass.
    */
   fixRoundsLeft?: number
+  /**
+   * Set on a `build` told to land (#1859): a `brief` ticket's red lands as *acceptance not passed* though fix rounds are left, as
+   * it does once none is. The string is the dispute and the ruling the PR says under the red heading, `''` where there are none.
+   * Never a pass on its own: `verify` still lands only a ticket it knows to be `brief`.
+   */
+  landing?: string
   /**
    * Which conflict resolution this pipeline is on — 0 before any was bought.
    * Counted apart from `round`, the way the recipe bounds them apart (0108 §8).
@@ -936,6 +974,8 @@ export interface PipelineResult {
     declined?: { reason: string }
     /** What the cases agent answered in a verify round. `ActionResult.reviewed`. */
     reviewed?: ReviewedCases
+    /** The translation it committed beside the cases. `ActionResult.translated`. */
+    translated?: readonly TranslatedStep[]
     /** Where it kept that document, where it kept it. `ActionResult.locator`. */
     locator?: string
     /** How an agent action was cut off, where one was. `ActionResult.interrupted`. */
@@ -1022,6 +1062,18 @@ export interface PipelineOptions {
     readonly findings: readonly ActionFinding[]
     readonly evidence: string
     readonly clipped: { readonly read: number; readonly of: number }
+  }[]
+  /**
+   * `run:` checks that already passed on this very head in the visit being redone, **carried rather than run
+   * again** (#1919): a `build` rerun an acceptance judge's `flaky` or `tooling` ruling bought runs the `verify:`
+   * action, not the checks ahead of it. The first action with each name consumes the entry, as `kept` does, and
+   * its result sits at the action's own index. Not `kept`: that carries a required `clipped`, which would read
+   * as a clipped review.
+   */
+  carried?: readonly {
+    readonly name: string
+    readonly evidence: string
+    readonly fromSha: string
   }[]
 }
 
@@ -1128,6 +1180,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
     // (`PipelineOptions.waived`'s own doc).
     const waiversSpent = new Set<string>()
     const keptSpent = new Set<string>()
+    const carriedSpent = new Set<string>()
 
     type ResultEntry = PipelineResult['results'][number]
 
@@ -1144,6 +1197,20 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           findings: [...kept.findings],
           ...(kept.summary === undefined ? {} : { summary: kept.summary }),
           clipped: kept.clipped,
+        }
+      }
+      const carried = options.carried?.find((c) => c.name === action.name && !carriedSpent.has(c.name))
+      if (carried !== undefined && !options.waived?.some((w) => w.name === action.name)) {
+        carriedSpent.add(carried.name)
+        context.log?.note(`${step}:${action.name}`, `carried — it passed on ${carried.fromSha}`)
+        return {
+          action: action.name,
+          verdict: 'passed',
+          // A check carried twice (a blocked rerun after a flaky one) keeps its first sentence rather than nesting.
+          evidence: carried.evidence.startsWith('carried from ')
+            ? carried.evidence
+            : `carried from ${carried.fromSha} — it passed on this head before the judge's rerun: ${carried.evidence}`,
+          findings: [],
         }
       }
       const waiver = options.waived?.find((w) => w.name === action.name && !waiversSpent.has(w.name))
@@ -1451,6 +1518,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           ...(result.unreadable === undefined ? {} : { unreadable: result.unreadable }),
           ...(result.declined === undefined ? {} : { declined: result.declined }),
           ...(result.reviewed === undefined ? {} : { reviewed: result.reviewed }),
+          ...(result.translated === undefined ? {} : { translated: result.translated }),
           ...(result.diffTooLarge === undefined ? {} : { diffTooLarge: result.diffTooLarge }),
           // Spread for `head`'s reason a third time, and here *absent* is the whole
           // value: a reviewer that did not classify its refusal and one that said

@@ -34,7 +34,7 @@ import { held as heldBy } from '@lingtai/daemon/control'
  * a recipe that will not parse and a GitHub that will not answer all render as
  * *no queue position*, and only the reason tells them apart (#76).
  */
-import { reduceTicket, STEPS, type Envelope, type Lock } from '@lingtai/domain'
+import { baseRedWaysBack, reduceTicket, STEPS, type Envelope, type Lock } from '@lingtai/domain'
 import { readProject } from '@lingtai/project'
 import { plannedAt } from '@lingtai/recipe/defaults'
 import type { TurnLimit } from '@lingtai/recipe/duration'
@@ -104,7 +104,7 @@ export interface PlanView {
 }
 
 /** Why GitHub is not offering this issue to the conductor, in words. */
-const NOT_OFFERED: Record<SkipReason, string> = {
+export const NOT_OFFERED: Record<SkipReason, string> = {
   closed: 'the issue is closed',
   epic: 'it has open sub-issues, so it is an epic and is never taken',
   'no-kind': 'it carries no label this recipe takes',
@@ -117,7 +117,7 @@ const NOT_OFFERED: Record<SkipReason, string> = {
   'landed-elsewhere': "somebody's team machine has landed it on their own branch, and it waits on their PR",
   publishing: 'it is a split child still being published, and comes back when the split is read back',
   // The board does not read the mirror, so it never draws this one; #1215 words it (#1208).
-  'base-red': "the project's base is red and has not moved",
+  'base-red': `the project's base is red; a ticket is ${baseRedWaysBack('the base')}`,
   // The assignee, as the recipe's `source.assignee` reads it (#181, #373).
   'assigned-elsewhere': 'it is assigned to somebody else',
   unassigned: 'it is assigned to nobody, and this machine takes only its own',

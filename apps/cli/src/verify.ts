@@ -5,6 +5,7 @@
  * Imported lazily by the command, and `playwright` lazily inside the adapter.
  */
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
@@ -17,20 +18,36 @@ import { verifyOf } from '@lingtai/recipe/settings'
 import {
   type Model,
   type ModelAnswer,
+  type Seed,
+  type Spent,
+  SeedFailed,
   exitCodeOf,
   fsResultWriter,
   fsStash,
-  parseCases,
+  STEP_MODEL,
+  parseSentences,
   prepareResultsDir,
+  readSteps,
+  resolve as resolveSteps,
   runCases,
+  settleWriteBack,
+  stepsPathOf,
+  translateMissing,
 } from '@lingtai/verify'
-import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
+import {
+  type EnvironmentFailed,
+  type RunningEnvironment,
+  durationMs,
+  startEnvironment,
+} from '@lingtai/verify/environment'
 import { launchBrowser } from '@lingtai/verify/playwright'
 import { Cause, Effect, Exit, Scope } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { renderNextColon, symbol, table } from './output.ts'
-import { chooseProject, registeredProjects } from './pr.ts'
+import { callerDirectory, chooseProject, projectPorts } from './pr.ts'
+import { type SeedPortDeps, seedPortOver } from './seed-port.ts'
+import { placeSteps } from './steps-file.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 
 export interface VerifyOptions {
@@ -47,6 +64,18 @@ export interface VerifyOptions {
   seed: string | null
   /** The directory the results directory goes into; null is a new one under the system temp. */
   out: string | null
+  /** `--env` in the current checkout instead of a worktree of its own (#1829). */
+  here?: boolean
+}
+
+/** Where `verifyRun` reads and writes when the cases are read from somewhere other than `options.cases` (#1829). */
+export interface RunPlace {
+  /** The cases file to read: in the worktree, where `options.cases` names the person's own path. */
+  casesPath?: string
+  /** The worktree's copy of the translation, read when the checkout has none; the write-back is always the checkout's. */
+  stepsFallback?: string
+  /** The command's own abort, whose signals the caller already took: no listener of our own. */
+  abort?: AbortController
 }
 
 export interface VerifyWorld {
@@ -58,7 +87,7 @@ export interface VerifyWorld {
   columns?: number
 }
 
-const liveWorld: VerifyWorld = {
+export const liveWorld: VerifyWorld = {
   log: (l) => console.log(l),
   err: (l) => console.error(l),
   print: livePrint(),
@@ -146,7 +175,66 @@ export interface StartedEnvironment {
   base: string
   /** The environment's `reset` as a step, or null when it declares none. */
   reset?: Effect.Effect<void, EnvironmentFailed> | null
+  /** The instance's `{run:dir}`: where a seed leaves `cookies.txt`, removed after a reset. */
+  dir?: string
+  /** The `Seed` port over this instance. Absent, a `given:` is broken. */
+  seed?: (run: SeedRun) => Seed
 }
+
+/** The run-level half of a seed port's dependencies: what the recipe and the instance do not decide. */
+export interface SeedRun {
+  model: Model
+  spent: Spent
+  signal: AbortSignal
+  /** Names this instance's calls; two instances must not share one. */
+  runStamp: string
+  /** Where `seeds.log` goes. */
+  logDir: string
+  onShellDown: (message: string) => void
+  onLogLost: (message: string) => void
+}
+
+/**
+ * The seed port of one instance of a recipe's environment: the one `seed run` builds, over the instance `verify run`
+ * started. No group hooks: there is no daemon to reconcile after a SIGKILL.
+ */
+export const seedOverRecipe = (
+  facts: Pick<RecipeFacts, 'root' | 'seeds' | 'seedModel'>,
+  timeout: string,
+  environment: RunningEnvironment,
+  run: SeedRun,
+  injected: Partial<Pick<SeedPortDeps, 'seedFiles' | 'seedShell' | 'sandboxHere'>> = {},
+): Seed =>
+  seedPortOver({
+    environment,
+    root: facts.root,
+    seedsPath: facts.seeds,
+    seedModel: facts.seedModel,
+    timeout: { ms: durationMs(timeout), label: timeout },
+    logDir: run.logDir,
+    model: run.model,
+    spent: run.spent,
+    runStamp: run.runStamp,
+    signal: run.signal,
+    hooks: { signal: run.signal },
+    onShellDown: run.onShellDown,
+    onLogLost: run.onLogLost,
+    ...injected,
+  })
+
+/**
+ * What a `given:` says under `--base`: the application was started by somebody else, so there is no instance for a
+ * seed to run in. A seed that fails, not an absent one, which the runner would answer *no seed declared*.
+ */
+export const baseSeed: Seed = () =>
+  Effect.fail(
+    new SeedFailed({
+      message:
+        'a seed runs inside an environment Lingtai started, and --base is an application you started: there is no ' +
+        '{run:dir} for it and no way to know whose data it would write — use --env <name> to run `given:` seeds, or ' +
+        '`lingtai seed run` to run one seed by itself',
+    }),
+  )
 
 /**
  * Sets an environment up inside the caller's scope: its release stops it. `log` takes every line of the
@@ -173,7 +261,7 @@ export interface RecipeFacts {
 /** The project and its recipe's verify block. A string is the refusal to print. */
 export const recipeOf = (project: string | null, at?: string): Effect.Effect<RecipeFacts | string> =>
   Effect.gen(function* () {
-    const chosen = yield* chooseProject(project ?? undefined, registeredProjects)
+    const chosen = yield* chooseProject(project ?? undefined, projectPorts)
     if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
     const state = yield* readProjectEffect(chosen.project)
     if (state === null) return `no project named ${chosen.project} is registered — run lingtai add <owner>/<repo>`
@@ -183,7 +271,8 @@ export const recipeOf = (project: string | null, at?: string): Effect.Effect<Rec
     const root =
       at ??
       (yield* Effect.try({
-        try: () => execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(),
+        try: () =>
+          execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: callerDirectory(), encoding: 'utf8' }).trim(),
         catch: (e) => e,
       }))
     return {
@@ -199,9 +288,9 @@ export const recipeOf = (project: string | null, at?: string): Effect.Effect<Rec
  * The machine's recipe for `--env`: the project, its `verify.environments.<name>`, and where it runs. A string is
  * the refusal to print.
  */
-export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<EnvironmentPort | string> =>
+export const environmentFromRecipe = (options: VerifyOptions, at?: string): Effect.Effect<EnvironmentPort | string> =>
   Effect.gen(function* () {
-    const facts = yield* recipeOf(options.project)
+    const facts = yield* recipeOf(options.project, at)
     if (typeof facts === 'string') return facts
     const spec = facts.environments[options.env ?? '']
     if (spec === undefined) {
@@ -221,17 +310,26 @@ export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<Env
         signal: run.signal,
         log: run.log,
         onExit: run.died,
-      }).pipe(Effect.map((e) => ({ base: e.base, reset: e.reset })))
+      }).pipe(
+        Effect.map((e) => ({
+          base: e.base,
+          reset: e.reset,
+          dir: e.dir,
+          seed: (seedRun: SeedRun) => seedOverRecipe(facts, spec.timeout, e, seedRun),
+        })),
+      )
   })
 
 /** What `enterEnvironment` hands back: where the application is, and how the next case gets a clean start. */
 export interface EnteredEnvironment {
   base: string
+  /** The seed port over the first instance; absent when the environment gives none. */
+  seed?: Seed
   /**
    * Before every case but the first: `reset` when the environment declares one, else a restart — and a `reset` that
    * fails is a restart too. Answers where the application is now; only a restart that fails is a failure.
    */
-  between: (next: number) => Effect.Effect<{ base: string }, EnvironmentFailed>
+  between: (next: number) => Effect.Effect<{ base: string; seed?: Seed }, EnvironmentFailed>
 }
 
 /**
@@ -243,7 +341,16 @@ export interface EnteredEnvironment {
  */
 export const enterEnvironment = (
   port: EnvironmentPort,
-  run: { signal: AbortSignal; died: (failure: EnvironmentFailed) => void; outDir: string; world: VerifyWorld },
+  run: {
+    signal: AbortSignal
+    died: (failure: EnvironmentFailed) => void
+    outDir: string
+    world: VerifyWorld
+    /** Set under `--here`: said after a start that failed. */
+    here?: boolean
+    /** What a seed port needs of the run; its `stamp` is the first instance's, a later one adds `-<n>`. */
+    seed?: Omit<SeedRun, 'logDir' | 'runStamp'> & { stamp: string }
+  },
 ): Effect.Effect<EnteredEnvironment | number, never, Scope.Scope> =>
   Effect.gen(function* () {
     const envLog: string[] = []
@@ -282,23 +389,57 @@ export const enterEnvironment = (
       run.world.err(`${p.fail('environment failure')}: ${f.step} — ${f.message}`)
       if (f.tail !== '') run.world.err(p.gutter(f.tail))
       run.world.err(p.closing(`the whole log: ${join(run.outDir, 'environment.log')}`, true))
+      if (run.here === true)
+        run.world.err(
+          'it ran in the current checkout because of --here; without the flag `verify run --env` uses a worktree of its own',
+        )
       return f.interrupted ? 130 : 2
     }
     let current = started.success
-    const between = (_next: number): Effect.Effect<{ base: string }, EnvironmentFailed> =>
+    let built = 0
+    // A port per instance, stamped apart: a call id is also a Claude session id, and two instances must not share one.
+    const seedOf = (e: StartedEnvironment): Seed | undefined => {
+      if (e.seed === undefined || run.seed === undefined) return undefined
+      const { stamp, ...rest } = run.seed
+      const n = built
+      built += 1
+      return e.seed({ ...rest, runStamp: n === 0 ? stamp : `${stamp}-${n}`, logDir: resolve(run.outDir) })
+    }
+    let seed = seedOf(current)
+    const withSeed = (): { base: string; seed?: Seed } => ({
+      base: current.base,
+      ...(seed === undefined ? {} : { seed }),
+    })
+    const between = (_next: number): Effect.Effect<{ base: string; seed?: Seed }, EnvironmentFailed> =>
       Effect.gen(function* () {
         if (current.reset != null) {
           const reset = yield* current.reset.pipe(Effect.result)
-          if (reset._tag === 'Success') return { base: current.base }
-          if (reset.failure.interrupted) return yield* Effect.fail(reset.failure)
-          envLog.push(`reset failed (${reset.failure.message}); restarting the environment`)
+          if (reset._tag === 'Success') {
+            // The reset keeps this instance's directory: a cookie file left by the last case would sign the next in.
+            const cleared =
+              current.dir === undefined
+                ? null
+                : yield* Effect.tryPromise({
+                    try: () => rm(join(current.dir!, 'cookies.txt'), { force: true }),
+                    catch: (e) => e,
+                  }).pipe(
+                    Effect.as(null),
+                    Effect.catch((e) => Effect.succeed(messageOf(e))),
+                  )
+            if (cleared === null) return withSeed()
+            envLog.push(`cookies.txt could not be removed after the reset (${cleared}); restarting the environment`)
+          } else {
+            if (reset.failure.interrupted) return yield* Effect.fail(reset.failure)
+            envLog.push(`reset failed (${reset.failure.message}); restarting the environment`)
+          }
         }
         // Stopped first, so that the next instance can take the old one's numbered ports again.
         if (live !== null) yield* Scope.close(live, Exit.void)
         current = yield* open
-        return { base: current.base }
+        seed = seedOf(current)
+        return withSeed()
       })
-    return { base: current.base, between }
+    return { ...withSeed(), between }
   })
 
 const median = (xs: number[]): number => {
@@ -327,6 +468,8 @@ export function verifyRun(
   world: VerifyWorld = liveWorld,
   /** The environment port; absent, `--env` reads the machine's recipe. A test gives a fake that records its stop. */
   environment?: EnvironmentPort,
+  /** Where the cases are read from and who owns the signals: the worktree path of #1829. */
+  place: RunPlace = {},
 ): Effect.Effect<number, unknown> {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -342,8 +485,8 @@ export function verifyRun(
         world.err('--seed is gone: a seed is a directory under verify.seeds with a SEED.md')
         return 2
       }
-      if (options.env === null && (options.project !== null || options.keep)) {
-        world.err('--project and --keep are for --env')
+      if (options.env === null && (options.project !== null || options.keep || options.here === true)) {
+        world.err('--project, --keep and --here are for --env')
         return 2
       }
       let port: EnvironmentPort | null = null
@@ -356,16 +499,44 @@ export function verifyRun(
         port = found
       }
 
-      const text = yield* Effect.tryPromise({ try: () => readFile(options.cases, 'utf8'), catch: (e) => e }).pipe(
-        Effect.result,
-      )
+      const text = yield* Effect.tryPromise({
+        try: () => readFile(place.casesPath ?? resolve(callerDirectory(), options.cases), 'utf8'),
+        catch: (e) => e,
+      }).pipe(Effect.result)
       if (text._tag === 'Failure') {
         world.err(`cannot read ${options.cases}: ${messageOf(text.failure)}`)
         return 2
       }
-      const parsed = parseCases(text.success)
+      const parsed = parseSentences(text.success)
       if (!parsed.ok) {
         for (const r of parsed.refusals) world.err(`${options.cases}:${r.line ?? 0}: ${r.reason}`)
+        return 2
+      }
+      // The translation beside the cases (0132 §2). An absent file is no entries; one that cannot be read is
+      // never overwritten.
+      const stepsPath = stepsPathOf(resolve(callerDirectory(), options.cases))
+      const readSteps_ = (path: string) =>
+        Effect.tryPromise({ try: () => readFile(path, 'utf8'), catch: (e) => e }).pipe(Effect.result)
+      let stepsText = yield* readSteps_(stepsPath)
+      // What the write-back's merge may treat as the checkout file's contents before the model call: nothing, when
+      // the entries came from the worktree's copy, since the file the merge reads and writes is the checkout's.
+      let fromCheckout = true
+      // Written back to the checkout, never the worktree (it is removed): a checkout with none reads the base's copy.
+      if (
+        stepsText._tag === 'Failure' &&
+        (stepsText.failure as NodeJS.ErrnoException).code === 'ENOENT' &&
+        place.stepsFallback !== undefined
+      ) {
+        stepsText = yield* readSteps_(place.stepsFallback)
+        fromCheckout = false
+      }
+      if (stepsText._tag === 'Failure' && (stepsText.failure as NodeJS.ErrnoException).code !== 'ENOENT') {
+        world.err(`cannot read ${stepsPath}: ${messageOf(stepsText.failure)}`)
+        return 2
+      }
+      const stepsRead = readSteps(stepsText._tag === 'Success' ? stepsText.success : null)
+      if (!stepsRead.ok) {
+        world.err(`cannot read ${stepsPath}: ${stepsRead.reason}`)
         return 2
       }
 
@@ -381,19 +552,20 @@ export function verifyRun(
       // Ctrl+C: `entry.ts` does not interrupt the fiber, so a listener of our own aborts the run, which
       // closes its use case, its context (saving the trace) and the browser through this scope. Installed before
       // the environment starts: before this point Ctrl+C takes Node's default and a detached group outlives it.
-      const abort = new AbortController()
+      const abort = place.abort ?? new AbortController()
       // SIGTERM and SIGHUP too: Node's default for them ends the process without closing this scope.
       const onSignal = (): void => abort.abort()
       const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          for (const s of signals) process.on(s, onSignal)
-        }),
-        () =>
+      if (place.abort === undefined)
+        yield* Effect.acquireRelease(
           Effect.sync(() => {
-            for (const s of signals) process.off(s, onSignal)
+            for (const s of signals) process.on(s, onSignal)
           }),
-      )
+          () =>
+            Effect.sync(() => {
+              for (const s of signals) process.off(s, onSignal)
+            }),
+        )
       let died: EnvironmentFailed | null = null
       const onDied = (failure: EnvironmentFailed): void => {
         died = failure
@@ -404,15 +576,6 @@ export function verifyRun(
       if (browser._tag === 'Failure') {
         world.err(browser.failure.message)
         return 2
-      }
-
-      let base = options.base ?? ''
-      let between: ((next: number) => Effect.Effect<{ base: string }, EnvironmentFailed>) | undefined
-      if (port !== null) {
-        const started = yield* enterEnvironment(port, { signal: abort.signal, died: onDied, outDir, world })
-        if (typeof started === 'number') return started
-        base = started.base
-        between = (next) => started.between(next).pipe(Effect.tap((now) => Effect.sync(() => void (base = now.base))))
       }
 
       const runtime = yield* Effect.try({ try: () => createRuntime('claude-code', { tools: 'none' }), catch: (e) => e })
@@ -449,27 +612,154 @@ export function verifyRun(
 
       const byModel = new Map<string, { calls: number; usd: number; unpriced: number }>()
       const latencies: number[] = []
-      const summary = yield* runCases(parsed.useCases, {
-        browser: browser.success,
-        model: runtimeModel(runtime, where, runnableEnv({}), {
-          runtime: lookRuntime,
-          where: lookWhere,
-          results: realResults,
-        }),
-        spent: (r) =>
-          Effect.sync(() => {
-            const m = byModel.get(r.model) ?? { calls: 0, usd: 0, unpriced: 0 }
-            m.calls += 1
-            latencies.push(r.ms)
-            if (r.costUsd === null) m.unpriced += 1
-            else m.usd += r.costUsd
-            byModel.set(r.model, m)
+      const model = runtimeModel(runtime, where, runnableEnv({}), {
+        runtime: lookRuntime,
+        where: lookWhere,
+        results: realResults,
+      })
+      const tally = (name: string, costUsd: number | null, ms: number): void => {
+        const m = byModel.get(name) ?? { calls: 0, usd: 0, unpriced: 0 }
+        m.calls += 1
+        latencies.push(ms)
+        if (costUsd === null) m.unpriced += 1
+        else m.usd += costUsd
+        byModel.set(name, m)
+      }
+      const spent: Spent = (r) => Effect.sync(() => tally(r.model, r.costUsd, r.ms))
+      // The seed's calls are tallied at `ask`, before an abort can interrupt the loop ahead of its own `spent`; that
+      // `spent` then skips the call `ask` already counted, as `seed run` does with `unmade`.
+      let unmade = 0
+      const seedModel: Model = {
+        ask: (q) =>
+          Effect.suspend(() => {
+            const t0 = Date.now()
+            // A finalizer runs uninterruptibly, so an answer that came back is counted even if the abort lands
+            // between the answer and the next statement; a generator continuation could be cancelled there.
+            return model.ask(q).pipe(
+              Effect.onExit((exit) =>
+                Effect.sync(() => {
+                  if (exit._tag !== 'Success') return
+                  tally(q.model, exit.value.costUsd, Date.now() - t0)
+                  unmade += 1
+                }),
+              ),
+            )
           }),
+      }
+      const seedSpent: Spent = (r) =>
+        Effect.sync(() => {
+          if (unmade > 0) unmade -= 1
+          else tally(r.model, r.costUsd, r.ms)
+        })
+      // Said by a seed port that cannot go on; checked before the exit code, which would answer 130 for the abort.
+      let sandboxDown: string | null = null
+      let logLost: string | null = null
+      let base = options.base ?? ''
+      let seed: Seed | undefined = options.base === null ? undefined : baseSeed
+      let between: ((next: number) => Effect.Effect<{ base: string; seed?: Seed }, EnvironmentFailed>) | undefined
+      if (port !== null) {
+        const started = yield* enterEnvironment(port, {
+          signal: abort.signal,
+          died: onDied,
+          outDir,
+          world,
+          here: options.here === true,
+          seed: {
+            stamp,
+            model: seedModel,
+            spent: seedSpent,
+            signal: abort.signal,
+            onShellDown: (message) => {
+              sandboxDown ??= message
+              abort.abort()
+            },
+            onLogLost: (message) => {
+              logLost ??= message
+              abort.abort()
+            },
+          },
+        })
+        if (typeof started === 'number') return started
+        base = started.base
+        seed = started.seed
+        between = (next) => started.between(next).pipe(Effect.tap((now) => Effect.sync(() => void (base = now.base))))
+      }
+
+      // A sentence with no entry is translated once, in one call over the file, and written back: the next run
+      // reads it. Entries are added and never pruned; the file is a person's.
+      let writeFailed = false
+      const translated = yield* translateMissing(
+        { model, modelName: STEP_MODEL, signal: abort.signal },
+        text.success,
+        parsed.useCases,
+        stepsRead.entries,
+      )
+      let entries = translated.entries
+      if (translated.calls > 0) {
+        const m = byModel.get(STEP_MODEL) ?? { calls: 0, usd: 0, unpriced: 0 }
+        m.calls += translated.calls
+        if (translated.costUsd === null) m.unpriced += translated.calls
+        else m.usd += translated.costUsd
+        byModel.set(STEP_MODEL, m)
+        // Two hand runs at once take turns on a lock file made with `wx`; inside it the file is read as it is now,
+        // the translations are laid over it, and the result is put in its place. An editor's save does not take the
+        // lock, so the file is taken aside for an instant by rename, what was taken is compared with what the merge
+        // was made over, and a difference is somebody's save that is put back and merged over. A failed save leaves
+        // the person's file where it was. A save is preserved unless an editor writes through a descriptor it opened
+        // before the rename: that save goes with the file taken aside, and is accepted (see `steps-file.ts`).
+        const lockPath = `${stepsPath}.lock`
+        const tmp = `${stepsPath}.${stamp}.tmp`
+        const saved = yield* Effect.gen(function* () {
+          let held = false
+          for (let attempt = 0; attempt < 50 && !held; attempt++) {
+            held = yield* Effect.tryPromise({
+              try: () => writeFile(lockPath, `${process.pid}\n`, { flag: 'wx' }),
+              catch: (e) => e,
+            }).pipe(
+              Effect.as(true),
+              Effect.catch((e) =>
+                (e as NodeJS.ErrnoException).code === 'EEXIST'
+                  ? Effect.sleep('100 millis').pipe(Effect.as(false))
+                  : Effect.fail(e),
+              ),
+            )
+          }
+          if (!held)
+            return yield* Effect.fail(new Error(`${lockPath} is held by another run; remove it if none is running`))
+          return yield* placeSteps({
+            stepsPath,
+            tmp,
+            aside: `${stepsPath}.${stamp}.aside`,
+            merge: (current) =>
+              settleWriteBack(parsed.useCases, fromCheckout ? stepsRead.entries : [], current, translated.entries),
+          }).pipe(
+            Effect.ensuring(
+              Effect.tryPromise({ try: () => rm(tmp, { force: true }), catch: (e) => e }).pipe(
+                Effect.ignore,
+                Effect.andThen(
+                  Effect.tryPromise({ try: () => rm(lockPath, { force: true }), catch: (e) => e }).pipe(Effect.ignore),
+                ),
+              ),
+            ),
+          )
+        }).pipe(Effect.result)
+        if (saved._tag === 'Failure') {
+          // The translation is not kept, so the next run pays for it again and `build` still lacks it: not a pass.
+          world.err(`cannot write ${stepsPath}: ${messageOf(saved.failure)}`)
+          writeFailed = true
+        } else entries = saved.success
+        for (const r of translated.refused) world.err(`${options.cases}:${r.line}: not translated: ${r.why}`)
+      }
+      const summary = yield* runCases(resolveSteps(parsed.useCases, entries), {
+        browser: browser.success,
+        model,
+        spent,
         stash: fsStash(realResults),
         write: fsResultWriter(results.success, options.cases),
         base,
         signal: abort.signal,
         runStamp: stamp,
+        ...(seed === undefined ? {} : { seed }),
         ...(between === undefined ? {} : { between }),
       })
 
@@ -505,10 +795,16 @@ export function verifyRun(
       }
       said()
       goneSaid()
+      const noSandbox = sandboxDown as string | null
+      if (gone === null && noSandbox !== null) world.err(`the seed could not be run: ${noSandbox}`)
+      const lost = logLost as string | null
+      if (gone === null && lost !== null)
+        world.err(`seeds.log could not be written, so the record of the seed is incomplete: ${lost}`)
       world.log(po.closing(spendLine(byModel, latencies), true))
       world.log(po.closing(`results: ${path}`))
+      if (existsSync(join(outDir, 'seeds.log'))) world.log(po.closing(`seeds.log: ${join(outDir, 'seeds.log')}`))
       world.log(renderNextColon(`npx allure serve ${path}`, po.ink))
-      if (gone !== null) return 2
+      if (gone !== null || writeFailed || noSandbox !== null || lost !== null) return 2
       return exitCodeOf(summary)
     }),
   )

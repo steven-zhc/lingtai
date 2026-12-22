@@ -401,7 +401,7 @@ params:
 
 先运行 create.sh 只建账户，挂在 `user` 参数指定的用户下，参数照 params 填（它用 $DATABASE_URL 执行 accounts.sql）；用户由 `needs` 里的 user seed 先造好，这里不建；用户不存在就以退出码 2 退出并说出该先跑 user seed。要带套餐时再运行 plans.sh。
 余额是"可用余额"，冻结金额用 frozen 参数，不要算进 balance。
-taken-if: curl -fb {run:dir}/cookies.txt http://127.0.0.1:{port:app}/api/accounts | jq -e '.[] | select(.user == "{param:user}" and .balance == {param:balance})'
+taken-if: curl -fb {run:dir}/cookies.txt http://127.0.0.1:{port:app}/api/accounts | jq -e --arg user "$user" --argjson balance "$balance" '.[] | select(.user == $user and .balance == $balance)'
 ```
 
 最后一行**怎么确认生效**是推荐写的，两种写法都行（12-06 定）：写成**命令**（`curl -b {run:dir}/cookies.txt http://127.0.0.1:{port:app}/api/me` 返回 seed-user、查库有这一行），Haiku 在 shell 里查；写成**页面上看到什么**（"打开 / 右上角是 seed-user"），系统装好 cookie 后在浏览器里查一次，结果拦流程。命令的写法便宜、稳定，也不受这张票改页面的影响，`write-seed` 推荐它。没生效**算红、买修复轮**（见 §十三 5f）：seed 在主分支上试过，分支上变的只有代码。

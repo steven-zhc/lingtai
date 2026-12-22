@@ -149,6 +149,15 @@ export interface DiscussionEvidence {
   ticketProblem: string | null
   /** What triage found for the current blocked wait, if its latest triage succeeded. */
   triage: Exclude<TriageResult, { _tag: 'TriageFailed' }> | null
+  /**
+   * Run ids in claim order; index + 1 is the attempt number the task page shows.
+   *
+   * It is the page's numbering by construction: the page numbers from
+   * `ticketState.claims` and this is `item.runs`, and `reduceTicket` appends to
+   * both in the same `TicketClaimed` branch, only for a run not seen before.
+   * Prompt material only — not recorded on `DiscussionAsked`.
+   */
+  runs: readonly string[]
   /** The log, oldest first, one line per event. */
   log: readonly string[]
   /**
@@ -277,6 +286,10 @@ export function buildBrief(input: {
 }): string {
   const { evidence } = input
   const index = renderIndex(evidence.refs)
+  const attemptLines =
+    evidence.runs.length === 0
+      ? ''
+      : `\n${evidence.runs.map((id, i) => `attempt ${i + 1} = ${id}`).join('\n')}\nThe run ids above are the attempt numbers; a branch name's \`attempt-N\` is not.`
 
   const ticket =
     evidence.ticket === null
@@ -343,7 +356,7 @@ This discussion uses no tools: do not run, read or write anything yourself. The 
 
 ## The work item
 
-${evidence.ticketId}${evidence.attempt === null ? '' : ` · the question is about attempt ${evidence.attempt}`}
+${evidence.ticketId}${evidence.attempt === null ? '' : ` · the question is about attempt ${evidence.attempt}`}${attemptLines}
 
 ## The ticket
 

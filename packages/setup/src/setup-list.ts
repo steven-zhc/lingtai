@@ -31,9 +31,13 @@ export interface WriteResult {
   pending?: true
 }
 
-/** The runner's view of the defaults, handed to `systemDefault`: `defaults` includes a switch already answered yes. */
+/**
+ * The runner's view of the defaults, handed to `systemDefault`: `defaults` includes a switch already answered yes,
+ * and `flag` is `--defaults` alone (#1922).
+ */
 export interface DefaultsMode {
   defaults: boolean
+  flag: boolean
   interactive: boolean
 }
 
@@ -191,8 +195,10 @@ export type Asker<C = unknown> = (decided: Decided<C>) => Effect.Effect<AskerAns
 export interface SetupInput<C = unknown> {
   /** False where there is no terminal. Never inferred from an asker answering nothing. */
   interactive: boolean
-  /** `--defaults`. */
+  /** `--defaults`, and nothing else. */
   defaults: boolean
+  /** The defaults switch was already answered yes earlier in this run; `defaults` stays the flag (#1922). */
+  switchedOn?: true
   flags: Readonly<Record<string, string>>
   askers: Readonly<Record<string, Asker<C>>>
   /** Said by the runner: a fault in what is in force, before it asks again. */
@@ -251,7 +257,7 @@ export function runSetupList<C extends object>(
     const deferred: SetupQuestion<C>[] = []
     let failedId: string | undefined
     const refuse = (refused: string): ListResult<C> => ({ refused, entries, deferred, failedId })
-    let defaults = input.defaults
+    let defaults = input.defaults || input.switchedOn === true
 
     for (const q of list) {
       failedId = q.id
@@ -344,7 +350,7 @@ export function runSetupList<C extends object>(
       const read =
         q.systemDefault === undefined || flag !== null
           ? null
-          : yield* q.systemDefault(ctx, { defaults, interactive: input.interactive })
+          : yield* q.systemDefault(ctx, { defaults, flag: input.defaults, interactive: input.interactive })
       const system = read !== null && typeof read === 'object' ? null : read
       const systemRefused = read !== null && typeof read === 'object' ? read.refused : null
       const inForceAnswer =

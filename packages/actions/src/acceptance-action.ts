@@ -1,5 +1,13 @@
 import { runtimeVersionOfEffect, type RunOutcome } from '@lingtai/agent'
-import { ANSWER_SCHEMAS, composePrompt, type CaseEdit, type PromptPart } from '@lingtai/domain'
+import {
+  ANSWER_SCHEMAS,
+  composePrompt,
+  useCasesOf,
+  type CaseEdit,
+  type PromptPart,
+  type TranslatedStep,
+  type UseCaseText,
+} from '@lingtai/domain'
 /**
  * The `acceptance:` action: **an agent writes the ticket's acceptance cases from its body, and it is committed
  * alone** (0132 §7, #1646).
@@ -11,7 +19,7 @@ import { ANSWER_SCHEMAS, composePrompt, type CaseEdit, type PromptPart } from '@
  * - **It never returns a `document` or a `locator`.** `designFrom` takes the last result that carries one, so a
  *   document here would replace the design note `implement` is briefed with. Its commit is its `head`, which is
  *   where the step's head then is.
- * - **The agent answers text and the action writes the file.** The reply is the cases; they are parsed (`parseCases`)
+ * - **The agent answers text and the action writes the file.** The reply is the cases; they are parsed (`parseSentences`)
  *   before anything is on disk, and only cases that parse are committed. Cases that do not are sent back once
  *   with the parser's refusals quoted, in a session of its own (`makeDraftAction`'s reason for a distinct id); still
  *   unparsable, it is `AnswerUnreadable`, which at `design` buys no round (`design` is not a `REFUSING_STEPS`).
@@ -27,14 +35,28 @@ import { ANSWER_SCHEMAS, composePrompt, type CaseEdit, type PromptPart } from '@
  */
 import { thePathForThisTicket } from '@lingtai/recipe'
 import {
-  parseCases,
+  CASE_WRITING_RULES,
+  currentEntries,
+  resolve,
+  unanchoredNegatives,
+  mergeEntries,
+  parseSentences,
   readSeeds,
+  readSteps,
+  entriesOf,
+  readTranslation,
+  stepsOf,
   SeedFiles,
-  STEP_TABLE,
-  type ParseResult,
+  sentenceHash,
+  stepsPathOf,
+  translationPrompt,
+  untranslatedOf,
+  writeSteps,
   type Refusal,
   type SeedFilesError,
-  type UseCase,
+  type SentenceParse,
+  type SentenceUseCase,
+  type StepEntry,
 } from '@lingtai/verify'
 import { Cause, Effect } from 'effect'
 
@@ -56,7 +78,9 @@ import {
   casesAnsweredSubject,
   casesReviewOf,
   casesRoundSubject,
+  quoteInBody,
   roundMessage,
+  type Mistranslated,
 } from './case-review.ts'
 import { boundedEvidence } from './command.ts'
 import type { KeptAnswer } from './file-action.ts'
@@ -84,6 +108,17 @@ export interface AcceptancePortDeps {
     readonly document: string
     /** The commit's subject, where it is not the plain one: a fix round's (#1714). */
     readonly message?: string
+    /** Files kept in the same commit: the translation beside the cases (0132 §2). */
+    /**
+     * The text the document was made over (`null`: no file). The keep writes only where the file still holds it,
+     * read at the write itself, so a save or a commit made since is refused rather than written over (#1820).
+     */
+    readonly over?: string | null
+    readonly also?: readonly {
+      readonly path: string
+      readonly document: string
+      readonly over?: string | null
+    }[]
   }): Effect.Effect<KeptAnswer>
   whoWrote(path: string): Effect.Effect<WhoWrote>
   /**
@@ -124,11 +159,28 @@ export interface AcceptancePortDeps {
 }
 
 /** What reading a round's already-committed change answers: it, none, or that it could not be read. */
-export type RoundChangeAnswer = { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null
+export type RoundChangeAnswer =
+  | { readonly edits: readonly CaseEdit[]; readonly note?: string }
+  | { readonly unreadable: string }
+  | null
 
 /** `AcceptancePortDeps` with promises, as every other kind's deps are handed to `actionPortDepsFrom`. */
 export interface AcceptanceActionDeps {
-  keep(spec: { readonly path: string; readonly document: string; readonly message?: string }): Promise<KeptAnswer>
+  keep(spec: {
+    readonly path: string
+    readonly document: string
+    readonly message?: string
+    /**
+     * The text the document was made over (`null`: no file). The keep writes only where the file still holds it,
+     * read at the write itself, so a save or a commit made since is refused rather than written over (#1820).
+     */
+    readonly over?: string | null
+    readonly also?: readonly {
+      readonly path: string
+      readonly document: string
+      readonly over?: string | null
+    }[]
+  }): Promise<KeptAnswer>
   whoWrote(path: string): Promise<WhoWrote>
   roundChange?(path: string, round: number, answered?: string): Promise<RoundChangeAnswer>
   read(path: string): Promise<string | null>
@@ -240,6 +292,8 @@ ${
     : `The project keeps no example at its \`verify.example\`, so this is Lingtai's generic one. Follow its format exactly, and take the routes from the ticket and the design note, not from here:\n\n\`\`\`\n${example.text}\n\`\`\``
 }
 
+The example's own \`# \` title line is not part of the format: do not copy it. Your cases start at their first \`## \` use case.
+
 ## What to write
 
 One use case for each thing the ticket's "Use cases" section describes, or, where it has none, for each thing its
@@ -247,7 +301,13 @@ One use case for each thing the ticket's "Use cases" section describes, or, wher
 
 ${seedsSection(seeds)}
 
-Take the routes for the \`do: open /path\` lines from the ticket and the design note, and invent none they do not name.
+Write every step as one plain sentence in a \`- \` list item (only \`given:\` keeps its word): complete and unambiguous, the
+way a person would say it, naming what the page shows or does not show. You do not choose how a step is run: Lingtai
+translates each sentence into a runnable step, an action, a value compared by code or a question about the screen.
+Take the routes for the pages you open from the ticket and the design note, and invent none they do not name.
+
+${CASE_WRITING_RULES}
+
 **Derive each expected value from the ticket**, never from an implementation: you have none to read, and a value
 copied from the code the author is writing would only prove the code agrees with itself.
 
@@ -298,11 +358,11 @@ const missingTestData = (description: string, ref: string | number): string =>
   `missing test data: ${description}. Add a seed (\`lingtai seed write "…"\`, then \`lingtai seed merge <name>\`) and run \`lingtai requeue #${ref}\`.`
 
 /**
- * \`parseCases\`, and every \`given:\` held to the seeds the project has (#1700). A \`missing-seed\` fence anywhere in
+ * \`parseSentences\`, and every \`given:\` held to the seeds the project has (#1700). A \`missing-seed\` fence anywhere in
  * the answer is refused too: the parser skips lines it does not know, so the cases would be committed with it.
  */
-export function parseAgainst(cases: string, names: readonly string[]): ParseResult {
-  const parsed = parseCases(cases)
+export function parseAgainst(cases: string, names: readonly string[]): SentenceParse {
+  const parsed = parseSentences(cases)
   const refusals: Refusal[] = parsed.ok ? [] : [...parsed.refusals]
   cases.split('\n').forEach((l, i) => {
     if (/^\s*```missing-seed/.test(l)) {
@@ -368,6 +428,24 @@ export function casesTextOf(document: string): string {
   return fenced !== null && !fenced[1]!.includes('\n```') ? fenced[1]! : document.trim()
 }
 
+/**
+ * The example's own `# ` title is not part of its format: an answer that copies it as line 1 has it dropped,
+ * with the blank lines after it, before anything is parsed, so every line number is the committed one.
+ */
+export function withoutExampleTitle(cases: string, exampleText: string): string {
+  const title = exampleText
+    .split('\n')
+    .find((l) => l.trim() !== '')
+    ?.trim()
+  if (title === undefined || !title.startsWith('# ')) return cases
+  const lines = cases.split('\n')
+  const at = lines.findIndex((l) => l.trim() !== '')
+  if (at === -1 || lines[at]!.trim() !== title) return cases
+  let next = at + 1
+  while (next < lines.length && lines[next]!.trim() === '') next++
+  return lines.slice(next).join('\n')
+}
+
 /** Why a `no-cases` answer was refused: said of the ticket's own mode, and a `brief` one is told what is missing. */
 const noDecline = (brief: boolean): string =>
   brief
@@ -383,6 +461,97 @@ function refusalsText(refusals: readonly { line: number | null; text: string; re
     .join('\n')
 }
 
+/** A claim of a ticket's use case that no step of the cases checks (#1885). */
+export type Uncovered = { readonly title: string; readonly claim: string }
+
+/** The coverage call's result: the claims no step checks, or why the call could not say. */
+export type CoverResult =
+  | { readonly ok: true; readonly uncovered: readonly Uncovered[]; readonly spent: ActionSpent | null }
+  | { readonly ok: false; readonly why: string; readonly spent: ActionSpent | null }
+
+const COVERAGE_REASON =
+  "the use case says this and no step checks it: check it among the case's own rows, or ask it as a look:"
+
+/** What the send-back quotes: the claim, with no line (it is about the file, not one line of it). */
+export const coverageRefusals = (uncovered: readonly Uncovered[]): Refusal[] =>
+  uncovered.map((u) => ({ line: null, text: u.claim, reason: COVERAGE_REASON }))
+
+/** The prompt of the coverage call: which steps check each claim of each use case. */
+export function coveragePrompt(useCases: readonly UseCaseText[], numberedCases: string): string {
+  const entries = useCases.map((u) => `### ${u.title}\n${u.text}`).join('\n\n')
+  return [
+    "You check that a file of acceptance cases still checks everything a ticket's use cases say. You change nothing.",
+    '',
+    "The ticket's use cases:",
+    '',
+    entries,
+    '',
+    'The cases file, each line numbered:',
+    '',
+    numberedCases,
+    '',
+    'For each use case, list its claims: each thing its text says that a page could show or do, as a phrase copied',
+    "word for word from that use case's text. For each claim list the numbers of the lines whose steps check it.",
+    '',
+    '- A `look:` line counts as checking a claim.',
+    '- A `given:` line sets up state and checks nothing: never list it.',
+    '- A claim no line checks has an empty `lines`.',
+    '- Be lenient: a line that is about the claim, even loosely, checks it.',
+    '',
+    'Answer through the schema and nothing else.',
+  ].join('\n')
+}
+
+/**
+ * The claims of the answer that no step checks, or `null` where it cannot be read. **The code reads, not the model**: a
+ * claim counts only if it is found in its own use case's text, and a line counts only if it is the line of a step that
+ * is not a `given:`.
+ */
+export function readCoverage(
+  structured: unknown,
+  useCases: readonly UseCaseText[],
+  checkingLines: ReadonlySet<number>,
+): Uncovered[] | null {
+  if (typeof structured !== 'object' || structured === null) return null
+  const answered = (structured as { useCases?: unknown }).useCases
+  if (!Array.isArray(answered)) return null
+  const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
+  const out: Uncovered[] = []
+  const seen = new Set<string>()
+  // **A use case the answer did not assess is not a use case that is covered**: it counts only once an entry of its own
+  // lists a claim found in its text. An empty answer, or an omitted entry, is an answer the check cannot read.
+  const assessed = new Set<UseCaseText>()
+  for (const entry of answered as unknown[]) {
+    if (typeof entry !== 'object' || entry === null) return null
+    const { title, claims } = entry as { title?: unknown; claims?: unknown }
+    if (typeof title !== 'string' || !Array.isArray(claims)) return null
+    const ticket = useCases.find((u) => norm(u.title) === norm(title))
+    if (ticket === undefined) continue
+    for (const c of claims as unknown[]) {
+      if (typeof c !== 'object' || c === null) return null
+      const { claim, lines } = c as { claim?: unknown; lines?: unknown }
+      if (typeof claim !== 'string' || !Array.isArray(lines)) return null
+      if (!quoteInBody(ticket.text, claim)) continue
+      assessed.add(ticket)
+      if ((lines as unknown[]).some((l) => typeof l === 'number' && checkingLines.has(l))) continue
+      const key = `${ticket.title}\u0000${norm(claim)}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({ title: ticket.title, claim: claim.replace(/\s+/g, ' ').trim() })
+    }
+  }
+  if (useCases.some((u) => !assessed.has(u))) return null
+  return out
+}
+
+/** What the action says of coverage: one line per unchecked claim, or that the check could not run, or nothing. */
+export function coverageNote(result: CoverResult | null): string | null {
+  if (result === null) return null
+  if (!result.ok) return `the coverage check could not run: ${result.why}`
+  if (result.uncovered.length === 0) return null
+  return result.uncovered.map((u) => `use case "${u.title}": "${u.claim}" has no step`).join('\n')
+}
+
 /** Two runs' spend as one. */
 function sumSpent(first: ActionSpent, second: ActionSpent | undefined): ActionSpent {
   if (second === undefined) return first
@@ -396,52 +565,33 @@ function sumSpent(first: ActionSpent, second: ActionSpent | undefined): ActionSp
 }
 
 /**
- * The cases check's answer (#1713), validated here and not trusted to the schema: `{ refused: [{ line, why }] }`
- * where every `line` is a step line of the cases. Anything else is `null`, which is *check skipped* — a model that
- * names a heading or a blank line has misread the file, and a misreading must not block.
+ * The form check's prompt (#1713, 0132 §2): it translates the requested sentences and refuses the ones that are not one
+ * step, in the one call. `translationPrompt` is `@lingtai/verify`'s, so `lingtai verify run` asks the same.
  */
-export function casesCheckOf(
-  structured: unknown,
-  stepLines: ReadonlySet<number>,
-): { readonly line: number; readonly why: string }[] | null {
-  if (typeof structured !== 'object' || structured === null) return null
-  const refused = (structured as { refused?: unknown }).refused
-  if (!Array.isArray(refused)) return null
-  if (Object.keys(structured).some((k) => k !== 'refused')) return null
-  const out: { line: number; why: string }[] = []
-  for (const r of refused) {
-    if (typeof r !== 'object' || r === null || Array.isArray(r)) return null
-    if (Object.keys(r).some((k) => k !== 'line' && k !== 'why')) return null
-    const { line, why } = r as { line?: unknown; why?: unknown }
-    if (typeof line !== 'number' || !Number.isInteger(line) || !stepLines.has(line)) return null
-    if (typeof why !== 'string' || why.trim() === '') return null
-    out.push({ line, why: why.trim() })
-  }
-  return out
-}
+export const casesCheckPrompt = translationPrompt
 
-/** What the small model is asked: form, not truth. */
-export const casesCheckPrompt = (numbered: string): string =>
-  `You check acceptance cases for FORM only. A runner executes each step; it can do only these forms:
-
-${STEP_TABLE}
-
-For every step line below, decide whether the runner can do it as written. Name a line when its \`do:\` is not one action on
-one element of the page (a window size, key chord, scroll, hover, second tab, upload, shell command, reading source), when
-a \`check:\` reads something that is not on the page, or when a \`look:\` is not a question about the screen. Nothing the
-table lacks may be written into a \`do:\` in words. For each, say in \`why\` which form would do it, or that there is none.
-
-Do NOT judge whether an expected value is right, do not add or remove steps, and do not rewrite anything. Only name lines.
-Lines are numbered as in the file. Answer \`{"refused": []}\` when every step is one the runner can do.
-
-${numbered}
-`
+/** The form check's answer, validated (`@lingtai/verify`'s reader, which `lingtai verify run` shares). */
+export const translationOf = readTranslation
 
 /**
  * What the cases agent is handed after a red `verify:` (#1714): the ticket, the cases as they stand, what `verify:`
  * printed (the failing steps, the model's reason, the screenshot's path) and the fixer's objection. Never the diff.
  */
-export function casesReviewText(issue: ReviewIssue, current: string, printed: string, disputed: string | null): string {
+export function casesReviewText(
+  issue: ReviewIssue,
+  current: string,
+  printed: string,
+  disputed: string | null,
+  entries: readonly StepEntry[] = [],
+): string {
+  const byHash = new Map(entries.map((e) => [e.hash, e]))
+  const translations = current
+    .split('\n')
+    .flatMap((l, i) => {
+      const e = byHash.get(sentenceHash(l))
+      return e === undefined ? [] : stepsOf(e).map((t) => `${i + 1}: ${t}`)
+    })
+    .join('\n')
   const numbered = current
     .split('\n')
     .map((l, i) => `${i + 1}: ${l}`)
@@ -451,15 +601,24 @@ export function casesReviewText(issue: ReviewIssue, current: string, printed: st
 You wrote the acceptance cases for this ticket from its body below. A step of them just failed when the runner ran
 the built change, and the fixer is changing the code. **Your question is only whether the cases are wrong.**
 
-Answer \`{"answer": "stand", "why": "...", "edits": []}\` when the cases are right and the code is what is wrong. This is
+Answer \`{"answer": "stand", "why": "...", "edits": [], "mistranslated": []}\` when the cases are right and the code is what is wrong. This is
 the usual answer. A failing step is a fault in the code until the ticket itself says otherwise.
 
-Answer \`{"answer": "change", "why": "", "edits": [...]}\` when a step asks for something the ticket does not say, or
+Answer \`{"answer": "change", "why": "", "edits": [...], "mistranslated": []}\` when a step asks for something the ticket does not say, or
 something the runner cannot do. Each edit is \`{"line": N, "now": "...", "quote": "..."}\`: line N of the cases as
-numbered below, what it is now (empty removes it; several lines are allowed), and **\`quote\`, a sentence of the ticket
+numbered below, what it is now (empty removes it, but every claim of the use case keeps a step: an edit that removes the only step for a
+claim replaces it, by a check over the case's own rows or a \`look:\`, quoting the same ticket sentence; several lines are
+allowed), and **\`quote\`, a sentence of the ticket
 body, copied word for word, which is why the line changes**. An edit whose quotation is not in the ticket is
 refused, and one refused edit refuses them all. Never change a line to describe what was built: the ticket is the only
 reason a case changes.
+
+${CASE_WRITING_RULES}
+
+Answer \`{"answer": "retranslate", "why": "...", "edits": [], "mistranslated": [...]}\` when a sentence is right and **the step
+it was translated to is wrong** (below: the runner runs those steps, not the sentences). Each is \`{"line": N, "why": "...",
+"quote": "..."}\`: the line, what is wrong with its step, and \`quote\`, the sentence of the ticket body, copied word for
+word, that the step fails to carry. The sentence is left as it is and is translated again, told why.
 
 ## The ticket
 
@@ -468,6 +627,10 @@ ${BODY_SLOT}
 ## The cases as they stand
 
 ${numbered}
+
+## How each sentence was translated
+
+${translations === '' ? '(none)' : translations}
 
 ## What \`verify:\` printed
 
@@ -490,11 +653,15 @@ export function casesAnsweredText(issue: ReviewIssue, current: string, section: 
 A person answered a question about the acceptance cases for this ticket, and the answer changes them. **Change the cases
 to the answer.** The answer binds: it is the person's decision, and it is not yours to weigh.
 
-Answer \`{"answer": "change", "why": "", "edits": [...]}\`. Each edit is \`{"line": N, "now": "...", "quote": "..."}\`: line N
-of the cases as numbered below, what it is now (empty removes it; several lines are allowed), and **\`quote\`, a
+Answer \`{"answer": "change", "why": "", "edits": [...], "mistranslated": []}\`. Each edit is \`{"line": N, "now": "...", "quote": "..."}\`: line N
+of the cases as numbered below, what it is now (empty removes it, but a claim of the use case is dropped only where the answer drops it: an edit that
+removes the only step for any other claim replaces it, by a check over the case's own rows or a \`look:\`, quoting the
+answer; several lines are allowed), and **\`quote\`, a
 sentence of the person's answer below, copied word for word, which is why the line changes**. An edit whose quotation is
 not in the answer is refused, even if it is in the ticket, and one refused edit refuses them all. \`stand\` is not an
 answer here: the cases change to what was answered.
+
+${CASE_WRITING_RULES}
 
 ## The person's answer
 
@@ -510,6 +677,10 @@ ${BODY_SLOT}
 ${numbered}
 `
 }
+
+/** The committed translation as the log records it, for the PR body. */
+const translatedOf = (entries: readonly StepEntry[]): TranslatedStep[] =>
+  entries.flatMap((e) => stepsOf(e).map((step) => ({ sentence: e.sentence, step })))
 
 const noRun = (why: string): RunOutcome => ({
   exitCode: null,
@@ -560,6 +731,24 @@ export function makeAcceptanceAction(
         /** A person's answer that changes the cases is applied by this agent alone (#1812): the review's edit format, its own prompt. */
         const answeredCases = context.redo?.answeredCases === true
 
+        /**
+         * What the branch holds as the translation now, for a recovered commit to record. An empty translation is
+         * recorded as empty (the round removed every sentence), and a file that cannot be read is not recorded as
+         * anything: every commit writes the file, so a missing or unreadable one is a failed read, and the earlier
+         * visit's translation must not stand for it.
+         */
+        const committedTranslation = Effect.gen(function* () {
+          const text = yield* deps.read(stepsPathOf(path))
+          if (text === null) return { unreadable: 'the file could not be read' } as const
+          const read = readSteps(text)
+          if (!read.ok) return { unreadable: read.reason } as const
+          // Only the sentences the cases carry: an entry left in the file for one edited away is not what runs.
+          const casesText = yield* deps.read(path)
+          if (casesText === null) return { unreadable: 'the cases could not be read' } as const
+          const current = currentEntries(casesText, text)
+          if (current === null) return { unreadable: 'the cases could not be parsed' } as const
+          return { translated: translatedOf(current) } as const
+        })
         // **This round's change may already be on the branch**, committed by a run that stopped before its step ended
         // (#1714): it is recorded now, from the commit, whoever has committed cases since and whatever `whoWrote` says,
         // rather than reviewed again over the cases it changed or dropped from the PR.
@@ -574,11 +763,22 @@ export function makeAcceptanceAction(
             }
           }
           if (already !== null) {
+            const kept = yield* committedTranslation
+            if ('unreadable' in kept) {
+              return {
+                verdict: 'did-not-finish',
+                evidence: `the translation this round already committed beside \`${path}\` could not be read, so it was not recorded: ${kept.unreadable}`,
+                findings: [],
+              }
+            }
             return {
               verdict: 'passed',
-              evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them`,
+              evidence: boundedEvidence(
+                `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them${already.note === undefined ? '' : `\n${already.note}`}`,
+              ),
               findings: [],
               reviewed: { round, answer: { _tag: 'change', edits: [...already.edits] } },
+              translated: kept.translated,
               // No `head`: the round's commit is history, and a fixer resumed after it has committed on top. The
               // step's head is the worktree's, which `headFrom` reads off the later actions.
             }
@@ -598,10 +798,21 @@ export function makeAcceptanceAction(
             }
           }
           if (already !== null) {
+            const kept = yield* committedTranslation
+            if ('unreadable' in kept) {
+              return {
+                verdict: 'did-not-finish',
+                evidence: `the translation the answer ${answerKey} already committed beside \`${path}\` could not be read, so it was not recorded: ${kept.unreadable}`,
+                findings: [],
+              }
+            }
             return {
               verdict: 'passed',
-              evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} to the answer ${answerKey}, and committed them`,
+              evidence: boundedEvidence(
+                `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} to the answer ${answerKey}, and committed them${already.note === undefined ? '' : `\n${already.note}`}`,
+              ),
               findings: [],
+              translated: kept.translated,
             }
           }
         }
@@ -714,10 +925,42 @@ export function makeAcceptanceAction(
             }
           })
 
-        // One small-model check of form (#1713). Interrupts propagate; every other failure is a skip.
-        const checkCases = (id: string, text: string, useCases: readonly UseCase[]) =>
+        // One small-model call (#1713, 0132 §2): it refuses the lines that are not one step and **translates** the
+        // requested ones, and the translation is what is committed beside the cases. Interrupts propagate. **Any other
+        // failure is `ok: false` and no longer a skip**: cases committed with no translation would fail every step at
+        // `build`, a fix round that cannot fix anything.
+        const checkCases = (
+          id: string,
+          text: string,
+          useCases: readonly SentenceUseCase[],
+          requested: readonly number[],
+          notes: ReadonlyMap<number, string> = new Map(),
+          // What the caller merges the answer into: the anchor rule runs over the whole merged file, not the asked lines.
+          existing: readonly StepEntry[] = [],
+        ) =>
           Effect.gen(function* () {
-            const stepLines = new Set(useCases.flatMap((u) => u.steps.map((st) => st.line)))
+            const sentenceAt = new Map(
+              useCases.flatMap((u) =>
+                u.steps.flatMap((st) => (st.kind === 'sentence' ? [[st.line, st.sentence]] : [])),
+              ),
+            )
+            const stepLines = new Set(sentenceAt.keys())
+            if (requested.length === 0) {
+              // Nothing to translate, but an edit that removed an anchor still leaves a negative with none.
+              const bare = unanchoredNegatives(resolve(useCases, mergeEntries(useCases, existing, [], true))).map(
+                (u): Refusal => ({
+                  line: u.line,
+                  text: (text.split(/\r?\n/)[u.line - 1] ?? '').trim(),
+                  reason: u.why,
+                }),
+              )
+              return {
+                ok: true as const,
+                refused: bare.length === 0 ? null : bare,
+                added: [] as StepEntry[],
+                spent: null,
+              }
+            }
             const numbered = text
               .split(/\r?\n/)
               .map((l, i) => `${i + 1}: ${l}`)
@@ -727,7 +970,7 @@ export function makeAcceptanceAction(
                 ...(context.signal === undefined ? {} : { signal: context.signal }),
                 runId: id,
                 cwd,
-                prompt: casesCheckPrompt(numbered),
+                prompt: casesCheckPrompt(numbered, requested, notes),
                 model: deps.checkModel,
                 settingsPath: agent.settingsPath,
                 // The check keeps the runtime's tools, so it runs in the same containment the cases agent does.
@@ -752,26 +995,147 @@ export function makeAcceptanceAction(
               )
             const spentHere = spentOf(outcome, agent.runtime)
             if (outcome.failure !== null) {
-              return { refused: null, skip: `${outcome.failure.kind}: ${outcome.failure.detail}`, spent: spentHere }
+              return {
+                ok: false as const,
+                why: `${outcome.failure.kind}: ${outcome.failure.detail}`,
+                spent: spentHere,
+              }
             }
-            const refused = casesCheckOf(outcome.structured, stepLines)
-            if (refused === null) {
-              return { refused: null, skip: 'the answer was not one the check reads', spent: spentHere }
-            }
+            const read = readTranslation(outcome.structured, stepLines, requested, sentenceAt)
             const lines = text.split(/\r?\n/)
+            if (read === null) {
+              const asked = requested.map((n) => `line ${n}: ${(lines[n - 1] ?? '').trim()}`).join('; ')
+              return {
+                ok: false as const,
+                why: `the answer was not one the check reads (lines asked: ${asked})`,
+                spent: spentHere,
+              }
+            }
+            const added = entriesOf(read, sentenceAt)
+            const modelRefused = read.refused.map((r): Refusal => ({
+              line: r.line,
+              text: (lines[r.line - 1] ?? '').trim(),
+              reason: r.why,
+            }))
+            // A negative with nothing positive before it is code's to refuse (0132 §2): the model only sees asked lines.
+            const anchorRefused = unanchoredNegatives(
+              resolve(useCases, mergeEntries(useCases, existing, added, true)),
+            ).map((u): Refusal => ({ line: u.line, text: (lines[u.line - 1] ?? '').trim(), reason: u.why }))
+            const refused = [
+              ...modelRefused,
+              ...anchorRefused.filter((a) => !modelRefused.some((m) => m.line === a.line)),
+            ]
             return {
-              refused:
-                refused.length === 0
-                  ? null
-                  : refused.map((r): Refusal => ({
-                      line: r.line,
-                      text: (lines[r.line - 1] ?? '').trim(),
-                      reason: r.why,
-                    })),
-              skip: null,
-              spent: spentHere,
+              ok: true as const,
+              refused: refused.length === 0 ? null : refused,
+              added,
+              spent: spentHere as ActionSpent | null,
             }
           })
+        /** The ticket's `## Use cases` as it is now (never `deps.brief`, which a label can set): none means no coverage call. */
+        const ticketUseCases = useCasesOf(issue.body)
+        // One small-model call beside the form check (#1885): which steps check each claim of the ticket's use cases.
+        // It never fails the cases: an interrupt propagates as the form check's does, any other failure is `ok: false`
+        // and is said in the evidence. `null` is no call, where the ticket has no use cases.
+        // **A cancelled run commits nothing** (#1885): a runtime reports an abort as an outcome and not as an interrupt,
+        // so where the caller's signal has fired the step is interrupted here, as a pause or a drain is.
+        const stopIfAborted = Effect.suspend(() => (context.signal?.aborted === true ? Effect.interrupt : Effect.void))
+        const coverCases = (id: string, text: string, useCases: readonly SentenceUseCase[]) =>
+          Effect.gen(function* () {
+            if (ticketUseCases === null) return null
+            const numbered = text
+              .split(/\r?\n/)
+              .map((l, i) => `${i + 1}: ${l}`)
+              .join('\n')
+            const outcome = yield* agent.runtime
+              .run({
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+                runId: id,
+                cwd,
+                prompt: coveragePrompt(ticketUseCases, numbered),
+                model: deps.checkModel,
+                settingsPath: agent.settingsPath,
+                ...(agent.sandboxFor === undefined
+                  ? {}
+                  : yield* agent.sandboxFor(id, cwd, {
+                      step: STEP,
+                      action: spec.name,
+                      runtime: agent.runtime.capabilities.id,
+                    })),
+                log: context.log,
+                env: context.env,
+                outputSchema: ANSWER_SCHEMAS.coverage(),
+                limits: { wallMs: 120_000, usd: 0.5 },
+              })
+              .pipe(
+                Effect.catchCause((cause): Effect.Effect<RunOutcome> => {
+                  if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause as Cause.Cause<never>)
+                  return Effect.succeed(noRun(messageOfCause(cause)))
+                }),
+              )
+            const spentHere = spentOf(outcome, agent.runtime)
+            if (outcome.failure?.kind === 'aborted') return yield* Effect.interrupt
+            yield* stopIfAborted
+            if (outcome.failure !== null) {
+              return {
+                ok: false as const,
+                why: `${outcome.failure.kind}: ${outcome.failure.detail}`,
+                spent: spentHere as ActionSpent | null,
+              }
+            }
+            const checking = new Set(
+              useCases.flatMap((u) => u.steps.flatMap((st) => (st.kind === 'sentence' ? [st.line] : []))),
+            )
+            const uncovered = readCoverage(outcome.structured, ticketUseCases, checking)
+            if (uncovered === null) {
+              return {
+                ok: false as const,
+                why: 'the answer was not one the check reads, or did not assess every use case',
+                spent: spentHere as ActionSpent | null,
+              }
+            }
+            return { ok: true as const, uncovered, spent: spentHere as ActionSpent | null }
+          })
+        /** Every sentence line of the cases: what a first writing asks the check to translate. */
+        const allSentenceLines = (useCases: readonly SentenceUseCase[]): number[] =>
+          useCases.flatMap((u) => u.steps.flatMap((st) => (st.kind === 'sentence' ? [st.line] : [])))
+        const stepsPath = stepsPathOf(path)
+        /** The translation already committed beside the cases; absent or unreadable is none, and is translated again. */
+        let stepsSeen: string | null = null
+        let stepsRead = false
+        // **Read once, before any decision is made over it**: every later call answers from that read. The baseline a keep
+        // compares against must be what the entries were made over; a read taken after the review's answer would adopt a
+        // person's intervening correction as that baseline and write over it (#1820).
+        const existingSteps = Effect.gen(function* () {
+          if (!stepsRead) {
+            stepsSeen = yield* deps.read(stepsPath)
+            stepsRead = true
+          }
+          const read = readSteps(stepsSeen)
+          return read.ok ? read.entries : []
+        })
+        /**
+         * Whether the translation file is no longer what the entries about to be written were made over. Every keep
+         * writes that whole file, so a save made to it since (a person's correction, committed or not) is lost by
+         * writing; ownership of the cases alone does not say so (#1820). This is the early refusal, before the keep is
+         * asked; the keep itself compares again at its write (`over`), which is where the window is narrowest.
+         */
+        const stepsMoved = Effect.gen(function* () {
+          return (yield* deps.read(stepsPath)) !== stepsSeen
+        })
+        const stepsMovedResult = (spentHere: ActionSpent): ActionResult => ({
+          verdict: 'did-not-finish',
+          evidence: `\`${stepsPath}\` was changed while the cases were being checked, so nothing was written over it; run again`,
+          findings: [],
+          spent: spentHere,
+        })
+        const addSpent = (a: ActionSpent, b: ActionSpent | null): ActionSpent => (b === null ? a : sumSpent(a, b))
+        const notFinished = (why: string, spentHere: ActionSpent): ActionResult => ({
+          verdict: 'did-not-finish',
+          evidence: `the cases for #${issue.ref} were not committed: the form check could not translate them (${why})`,
+          findings: [],
+          spent: spentHere,
+        })
 
         // **After a red `verify:` this is the cases agent's review, not a first writing** (#1714): it answers *the
         // cases stand* or the lines it changes, each quoting the ticket, and only that.
@@ -794,11 +1158,11 @@ export function makeAcceptanceAction(
           /** What an edit's quotation must be found in: the answer's section where a person's answer is applied. */
           const quoted = section ?? issue.body
           /** The prompt of the review, or of the answer (#1812), over the cases as they stand. */
-          const promptOf = (i: ReviewIssue, now: string): string =>
+          const promptOf = (i: ReviewIssue, now: string, translated: readonly StepEntry[]): string =>
             section !== null
               ? casesAnsweredText(i, now, section)
-              : casesReviewText(i, now, context.again?.printed?.detail ?? '', context.disputed ?? null)
-          const stands = (why: string, spentHere?: ActionSpent): ActionResult =>
+              : casesReviewText(i, now, context.again?.printed?.detail ?? '', context.disputed ?? null, translated)
+          const stands = (why: string, spentHere?: ActionSpent, byTheAgent = false): ActionResult =>
             answeredCases
               ? {
                   // Not a pass and not a fixer's loop: the person is told the answer was not applied, and why (#1812).
@@ -813,28 +1177,41 @@ export function makeAcceptanceAction(
                   },
                   ...(spentHere === undefined ? {} : { spent: spentHere }),
                 }
-              : standsInRound(why, spentHere)
-          const standsInRound = (why: string, spentHere?: ActionSpent): ActionResult => ({
+              : standsInRound(why, spentHere, byTheAgent)
+          // `disputed` only where the cases agent itself answered `stand` (#1827): a person's cases, an unreadable reply and a
+          // refused or empty change record a `stand` too, and none of those is an agent objecting to its line.
+          const standsInRound = (why: string, spentHere?: ActionSpent, byTheAgent = false): ActionResult => ({
             verdict: 'passed',
             evidence: `the cases for #${issue.ref} stand in round ${round}: ${why}`,
             findings: [],
-            reviewed: { round, answer: { _tag: 'stand', why } },
+            reviewed: { round, answer: { _tag: 'stand', why, ...(byTheAgent ? { disputed: true as const } : {}) } },
             ...(spentHere === undefined ? {} : { spent: spentHere }),
           })
           const changed = (
             edits: readonly CaseEdit[],
             head: string | undefined,
+            entries: readonly StepEntry[],
             spentHere?: ActionSpent,
+            note?: string | null,
           ): ActionResult => ({
             verdict: 'passed',
-            evidence: `changed ${edits.length} line${edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} ${answeredCases ? `to the answer ${answerKey}` : `in round ${round}, each quoting the ticket`}, and committed them`,
+            evidence: boundedEvidence(
+              `changed ${edits.length} line${edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} ${answeredCases ? `to the answer ${answerKey}` : `in round ${round}, each quoting the ticket`}, and committed them${note == null ? '' : `\n${note}`}`,
+            ),
             findings: [],
             ...(answeredCases ? {} : { reviewed: { round, answer: { _tag: 'change' as const, edits: [...edits] } } }),
+            translated: translatedOf(entries),
             ...(spentHere === undefined ? {} : { spent: spentHere }),
             ...(head === undefined ? {} : { head }),
           })
           /** Commits the changed cases alone under the round's subject, where nobody else has written them meanwhile. */
-          const keepEdits = (text: string, edits: readonly CaseEdit[], spentHere: ActionSpent) =>
+          const keepEdits = (
+            text: string,
+            edits: readonly CaseEdit[],
+            spentHere: ActionSpent,
+            entries: readonly StepEntry[],
+            note: string | null = null,
+          ) =>
             Effect.gen(function* () {
               const after = yield* deps.whoWrote(path)
               if (after._tag === 'unreadable') {
@@ -846,12 +1223,16 @@ export function makeAcceptanceAction(
                 } satisfies ActionResult
               }
               if (after._tag === 'a-person') return stands('a person committed cases meanwhile', spentHere)
+              if (yield* stepsMoved) return stepsMovedResult(spentHere)
               const kept = yield* deps.keep({
                 path,
                 document: text,
+                over: current,
+                also: [{ path: stepsPath, document: writeSteps(entries), over: stepsSeen }],
                 message: roundMessage(
                   answeredCases ? casesAnsweredSubject(issue.ref, answerKey) : casesRoundSubject(issue.ref, round),
                   edits,
+                  note,
                 ),
               })
               if ('notKept' in kept) {
@@ -862,7 +1243,7 @@ export function makeAcceptanceAction(
                   spent: spentHere,
                 } satisfies ActionResult
               }
-              return changed(edits, kept.head, spentHere)
+              return changed(edits, kept.head, entries, spentHere, note)
             })
           const current = yield* deps.read(path)
           if (current === null) {
@@ -874,12 +1255,88 @@ export function makeAcceptanceAction(
           }
           /** An edit that leaves the file as it is changes nothing: it is neither committed nor reported as a change. */
           const leavesAsIs = (text: string): boolean => text.trimEnd() === current.trimEnd()
+          const readSeedNames = readSeeds(deps.seeds).pipe(
+            Effect.provideService(SeedFiles, deps.seedFiles),
+            Effect.map((r) => ({ ok: true as const, names: r.seeds.map((sd) => sd.name) })),
+            Effect.catch((e) => Effect.succeed({ ok: false as const, said: e.message })),
+          )
+          /**
+           * The sentences are right and their translations are wrong: those entries are dropped and the lines are
+           * translated again, told why, and the translation alone is committed (the cases are not touched).
+           */
+          const retranslate = (lines: readonly Mistranslated[], spentHere: ActionSpent, id: string) =>
+            Effect.gen(function* () {
+              if (answeredCases) {
+                return stands(
+                  "the cases agent answered retranslate, which is not a reply to a person's answer",
+                  spentHere,
+                )
+              }
+              const names = yield* readSeedNames
+              if (!names.ok) {
+                return {
+                  verdict: 'did-not-finish',
+                  evidence: `the seeds under \`${deps.seeds}\` could not be read (${names.said}), so the translations were not checked`,
+                  findings: [],
+                  spent: spentHere,
+                } satisfies ActionResult
+              }
+              const now = parseAgainst(current, names.names)
+              if (!now.ok)
+                return stands(`the cases as they stand do not parse: ${refusalsText(now.refusals)}`, spentHere)
+              const sentenceAt = new Map(
+                now.useCases.flatMap((u) =>
+                  u.steps.flatMap((st) => (st.kind === 'sentence' ? [[st.line, st.sentence] as const] : [])),
+                ),
+              )
+              for (const m of lines) {
+                if (!sentenceAt.has(m.line)) return stands(`line ${m.line} is not a sentence of the cases`, spentHere)
+                if (!quoteInBody(quoted, m.quote)) {
+                  return stands(
+                    `the change to line ${m.line} quotes a sentence that is not in the ticket: "${m.quote}"`,
+                    spentHere,
+                  )
+                }
+              }
+              const before = yield* existingSteps
+              const hashes = new Set(lines.map((m) => sentenceHash(sentenceAt.get(m.line)!)))
+              const requested = [...sentenceAt]
+                .filter(([, sentence]) => hashes.has(sentenceHash(sentence)))
+                .map(([l]) => l)
+              const c = yield* checkCases(
+                rerunId(`${id}:check`, context),
+                current,
+                now.useCases,
+                requested,
+                new Map(lines.map((m) => [m.line, m.why])),
+                before.filter((e) => !hashes.has(e.hash)),
+              )
+              spentHere = addSpent(spentHere, c.spent)
+              if (!c.ok) return notFinished(c.why, spentHere)
+              if (c.refused !== null) return notFinished(refusalsText(c.refused), spentHere)
+              const next = mergeEntries(
+                now.useCases,
+                before.filter((e) => !hashes.has(e.hash)),
+                c.added,
+                true,
+              )
+              if (writeSteps(next) === writeSteps(mergeEntries(now.useCases, before, [], true))) {
+                return stands('the translation came out as it was', spentHere)
+              }
+              const edits = lines.map((m): CaseEdit => ({
+                line: m.line,
+                now: current.split('\n')[m.line - 1] ?? '',
+                quote: m.quote,
+              }))
+              return yield* keepEdits(current, edits, spentHere, next)
+            })
           const reviewId = rerunId(
             `${context.runId}:${STEP}:${spec.name}:${answeredCases ? 'answered' : `round:${round}`}`,
             context,
           )
           context.log?.note(STEP, `${reviewId} · reviewing the cases for #${issue.ref}`)
-          const reviewPrompt = composePrompt(partsOf(issue, (i) => promptOf(i, current)))
+          const translatedNow = yield* existingSteps
+          const reviewPrompt = composePrompt(partsOf(issue, (i) => promptOf(i, current, translatedNow)))
           if (context.prompted !== undefined) {
             const version = yield* runtimeVersionOfEffect(agent.runtime, context.env, context.cwd)
             yield* liftPromise(() =>
@@ -922,6 +1379,7 @@ export function makeAcceptanceAction(
               spentHere,
             )
           }
+          if (review._tag === 'retranslate') return yield* retranslate(review.lines, spentHere, reviewId)
           if (review._tag === 'stand')
             return stands(
               answeredCases
@@ -930,17 +1388,14 @@ export function makeAcceptanceAction(
                   ? 'no change is called for'
                   : review.why,
               spentHere,
+              true,
             )
           const applied = applyEdits(current, review.edits, quoted)
           if (!applied.ok) {
             return stands(`the change was refused, ${applied.refused}`, spentHere)
           }
           if (leavesAsIs(applied.text)) return stands('the change left the cases as they were', spentHere)
-          const seedsRead = yield* readSeeds(deps.seeds).pipe(
-            Effect.provideService(SeedFiles, deps.seedFiles),
-            Effect.map((r) => ({ ok: true as const, names: r.seeds.map((sd) => sd.name) })),
-            Effect.catch((e) => Effect.succeed({ ok: false as const, said: e.message })),
-          )
+          const seedsRead = yield* readSeedNames
           if (!seedsRead.ok) {
             return {
               verdict: 'did-not-finish',
@@ -951,22 +1406,44 @@ export function makeAcceptanceAction(
           }
           const parsedNow = parseAgainst(applied.text, seedsRead.names)
           let refusedNow: readonly Refusal[] | null = parsedNow.ok ? null : parsedNow.refusals
+          let entriesNow: StepEntry[] = []
+          // Claims of the ticket's use cases no step checks (#1885): sent back only where the form check passed and a
+          // person's answer is not what is being applied (an edit restoring a claim must quote the answer).
+          let coverNow: CoverResult | null = null
           if (parsedNow.ok) {
-            const c = yield* checkCases(rerunId(`${reviewId}:check`, context), applied.text, parsedNow.useCases)
-            spentHere = sumSpent(spentHere, c.spent)
+            const existing = yield* existingSteps
+            const c = yield* checkCases(
+              rerunId(`${reviewId}:check`, context),
+              applied.text,
+              parsedNow.useCases,
+              untranslatedOf(parsedNow.useCases, existing).map((u) => u.line),
+              undefined,
+              existing,
+            )
+            spentHere = addSpent(spentHere, c.spent)
+            if (!c.ok) return notFinished(c.why, spentHere)
             refusedNow = c.refused
+            entriesNow = mergeEntries(parsedNow.useCases, existing, c.added, true)
+            if (refusedNow === null) {
+              coverNow = yield* coverCases(rerunId(`${reviewId}:cover`, context), applied.text, parsedNow.useCases)
+              if (coverNow !== null) spentHere = addSpent(spentHere, coverNow.spent)
+            }
           }
-          if (refusedNow !== null) {
+          const coverSendBack =
+            refusedNow === null && !answeredCases && coverNow !== null && coverNow.ok && coverNow.uncovered.length > 0
+              ? coverNow.uncovered
+              : null
+          if (refusedNow !== null || coverSendBack !== null) {
             // One send-back with the refusals quoted, as the first writing has: the edits are the agent's to redo.
-            const retryPrompt = composePrompt([
-              ...partsOf(issue, (i) => promptOf(i, current)),
-              `\n## Your last answer was refused\n\nApplied to the cases it gave:\n\n${applied.text
-                .split('\n')
-                .map((l) => `    ${l}`)
-                .join(
-                  '\n',
-                )}\n\nWhich is refused:\n\n${refusalsText(refusedNow)}\n\nAnswer again, with the edits fixed.\n`,
-            ])
+            const appliedBlock = applied.text
+              .split('\n')
+              .map((l) => `    ${l}`)
+              .join('\n')
+            const sentText =
+              coverSendBack !== null
+                ? `\n## Your last answer left claims unchecked\n\nApplied to the cases it gave:\n\n${appliedBlock}\n\nThe edits pass the checks. The ticket's use cases say these, and no step checks them:\n\n${refusalsText(coverageRefusals(coverSendBack))}\n\nAnswer with edits that also check them, or \`stand\` to keep the edits as given.\n`
+                : `\n## Your last answer was refused\n\nApplied to the cases it gave:\n\n${appliedBlock}\n\nWhich is refused:\n\n${refusalsText(refusedNow ?? [])}\n\nAnswer again, with the edits fixed.\n`
+            const retryPrompt = composePrompt([...partsOf(issue, (i) => promptOf(i, current, translatedNow)), sentText])
             const retryId = rerunId(`${reviewId}:again`, context)
             const retried = yield* agent.runtime.run({
               ...(context.signal === undefined ? {} : { signal: context.signal }),
@@ -1003,8 +1480,22 @@ export function makeAcceptanceAction(
               },
               spent: spentHere,
             })
-            if (again === null) return refusedTwice(refusalsText(refusedNow))
-            if (again._tag === 'stand')
+            // **After a coverage-only send-back the first edits passed**, and anything but a passing change commits them
+            // with the note rather than dropping them (#1885): the unchecked claim is said, never a reason to lose a pass.
+            const coverageOnly = coverSendBack !== null
+            const keepFirst = () =>
+              Effect.gen(function* () {
+                // A second answer cut short by a cancel is not a second answer that failed: nothing is committed.
+                yield* stopIfAborted
+                return yield* keepEdits(applied.text, review.edits, spentHere, entriesNow, coverageNote(coverNow))
+              })
+            if (again === null) return coverageOnly ? yield* keepFirst() : refusedTwice(refusalsText(refusedNow ?? []))
+            if (again._tag === 'retranslate') {
+              if (coverageOnly) return yield* keepFirst()
+              return yield* retranslate(again.lines, spentHere, retryId)
+            }
+            if (again._tag === 'stand') {
+              if (coverageOnly) return yield* keepFirst()
               return stands(
                 answeredCases
                   ? `the cases agent answered stand, which is not a reply to a person's answer${again.why === '' ? '' : `: ${again.why}`}`
@@ -1012,22 +1503,57 @@ export function makeAcceptanceAction(
                     ? 'no change is called for'
                     : again.why,
                 spentHere,
+                true,
               )
+            }
             const appliedAgain = applyEdits(current, again.edits, quoted)
-            if (!appliedAgain.ok) return stands(`the change was refused, ${appliedAgain.refused}`, spentHere)
-            if (leavesAsIs(appliedAgain.text)) return stands('the change left the cases as they were', spentHere)
+            if (!appliedAgain.ok) {
+              if (coverageOnly) return yield* keepFirst()
+              return stands(`the change was refused, ${appliedAgain.refused}`, spentHere)
+            }
+            if (leavesAsIs(appliedAgain.text)) {
+              if (coverageOnly) return yield* keepFirst()
+              return stands('the change left the cases as they were', spentHere)
+            }
             const parsedAgain = parseAgainst(appliedAgain.text, seedsRead.names)
-            if (!parsedAgain.ok) return refusedTwice(refusalsText(parsedAgain.refusals))
+            if (!parsedAgain.ok) {
+              if (coverageOnly) return yield* keepFirst()
+              return refusedTwice(refusalsText(parsedAgain.refusals))
+            }
+            const existingAgain = yield* existingSteps
             const checkedAgain = yield* checkCases(
               rerunId(`${retryId}:check`, context),
               appliedAgain.text,
               parsedAgain.useCases,
+              untranslatedOf(parsedAgain.useCases, existingAgain).map((u) => u.line),
+              undefined,
+              existingAgain,
             )
-            spentHere = sumSpent(spentHere, checkedAgain.spent)
-            if (checkedAgain.refused !== null) return refusedTwice(refusalsText(checkedAgain.refused))
-            return yield* keepEdits(appliedAgain.text, again.edits, spentHere)
+            spentHere = addSpent(spentHere, checkedAgain.spent)
+            if (!checkedAgain.ok) {
+              if (coverageOnly) return yield* keepFirst()
+              return notFinished(checkedAgain.why, spentHere)
+            }
+            if (checkedAgain.refused !== null) {
+              if (coverageOnly) return yield* keepFirst()
+              return refusedTwice(refusalsText(checkedAgain.refused))
+            }
+            // The second answer is committed, and coverage reports on it: there is no third answer.
+            const coverAgain = yield* coverCases(
+              rerunId(`${retryId}:cover`, context),
+              appliedAgain.text,
+              parsedAgain.useCases,
+            )
+            if (coverAgain !== null) spentHere = addSpent(spentHere, coverAgain.spent)
+            return yield* keepEdits(
+              appliedAgain.text,
+              again.edits,
+              spentHere,
+              mergeEntries(parsedAgain.useCases, existingAgain, checkedAgain.added, true),
+              coverageNote(coverAgain),
+            )
           }
-          return yield* keepEdits(applied.text, review.edits, spentHere)
+          return yield* keepEdits(applied.text, review.edits, spentHere, entriesNow, coverageNote(coverNow))
         }
 
         const first = composePrompt([
@@ -1078,7 +1604,7 @@ export function makeAcceptanceAction(
         const first1 = declinedFrom(one.answer.document)
         if (first1 !== null && first1 !== 'refused') return declinedResult(first1, one.spent)
 
-        let cases = casesTextOf(one.answer.document ?? '')
+        let cases = withoutExampleTitle(casesTextOf(one.answer.document ?? ''), example.text)
         let parsed =
           miss1 === ''
             ? ({ ok: false, refusals: [noMissingState] } as const)
@@ -1087,9 +1613,12 @@ export function makeAcceptanceAction(
               : parseAgainst(cases, names)
         let spent = one.spent
         let useCaseCount = parsed.ok ? parsed.useCases.length : 0
-        let skipped: string | null = null
+        let entries: StepEntry[] = []
+        // What is on the branch already is kept for every sentence the new cases do not ask the check about; the first
+        // writing asks about every sentence, so its translation of one replaces the entry the branch holds for it.
+        const existingFirst = yield* existingSteps
 
-        let problem: { kind: 'parse' | 'check'; refusals: readonly Refusal[] } | null = parsed.ok
+        let problem: { kind: 'parse' | 'check' | 'coverage'; refusals: readonly Refusal[] } | null = parsed.ok
           ? null
           : { kind: 'parse', refusals: parsed.refusals }
         if (parsed.ok) {
@@ -1097,13 +1626,36 @@ export function makeAcceptanceAction(
             rerunId(`${context.runId}:${STEP}:${spec.name}:check`, context),
             cases,
             parsed.useCases,
+            allSentenceLines(parsed.useCases),
+            undefined,
+            existingFirst,
           )
-          spent = sumSpent(spent, c.spent)
+          spent = addSpent(spent, c.spent)
+          if (!c.ok) return notFinished(c.why, spent)
           if (c.refused !== null) problem = { kind: 'check', refusals: c.refused }
-          else skipped = c.skip
+          else entries = mergeEntries(parsed.useCases, existingFirst, c.added, true)
+        }
+        // **Coverage (#1885)**: where the form check passed, which claims of the ticket's use cases does no step check?
+        // It never fails the cases: what is unchecked is sent back once, and is said in the evidence either way.
+        let cover: CoverResult | null = null
+        let firstKept: { cases: string; entries: StepEntry[]; useCaseCount: number } | null = null
+        if (parsed.ok && problem === null) {
+          cover = yield* coverCases(
+            rerunId(`${context.runId}:${STEP}:${spec.name}:cover`, context),
+            cases,
+            parsed.useCases,
+          )
+          if (cover !== null) spent = addSpent(spent, cover.spent)
+          if (cover !== null && cover.ok && cover.uncovered.length > 0) {
+            firstKept = { cases, entries, useCaseCount }
+            problem = { kind: 'coverage', refusals: coverageRefusals(cover.uncovered) }
+          }
         }
         let sentBack: readonly Refusal[] = []
+        let coverSentBack = 0
         if (problem !== null) {
+          const kind = problem.kind
+          const sentRefusals = problem.refusals
           const again = composePrompt([
             ...partsOf(issue, text),
             `\n## Your last answer was refused\n\nYou answered:\n\n${
@@ -1113,57 +1665,88 @@ export function makeAcceptanceAction(
                     .split('\n')
                     .map((l) => `    ${l}`)
                     .join('\n')
-            }\n\n${problem.kind === 'check' ? 'The runner cannot do these steps:' : 'It does not parse:'}\n\n${refusalsText(problem.refusals)}\n\nReply with the whole cases file again, fixed, and nothing else.\n`,
+            }\n\n${kind === 'check' ? 'The runner cannot do these steps:' : kind === 'coverage' ? "It passes the checks, but the ticket's use cases say these and no step checks them:" : 'It does not parse:'}\n\n${refusalsText(sentRefusals)}\n\nReply with the whole cases file again${kind === 'coverage' ? ', with these claims checked' : ', fixed'}, and nothing else.\n`,
           ])
-          const two = yield* runOnce(
-            rerunId(`${context.runId}:${STEP}:${spec.name}:again`, context),
-            again,
-            'acceptance',
-          )
-          spent = sumSpent(spent, two.spent)
-          if (two.answer.verdict !== 'passed') return { ...two.answer, spent }
-          const miss2 = missingFrom(two.answer.document)
-          if (miss2 !== null && miss2 !== '') return missingResult(miss2, spent)
-          const second = declinedFrom(two.answer.document)
-          if (second !== null && second !== 'refused') return declinedResult(second, spent)
-          cases = casesTextOf(two.answer.document ?? '')
-          parsed =
-            miss2 === ''
-              ? ({ ok: false, refusals: [noMissingState] } as const)
-              : second === 'refused'
-                ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
-                : parseAgainst(cases, names)
-          if (!parsed.ok) {
-            return {
-              verdict: 'failed',
-              evidence: boundedEvidence(
-                `the acceptance agent twice wrote cases that do not parse, so none was committed:\n${refusalsText(parsed.refusals)}`,
-              ),
-              findings: [],
-              unreadable: true,
-              spent,
+          // **After a coverage send-back the first answer passed**: any second answer but a passing one commits the first
+          // with the note, whatever it is (#1885), and an interrupt alone commits nothing.
+          const second2 = yield* Effect.gen(function* () {
+            const stop = (result: ActionResult): Effect.Effect<ActionResult | null> => {
+              if (kind !== 'coverage' || firstKept === null) return Effect.succeed(result)
+              return Effect.map(stopIfAborted, () => keepFirstAnswer())
             }
-          }
-          useCaseCount = parsed.useCases.length
-          const c = yield* checkCases(
-            rerunId(`${context.runId}:${STEP}:${spec.name}:check:again`, context),
-            cases,
-            parsed.useCases,
-          )
-          spent = sumSpent(spent, c.spent)
-          if (c.refused !== null) {
-            return {
-              verdict: 'failed',
-              evidence: boundedEvidence(
-                `the acceptance agent twice wrote cases with steps the runner cannot do, so none was committed:\n${refusalsText(c.refused)}`,
-              ),
-              findings: [],
-              unreadable: true,
-              spent,
+            const keepFirstAnswer = (): null => {
+              if (firstKept === null) return null
+              cases = firstKept.cases
+              entries = firstKept.entries
+              useCaseCount = firstKept.useCaseCount
+              return null
             }
-          }
-          skipped = c.skip
-          if (problem.kind === 'check') sentBack = problem.refusals
+            const two = yield* runOnce(
+              rerunId(`${context.runId}:${STEP}:${spec.name}:again`, context),
+              again,
+              'acceptance',
+            )
+            spent = sumSpent(spent, two.spent)
+            if (two.answer.verdict !== 'passed') return yield* stop({ ...two.answer, spent })
+            const miss2 = missingFrom(two.answer.document)
+            if (miss2 !== null && miss2 !== '') return yield* stop(missingResult(miss2, spent))
+            const second = declinedFrom(two.answer.document)
+            if (second !== null && second !== 'refused') return yield* stop(declinedResult(second, spent))
+            const casesTwo = withoutExampleTitle(casesTextOf(two.answer.document ?? ''), example.text)
+            const parsedTwo =
+              miss2 === ''
+                ? ({ ok: false, refusals: [noMissingState] } as const)
+                : second === 'refused'
+                  ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
+                  : parseAgainst(casesTwo, names)
+            if (!parsedTwo.ok) {
+              return yield* stop({
+                verdict: 'failed',
+                evidence: boundedEvidence(
+                  `the acceptance agent twice wrote cases that do not parse, so none was committed:\n${refusalsText(parsedTwo.refusals)}`,
+                ),
+                findings: [],
+                unreadable: true,
+                spent,
+              })
+            }
+            const c = yield* checkCases(
+              rerunId(`${context.runId}:${STEP}:${spec.name}:check:again`, context),
+              casesTwo,
+              parsedTwo.useCases,
+              allSentenceLines(parsedTwo.useCases),
+              undefined,
+              existingFirst,
+            )
+            spent = addSpent(spent, c.spent)
+            if (!c.ok) return yield* stop(notFinished(c.why, spent))
+            if (c.refused !== null) {
+              return yield* stop({
+                verdict: 'failed',
+                evidence: boundedEvidence(
+                  `the acceptance agent twice wrote cases with steps the runner cannot do, so none was committed:\n${refusalsText(c.refused)}`,
+                ),
+                findings: [],
+                unreadable: true,
+                spent,
+              })
+            }
+            cases = casesTwo
+            parsed = parsedTwo
+            useCaseCount = parsedTwo.useCases.length
+            entries = mergeEntries(parsedTwo.useCases, existingFirst, c.added, true)
+            if (kind === 'check') sentBack = sentRefusals
+            if (kind === 'coverage') coverSentBack = sentRefusals.length
+            // The second answer passed, and coverage reports on it: there is no third answer.
+            cover = yield* coverCases(
+              rerunId(`${context.runId}:${STEP}:${spec.name}:cover:again`, context),
+              casesTwo,
+              parsedTwo.useCases,
+            )
+            if (cover !== null) spent = addSpent(spent, cover.spent)
+            return null
+          })
+          if (second2 !== null) return second2
         }
 
         // **The cases are committed after the implementer's last commit, and only when it passed** (#1752): wait for
@@ -1177,7 +1760,9 @@ export function makeAcceptanceAction(
           }
         }
         const turn = yield* Effect.gen(function* () {
-          // The agent took minutes: a person may have committed cases meanwhile.
+          // The agent took minutes: a person may have committed cases meanwhile. The text is read before the history
+          // is asked, so a commit between the two is a difference the keep finds at its write.
+          const casesSeen = yield* deps.read(path)
           const after = yield* deps.whoWrote(path)
           if (after._tag === 'unreadable') {
             return {
@@ -1191,7 +1776,16 @@ export function makeAcceptanceAction(
             } as const
           }
           if (after._tag === 'a-person') return { _tag: 'stop', result: { ...keptAsItIs(), spent } } as const
-          return { _tag: 'kept', kept: yield* deps.keep({ path, document: cases }) } as const
+          if (yield* stepsMoved) return { _tag: 'stop', result: stepsMovedResult(spent) } as const
+          return {
+            _tag: 'kept',
+            kept: yield* deps.keep({
+              path,
+              document: cases,
+              over: casesSeen,
+              also: [{ path: stepsPath, document: writeSteps(entries), over: stepsSeen }],
+            }),
+          } as const
         })
         if (turn._tag === 'stop') return turn.result
         const kept = turn.kept
@@ -1203,15 +1797,19 @@ export function makeAcceptanceAction(
             spent,
           }
         }
+        const coverLine = coverageNote(cover)
         return {
           verdict: 'passed',
-          evidence: `wrote the cases for #${issue.ref} to \`${kept.at}\` (${useCaseCount} use case${useCaseCount === 1 ? '' : 's'}), committed to the branch${
-            sentBack.length === 0
-              ? ''
-              : `; the check sent back line${sentBack.length === 1 ? '' : 's'} ${sentBack.map((r) => r.line).join(', ')} and the agent rewrote them`
-          }${skipped === null ? '' : `; check skipped: ${skipped}`}`,
+          evidence: boundedEvidence(
+            `wrote the cases for #${issue.ref} to \`${kept.at}\` (${useCaseCount} use case${useCaseCount === 1 ? '' : 's'}), committed to the branch${
+              sentBack.length === 0
+                ? ''
+                : `; the check sent back line${sentBack.length === 1 ? '' : 's'} ${sentBack.map((r) => r.line).join(', ')} and the agent rewrote them`
+            }${coverSentBack === 0 ? '' : `; coverage sent back ${coverSentBack} claim${coverSentBack === 1 ? '' : 's'}`}${coverLine === null ? '' : `\n${coverLine}`}`,
+          ),
           findings: [],
           spent,
+          translated: translatedOf(entries),
           ...(kept.head === undefined ? {} : { head: kept.head }),
         }
       }),

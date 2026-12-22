@@ -82,6 +82,19 @@ const run = (ctx: ProjectContext, askers = defaults) =>
       return rows.map((r) => `${r.label}  ${r.text}`)
     }),
   )
+const counted =
+  (calls: { n: number }): NonNullable<ProjectPorts['trial']> =>
+  (given) => {
+    calls.n++
+    return Effect.succeed({ install: given.install, checks: given.checks, trial: { trial: 'passed', ms: 1 } })
+  }
+const runWith = (ctx: ProjectContext, over: Partial<SetupInput<ProjectContext>>) =>
+  Effect.runPromise(
+    runProjectList(ctx, { ...input(defaults, ctx.flags), ...over }, { ...previewInput, flags: ctx.flags }, (rows) => {
+      drawn.push(rows)
+      return rows.map((r) => `${r.label}  ${r.text}`)
+    }),
+  )
 const textOf = (ctx: ProjectContext) => editRecipe(`version: ${RECIPE_VERSION}\n`, ctx.pending)
 
 describe('project preview boundary', () => {
@@ -128,7 +141,7 @@ describe('project preview boundary', () => {
       label: 'trial',
       group: 'attempt',
       changed: false,
-      text: 'not run — the defaults never run it; --check-build yes runs it',
+      text: 'not run — it runs once you use this setup (--check-build yes)',
     })
     drawn.length = 0
     await run(context(ports()))
@@ -148,15 +161,8 @@ describe('project preview boundary', () => {
   })
 
   it('previews remaining rows, writes nothing and runs no trial; yes adopts precisely the shown values', async () => {
-    let trials = 0
-    const ctx = context(
-      ports({
-        trial: () => {
-          trials++
-          return Effect.die('not requested')
-        },
-      }),
-    )
+    const calls = { n: 0 }
+    const ctx = context(ports({ trial: counted(calls) }))
     let shown: readonly string[] = []
     let pending: RecipeChange[] = []
     const result = await run(ctx, {
@@ -165,24 +171,50 @@ describe('project preview boundary', () => {
         shown = d.why
         pending = structuredClone(ctx.pending)
         expect(ctx.start.changes()).toEqual([])
-        expect(trials).toBe(0)
+        expect(calls.n).toBe(0)
         expect(ctx.answers.writer).toBeUndefined()
         expect(ctx.view.get(['steps', 'implement'])).toBeNull()
         return Effect.succeed({ answer: 'yes' })
       },
     })
     expect(result.refused).toBeUndefined()
-    expect(trials).toBe(0)
+    expect(calls.n).toBe(1)
     expect(shown.some((line) => line.startsWith('sandbox  on'))).toBe(true)
     const remaining = new Set(
       projectList(ctx.ports)
         .slice(7)
         .map((q) => q.id),
     )
-    expect(result.rows.filter((r) => remaining.has(r.id as never)).map((r) => `${r.label}  ${r.text}`)).toEqual(shown)
+    // The preview says the trial will run; the live walk then ran it, so only that row differs.
+    const line = (r: SetupRow) => `${r.label}  ${r.text}`
+    expect(result.rows.filter((r) => remaining.has(r.id as never) && r.id !== 'trial').map(line)).toEqual(
+      shown.filter((l) => !l.startsWith('trial')),
+    )
+    expect(shown).toContain('trial  not run — it runs once you use this setup (--check-build yes)')
     expect(ctx.pending.slice(0, pending.length)).toEqual(pending)
     expect(ctx.view.resolved()).not.toBeNull()
-    expect(ctx.answers.trial).toEqual({ trial: 'not-run', because: 'defaults' })
+    expect(ctx.answers.trial).toEqual({ trial: 'passed', ms: 1 })
+  })
+
+  it('runs the trial once when the switch is taken at a terminal without --defaults (#1922)', async () => {
+    const calls = { n: 0 }
+    const ctx = context(ports({ trial: counted(calls) }))
+    const result = await runWith(ctx, {})
+    expect(result.refused).toBeUndefined()
+    expect(calls.n).toBe(1)
+  })
+
+  it('never runs the trial under --defaults, with a terminal or without one (#436)', async () => {
+    for (const over of [{ defaults: true }, { interactive: false }, { defaults: true, interactive: false }]) {
+      const calls = { n: 0 }
+      const ctx = context(ports({ trial: counted(calls) }))
+      const result = await runWith(ctx, over)
+      expect(calls.n).toBe(0)
+      expect(result.rows.find((r) => r.id === 'trial')?.text).toBe(
+        'not run — the defaults never run it; --check-build yes runs it',
+      )
+      expect(ctx.answers.trial).toEqual({ trial: 'not-run', because: 'defaults' })
+    }
   })
 
   it('no discards the fork and asks the remaining descriptors in execution order', async () => {

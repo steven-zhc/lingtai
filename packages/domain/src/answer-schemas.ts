@@ -20,7 +20,10 @@ export const TICKET_FILE_ANSWER_JSON_SCHEMA = {
   additionalProperties: false,
 } as const
 
-/** What the cases check answers (#1713): the step lines the runner cannot do, and why; empty means the cases pass. */
+/**
+ * What the form check answers (#1713, 0132 §2): the sentences it refuses and why, and the step each of the others is
+ * translated into. Every requested line is in exactly one of the two.
+ */
 export const CASES_CHECK_ANSWER_JSON_SCHEMA = {
   type: 'object',
   properties: {
@@ -33,19 +36,60 @@ export const CASES_CHECK_ANSWER_JSON_SCHEMA = {
         additionalProperties: false,
       },
     },
+    steps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { line: { type: 'integer' }, step: { type: 'string' } },
+        required: ['line', 'step'],
+        additionalProperties: false,
+      },
+    },
   },
-  required: ['refused'],
+  required: ['refused', 'steps'],
+  additionalProperties: false,
+} as const
+
+/**
+ * What the small model answers when asked which steps of the cases check each claim of the ticket's use cases (#1885):
+ * for every use case, its claims as copied from its text, each with the lines of the cases that check it.
+ */
+export const COVERAGE_ANSWER_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    useCases: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          claims: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { claim: { type: 'string' }, lines: { type: 'array', items: { type: 'integer' } } },
+              required: ['claim', 'lines'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['title', 'claims'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['useCases'],
   additionalProperties: false,
 } as const
 
 /**
  * What the cases agent answers in a fix round after a red `verify:` (#1714): *the cases stand*, or the lines it
- * changes, each quoting the ticket. One flat object, since a runtime's forced tool call takes an object at the root.
+ * changes, each quoting the ticket, or the lines whose translation is wrong. One flat object, since a runtime's forced tool call takes an object at the root.
  */
 export const CASES_REVIEW_ANSWER_JSON_SCHEMA = {
   type: 'object',
   properties: {
-    answer: { type: 'string', enum: ['stand', 'change'] },
+    answer: { type: 'string', enum: ['stand', 'change', 'retranslate'] },
     why: { type: 'string' },
     edits: {
       type: 'array',
@@ -56,14 +100,67 @@ export const CASES_REVIEW_ANSWER_JSON_SCHEMA = {
         additionalProperties: false,
       },
     },
+    // `retranslate`: the sentence is right and its translation is wrong. Each names the line, what is wrong with the
+    // step it was translated to, and the sentence of the ticket the step fails to carry.
+    mistranslated: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { line: { type: 'integer' }, why: { type: 'string' }, quote: { type: 'string' } },
+        required: ['line', 'why', 'quote'],
+        additionalProperties: false,
+      },
+    },
   },
-  required: ['answer', 'why', 'edits'],
+  required: ['answer', 'why', 'edits', 'mistranslated'],
   additionalProperties: false,
 } as const
 
+/** What a judge at `acceptance-red` answers (#1825, 0108 §25): one object per failed line. The set of lines is not expressible here, so `linesIn` is still the last check. */
+export const linesJudgeJsonSchemaFor = (causes: readonly string[]) =>
+  ({
+    type: 'object',
+    properties: {
+      lines: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            line: { type: 'integer' },
+            cause: { type: 'string', enum: [...causes] },
+            why: { type: 'string' },
+            // #1826: null unless the cause is `tooling`, where `linesIn` holds it to the evidence shown.
+            tooling: {
+              anyOf: [
+                {
+                  type: 'object',
+                  properties: {
+                    part: { type: 'string', enum: ['seed', 'translation', 'runner'] },
+                    quote: { type: 'string' },
+                    read: { type: 'string' },
+                    expected: { type: 'string' },
+                  },
+                  required: ['part', 'quote', 'read', 'expected'],
+                  additionalProperties: false,
+                },
+                { type: 'null' },
+              ],
+            },
+          },
+          required: ['line', 'cause', 'why', 'tooling'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['lines'],
+    additionalProperties: false,
+  }) as const
+
 export const ANSWER_SCHEMAS = {
+  linesJudge: (causes: readonly string[]) => linesJudgeJsonSchemaFor(causes),
   casesReview: () => CASES_REVIEW_ANSWER_JSON_SCHEMA,
   casesCheck: () => CASES_CHECK_ANSWER_JSON_SCHEMA,
+  coverage: () => COVERAGE_ANSWER_JSON_SCHEMA,
   ticketFile: () => TICKET_FILE_ANSWER_JSON_SCHEMA,
   review: () => REVIEW_ANSWER_JSON_SCHEMA,
   triage: () => TRIAGE_ANSWER_JSON_SCHEMA,

@@ -17,6 +17,7 @@ import {
   type AskInstallAndBuildInput,
   type SetupWorld,
   type TrialResult,
+  redTrialLines,
 } from '../src/setup-build.ts'
 
 const before = process.env['NO_COLOR']
@@ -521,13 +522,13 @@ steps:
     ])
   })
 
-  it('a long typed command is cut to 40 characters ending in …, and two that cut alike stay distinct', async () => {
+  it('a long typed command is named by the whole command, and two identical ones stay distinct', async () => {
     const a = `python -m pytest --maxfail=1 tests/unit/${'a'.repeat(10)}`
     const b = `python -m pytest --maxfail=1 tests/unit/${'b'.repeat(10)}`
-    const got = await typedBuild([a, b])
-    expect(got[0]!.name).toHaveLength(40)
-    expect(got[0]!.name.endsWith('…')).toBe(true)
-    expect(got[1]!.name).toBe(`${got[0]!.name}-2`)
+    const got = await typedBuild([a, b, a])
+    expect(got[0]!.name).toBe(a)
+    expect(got[1]!.name).toBe(b)
+    expect(got[2]!.name).toBe(`${a}-2`)
   })
 
   it('a typed pnpm script with a colon is named without one, and the recipe resolves', async () => {
@@ -981,5 +982,62 @@ describe('a failed trial offers keep, edit or drop (#758)', () => {
       }),
     )
     expect(byInstall).toEqual({ refused: expect.stringContaining('--install') })
+  })
+})
+
+describe('what a red trial says under the failure (#1886)', () => {
+  const none = { install: null, build: null }
+  const lines = (o: Partial<Parameters<typeof redTrialLines>[0]>) =>
+    redTrialLines({ failedChecks: [], failedOther: [], canDrop: false, given: none, ...o })
+
+  it('a red check says the list was proposed and where to add the missing step', () => {
+    const text = lines({ failedChecks: ['check-a'], canDrop: true }).join('\n')
+    expect(text).toContain('proposed from its files or entered by hand')
+    expect(text).toContain('README or CONTRIBUTING')
+    expect(text).toContain('before check-a')
+    expect(text).toContain('drop is for a check the project does not need')
+  })
+
+  it('a given list says to rerun with the flag, not to edit', () => {
+    const text = lines({ failedChecks: ['check-a'], given: { install: null, build: ['x'] } }).join('\n')
+    expect(text).toContain('--build')
+    expect(text).not.toContain('Edit is')
+  })
+
+  it('a red install or environment talks about the install and not a step before a check', () => {
+    const text = lines({ failedChecks: ['check-a'], failedOther: ['install'] }).join('\n')
+    expect(text).toContain('install')
+    expect(text).not.toContain('before check-a')
+  })
+
+  it('a red env or git says editing the list cannot clear it, and never sends the person to the install', () => {
+    for (const other of ['env', 'git']) {
+      const text = lines({ failedOther: [other] }).join('\n')
+      expect(text).toContain('before any command ran')
+      expect(text).not.toMatch(/--install|Edit goes back|add it there/)
+    }
+  })
+
+  it('does not say the list was detected: an absent flag may be a typed list', () => {
+    const text = [
+      ...lines({ failedChecks: ['check-a'], given: { install: 'i', build: null } }),
+      ...lines({ failedOther: ['install'], given: { install: null, build: ['x'] } }),
+    ].join('\n')
+    expect(text).toContain('or entered by hand')
+    expect(text).not.toContain('install and checks were proposed')
+  })
+
+  it('a red only in cleanup prints nothing', () => {
+    expect(lines({})).toEqual([])
+  })
+
+  it('names no framework or tool', () => {
+    const all = [
+      ...lines({ failedChecks: ['c'], canDrop: true }),
+      ...lines({ failedChecks: ['c'], given: { install: 'i', build: ['c'] } }),
+      ...lines({ failedOther: ['install'] }),
+      ...lines({ failedOther: ['install'], given: { install: 'i', build: null } }),
+    ].join('\n')
+    expect(all).not.toMatch(/django|rails|node|npm|pnpm|python|collectstatic|manage\.py/i)
   })
 })

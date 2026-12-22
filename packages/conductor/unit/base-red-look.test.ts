@@ -69,6 +69,8 @@ describe('the look at a red base', () => {
       [2, 'base-red'],
     ])
     expect(line).toContain('`pnpm test` failed on aaaaaaa')
+    expect(line).toContain('build command')
+    expect(line).not.toContain('start-new-attempt')
     expect(passedOver(after.skipped)).toBe('2 passed over — base-red 2')
   })
 

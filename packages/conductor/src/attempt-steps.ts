@@ -125,7 +125,7 @@
  * the ending happened, and neither does this file's failure to resolve them.
  */
 import type { ActionContext, ActionFinding, InterruptedCause, TheDesign } from '@lingtai/actions'
-import type { Envelope, ImplementOutcome, RuntimeId, ToAppend, TriageQuestion } from '@lingtai/domain'
+import type { BlockedLine, Envelope, ImplementOutcome, RuntimeId, ToAppend, TriageQuestion } from '@lingtai/domain'
 import type { Cause as TriageCause } from '@lingtai/domain/wait'
 import type { BuiltInJudge, JudgeWhen } from '@lingtai/recipe'
 // Type-only, and the shape is imported rather than redeclared for the reason
@@ -367,6 +367,65 @@ export interface Judging {
    * reaches them and the evidence still matches the `StepEnded` that stored it.
    */
   readonly questions: readonly TriageQuestion[]
+  /**
+   * What a judge at `acceptance-red` reads (#1825, 0108 §25): the failed lines with their evidence, the body and the
+   * diff. **Never set by the body** — `conduct.ts`'s `judge` fills it, because reading the translation and the diff is
+   * IO — so the key set the arrival is held to stays what it was. Never the passing lines and never the cases file.
+   */
+  readonly acceptance?: AcceptanceMaterial
+  /**
+   * **An agent disputing a line a judge gave it** (#1827, 0108 §25): who it was, what the judge ruled the first time for each
+   * disputed line, and what the agent said. Set only for `implementer-disagrees` and `cases-disagrees`, which the judge declared
+   * at `acceptance-red` rules once more.
+   */
+  readonly dispute?: {
+    readonly by: 'implementer' | 'cases-agent'
+    readonly lines: readonly {
+      readonly line: number
+      readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+      readonly why: string
+    }[]
+    readonly objection: string
+  }
+}
+
+/** One failed line as the acceptance judge is shown it. */
+export interface AcceptanceLine {
+  /** The line in the cases file: the number the judge names. */
+  readonly line: number
+  readonly useCase: string
+  /** `caseKeyOf` of the use case, as the refusal said it: what makes it this case and not a same-titled one; empty where it did not say. */
+  readonly caseKey: string
+  /** The failing step's place among the case's steps, as the refusal said it; -1 where it did not. */
+  readonly stepIndex: number
+  /** The sentence of the cases. */
+  readonly step: string
+  /** What the sentence was translated into, or null where it could not be read or has no entry. */
+  readonly translation: string | null
+  readonly message: string
+  readonly screenshot: string | null
+  /**
+   * Where the seed's own log is read in: what a seed that did not take printed, with the parameters and commands it tried.
+   * The message names the file (`seeds.log: <path>`) and a path is not evidence; null where the line is not a seed's, or
+   * the file could not be read (then `seedLogUnread` says why).
+   */
+  readonly seedLog: string | null
+  readonly seedLogUnread: string | null
+}
+
+export interface AcceptanceMaterial {
+  /**
+   * What the refusal said before its first failed line, as the action wrote it: which run this is, or that a second run
+   * was green and why that was still refused. The runs' history is this text and never a sentence written here.
+   */
+  readonly header: string
+  /** The `verify.environments` name the red ran in, as the refusal said it; null where it did not (#1826). */
+  readonly environment: string | null
+  /** The commits the red was observed on (#1840), full shas; empty where the log does not say. */
+  readonly observedOn: readonly string[]
+  readonly lines: readonly AcceptanceLine[]
+  readonly body: string
+  readonly diff: string
 }
 
 /**
@@ -412,6 +471,28 @@ type Arrival = Omit<Judging, 'offering'> & {
  * is never silently let past.
  */
 export type Judged =
+  | {
+      /**
+       * **The cause a runtime judge at `acceptance-red` answered for each failed line** (0108 §25, #1825) — the system
+       * routes from it (`linesReply`), never the judge. `why` is what the judge cost, as every other answer's is.
+       */
+      readonly lines: readonly {
+        readonly line: number
+        readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+        readonly why: string
+        /** A `tooling` line's evidence, held to what the judge was shown (#1826). */
+        readonly tooling?: {
+          readonly part: 'seed' | 'translation' | 'runner'
+          readonly quote: string
+          readonly read: string
+          readonly expected: string
+        }
+        /** Where a `tooling` line was filed and the sentence it blocks; absent where the filing failed (#1826). */
+        readonly blocked?: BlockedLine
+      }[]
+      readonly named: string
+      readonly why: string
+    }
   | {
       /**
        * **The cause a runtime judge at `findings` answered** (0108 §6) — the system acts on it, from `actionFor`,

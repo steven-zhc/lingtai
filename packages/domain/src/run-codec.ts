@@ -14,6 +14,7 @@
 import { z } from 'zod'
 
 import { emptyAttempt, reduceAttemptEvent, type AttemptState } from './attempt.ts'
+import { BlockedLine } from './blocked-line.ts'
 import {
   Finding,
   Invocation,
@@ -144,6 +145,18 @@ const StoredRun = z.strictObject({
   conflictRounds: z.number().int().optional(),
   stepRedos: z.number().int().optional(),
   landingRetries: z.number().int().optional(),
+  /** #1825; absent until a `rerun-cases` route is reduced, read as 0. */
+  casesReruns: z.number().int().optional(),
+  /** #1826; absent until a `rerun-blocked` route is reduced, read as 0. */
+  blockedReruns: z.number().int().optional(),
+  /** #1826; absent until a route that blocked a tooling line is reduced, read as none. */
+  blockedLines: z.array(BlockedLine).optional(),
+  /** #1827; the keys of the lines a judge has ruled on a second time, absent until a dispute's route is reduced. */
+  reRuled: z.array(z.string()).optional(),
+  /** #1859; absent until a `StepRedone` of cause `acceptance-landing` is reduced. */
+  landing: z.string().optional(),
+  /** #1919; the `run:` checks a stopped acceptance rerun was to carry, absent until a `StepRedone` that names some is reduced. */
+  carried: z.array(z.object({ name: z.string(), evidence: z.string(), fromSha: z.string() })).optional(),
 })
 
 /** Thrown for a stored state that is not a `AttemptState` of today's shape. */
@@ -211,7 +224,15 @@ export const attemptReducer: Reducer<AttemptState> = {
   // 14: a `CheckDone` route folds as any other route and an `AlreadyDone` outcome reads (#1251); the fixture now holds `TicketSatisfied`'s catalogue.
   // 15: `StepsResolved`'s recorded recipe folds into `resolved.judges` (#1546); a version-14 snapshot holds no judges.
   // 16: the fixture now holds `FindingsVoided` (#1763); the fold is as it was.
-  version: 16,
+  // 17: a `rerun-cases` route, a `fix-lines` route with a `flaky` line and a `StepRedone` of cause `acceptance-flaky` fold into `casesReruns` (#1825); a version-16 snapshot was cut by a reducer that ignored them.
+  // 18: a route that blocked a tooling line folds into `blockedLines` (#1826); a version-17 snapshot was cut by a reducer that ignored them.
+  // 19: a `StepRedone` of cause `acceptance-blocked` folds its own `blocked` ordinal into `blockedReruns` (#1826); a version-18 snapshot was cut by a reducer that took it from the best-effort route alone.
+  // 20: a `StepRedone` of cause `acceptance-blocked` also folds the lines it was recorded with into `blockedLines` (#1826); a version-19 snapshot of a stopped blocked rerun holds the ordinal and none of them.
+  // 21: a blocked rerun no longer counts into `stepRedos`, and every `StepRedone` folds the lines it was recorded with into `blockedLines` (#1826); a version-20 snapshot was cut by a reducer that did neither.
+  // 22: a route whose proposal is `ImplementerDisagrees` or `CasesDisagrees` and a `StepStarted` whose `lineRound` names `ruled` fold their lines' keys into `reRuled` (#1827); a version-21 snapshot was cut by a reducer that did not keep them.
+  // 23: a `StepRedone` of cause `acceptance-landing` folds into `landing` and spends no `stepRedos` (#1859); a version-22 snapshot was cut by a reducer that ignored it.
+  // 24: a `StepRedone` that names `carried` checks folds them into `carried`, and the `StepStarted` of `build` clears them (a `prepared` redo keeps them) (#1919); a version-23 snapshot was cut by a reducer that ignored them.
+  version: 24,
   initial: emptyAttempt,
   reduceEvent: reduceAttemptEvent,
   encode: encodeRun,

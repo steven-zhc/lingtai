@@ -6,7 +6,7 @@
  * checks anything: the log says what the last check found, the mirror says where the base is, and the next
  * attempt claimed asks the question itself before an agent is paid.
  */
-import { baseStateOf, integrationStream, type BaseState } from '@lingtai/domain'
+import { baseRedWaysBack, baseStateOf, integrationStream, type BaseState } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
 import type { Recipe } from '@lingtai/recipe'
 import type { TokenSource } from '@lingtai/repo'
@@ -114,7 +114,7 @@ export function passOverBaseRed(look: BaseRedLook, offered: Offered): { offered:
   const n = rest.length
   const line =
     'held' in look
-      ? `base-red: \`${look.held.command}\` failed on ${look.held.baseSha.slice(0, 7)}; ${n} passed over until ${look.held.base} moves` +
+      ? `base-red: \`${look.held.command}\` failed on ${look.held.baseSha.slice(0, 7)}; ${n} passed over, to be ${baseRedWaysBack(look.held.base)}` +
         (fix === null
           ? ''
           : offeredFix === undefined

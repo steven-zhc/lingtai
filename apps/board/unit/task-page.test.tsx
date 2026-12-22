@@ -470,7 +470,7 @@ describe('unpushed work', () => {
   it('puts the banner before the standing block', () => {
     const t = blocked()
     const html = page({ ...t, standing: { ...t.standing, unpushed }, unpushedMirror: mirror })
-    const body = html.slice(html.indexOf('class="detail-body"'))
+    const body = html.slice(html.indexOf('class="detail-body tpage"'))
     expect(body.indexOf('data-rank="unpushed"')).toBeLessThan(body.indexOf('class="standing'))
   })
 })
@@ -1622,6 +1622,27 @@ describe('the task page is two columns (0118 §2)', () => {
     expect(css).toMatch(/@media \(max-width: 1000px\) \{\s*\.tcols \{ grid-template-columns: minmax\(0, 1fr\)/)
     const html = page(blocked())
     expect(html.indexOf('data-column="left"')).toBeLessThan(html.indexOf('data-column="right"'))
+  })
+
+  it('spans the window in every state, with no canvas grid and no centred column (#1852)', () => {
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    )
+    const rules = (selector: RegExp) =>
+      [...css.matchAll(/([^{}@]+)\{([^}]*)\}/g)].filter((m) => selector.test(m[1]!)).map((m) => m[2]!)
+    // The grid belonged to the waiting page alone, and it does not move to another state.
+    for (const body of rules(/\.detail--waiting\s*$/)) expect(body).not.toMatch(/background-image/)
+    // The task page's own class lifts the cap the shared `.detail-body` sets for ten other pages.
+    const own = rules(/^\s*\.tpage\s*$/)
+    expect(own.length).toBe(1)
+    expect(own[0]).toMatch(/max-width:\s*none/)
+    expect(own[0]).not.toMatch(/margin-inline:\s*auto/)
+    // No per-state rule narrows it again.
+    for (const m of css.matchAll(/:is\(\.detail--waiting, \.detail--resolved\) \.detail-body/g)) {
+      expect(m[0]).toBe('')
+    }
+    expect(page(blocked())).toContain('class="detail-body tpage"')
   })
 
   it("floors Discussion's height cap at the room its fixed parts need, so a short viewport scrolls instead of clipping Ask and Close", () => {

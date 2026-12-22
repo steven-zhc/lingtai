@@ -21,13 +21,21 @@ import {
   parseCases,
   runCases,
 } from '../src/index.ts'
+import { ACT_SYSTEM, EXTRACT_SYSTEM, resolveOpen } from '../src/run.ts'
 
 const SNAP = '- heading "Merged" [ref=e1]\n- link "PR 2" [ref=e2]\n- link "PR 1" [ref=e3]'
 
 interface PageOpts {
-  elements?: Record<string, { text: string; href?: string }>
+  elements?: Record<string, { text: string; href?: string; state?: boolean }>
   url?: string
   gotoFails?: string
+  gotoUnsettled?: boolean
+  gotoNote?: string
+  gotoStatus?: number
+  actFails?: string
+  /** What the page's visible text reads; a page check compares against it. */
+  text?: string
+  textFails?: string
 }
 
 function fakePage(opts: PageOpts = {}) {
@@ -36,20 +44,33 @@ function fakePage(opts: PageOpts = {}) {
   const page: Page = {
     goto: (u) => {
       log.push(`goto ${u}`)
-      return opts.gotoFails === undefined ? Effect.void : Effect.fail(new PageError({ message: opts.gotoFails }))
+      return opts.gotoFails === undefined
+        ? Effect.succeed({ note: opts.gotoNote ?? null, status: opts.gotoStatus ?? null })
+        : Effect.fail(
+            new PageError({
+              message: opts.gotoFails,
+              ...(opts.gotoUnsettled === true ? { unsettled: true as const } : {}),
+            }),
+          )
     },
     setViewport: (w, h) => Effect.sync(() => void log.push(`viewport ${w}×${h}`)),
     snapshot: () => Effect.succeed(SNAP),
     url: () => opts.url ?? 'http://x/p/demo/pr',
-    textContent: (ref) => {
+    text: () => {
+      log.push('text')
+      return opts.textFails === undefined
+        ? Effect.succeed(opts.text ?? '')
+        : Effect.fail(new PageError({ message: opts.textFails }))
+    },
+    shown: (ref) => {
       const el = opts.elements?.[ref]
       return el === undefined
         ? Effect.fail(new PageError({ message: 'no such element' }))
-        : Effect.succeed({ text: el.text, href: el.href ?? '' })
+        : Effect.succeed({ text: el.text, href: el.href ?? '', state: el.state ?? false })
     },
     act: (ref, action, value) => {
       log.push(`act ${action} ${ref} ${value}`)
-      return Effect.void
+      return opts.actFails === undefined ? Effect.succeed(null) : Effect.fail(new PageError({ message: opts.actFails }))
     },
     screenshot: () => Effect.succeed(new Uint8Array([1])),
     addCookies: (c) => Effect.sync(() => void cookies.push(c)),
@@ -95,6 +116,10 @@ function run(
     stash?: Stash
     /** Aborts the run while the model call is in flight. */
     abortOnAsk?: boolean
+    /** Use cases already resolved, in place of parsing `cases`. */
+    resolved?: UseCase[]
+    /** The application's address; default `http://x`. */
+    base?: string
   },
 ) {
   const written: UseCaseOutcome[] = []
@@ -110,11 +135,11 @@ function run(
     spent: (r: unknown) => Effect.sync(() => void receipts.push(r)),
     stash: o.stash ?? okStash,
     write: (r: UseCaseOutcome) => Effect.sync(() => void written.push(r)),
-    base: 'http://x',
+    base: o.base ?? 'http://x',
     signal: ctl.signal,
     runStamp: 't',
   }
-  return Effect.runPromise(runCases(useCases(cases), deps)).then((summary) => ({
+  return Effect.runPromise(runCases(o.resolved ?? useCases(cases), deps)).then((summary) => ({
     summary,
     written,
     receipts,
@@ -194,6 +219,7 @@ describe('given: cookies and taken-when: (#1699)', () => {
             timeoutLabel: '10m',
             now: over.now ?? (() => 0),
             logPath: '/r/seeds.log',
+            invocation: 'port-4',
           },
   })
 
@@ -273,7 +299,7 @@ describe('given: cookies and taken-when: (#1699)', () => {
 
   it('taken-when: a NO names seeds.log', async () => {
     const r = await taken(answer({ verdict: 'NO', reason: 'login form' }))
-    expect(r.summary.results[0]!.steps[0]!.message).toMatch(/\nseeds\.log: \/r\/seeds\.log$/)
+    expect(r.summary.results[0]!.steps[0]!.message).toMatch(/\nseeds\.log: \/r\/seeds\.log\nseed invocation: port-4$/)
   })
 
   it('taken-when: NO is red, with the reason', async () => {
@@ -356,6 +382,110 @@ describe('check:', () => {
     expect(ok.summary.results[0]!.status).toBe('passed')
     const bad = await run(cases, { page: { url: 'http://x/p/demo/pr' }, answers: [u, u] })
     expect(bad.summary.results[0]!.steps[0]!.message).toMatch(/^provenance:/)
+  })
+
+  describe('a check on the page', () => {
+    const url = 'http://x/p/demo/Overdue'
+    const text = 'Library\n  2 of 3\n copies   available\nthanks'
+
+    it('contains: green when the line is in the page text, with no model call', async () => {
+      const r = await run('## a\n- check: the page contains "2 of 3 copies available"', { page: { text, url } })
+      expect(r.summary.results[0]!.status).toBe('passed')
+      expect(r.prompts.length).toBe(0)
+      expect(r.log).toContain('text')
+    })
+
+    it('contains: red when the page text lacks it', async () => {
+      const r = await run('## a\n- check: the page contains "9 of 9 copies"', { page: { text, url } })
+      const step = r.summary.results[0]!.steps[0]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('does not contain "9 of 9 copies"')
+      expect(r.prompts.length).toBe(0)
+    })
+
+    it('does not contain: red when the text is there, though the address is not the text', async () => {
+      const r = await run('## a\n- check: the page does not contain "Overdue"', {
+        page: { text: 'Item 4 Overdue since May', url: 'http://x/p/demo/pr' },
+      })
+      const step = r.summary.results[0]!.steps[0]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('Overdue')
+      expect(r.prompts.length).toBe(0)
+    })
+
+    it('does not contain: green when the text is absent, even if the address holds the word', async () => {
+      const r = await run('## a\n- check: the page does not contain "Overdue"', { page: { text, url } })
+      expect(r.summary.results[0]!.status).toBe('passed')
+      expect(r.prompts.length).toBe(0)
+    })
+
+    it('a page that cannot be read is broken, not failed', async () => {
+      const r = await run('## a\n- check: the page contains "x"', { page: { textFails: 'page closed' } })
+      expect(r.summary.results[0]!.steps[0]!.status).toBe('broken')
+    })
+  })
+
+  it('a url answer for a description that does not name the address is a misread', async () => {
+    const u = answer({ found: true, value: 'http://x/p/demo/pr', ref: 'url', reason: '' })
+    const r = await run('## a\n- check: the line of "X" contains "demo"', { answers: [u, u] })
+    const step = r.summary.results[0]!.steps[0]!
+    expect(step.status).toBe('failed')
+    expect(step.message).toContain('misread')
+    expect(r.prompts.length).toBe(2)
+  })
+
+  it('a url answer for a line labelled "URL" is a misread, not the address', async () => {
+    const u = answer({ found: true, value: 'http://x/profile', ref: 'url', reason: '' })
+    const r = await run('## a\n- check: the line of "URL" does not contain "Overdue"', {
+      answers: [u, u],
+      page: { url: 'http://x/profile' },
+    })
+    const step = r.summary.results[0]!.steps[0]!
+    expect(step.status).toBe('failed')
+    expect(step.message).toContain('misread')
+    expect(r.prompts[0]).not.toContain('Page address:')
+  })
+
+  it.each(['the URL field', 'the label showing the URL of the page'])(
+    'a url answer for "%s" is a misread',
+    async (d) => {
+      const u = answer({ found: true, value: 'http://x/profile', ref: 'url', reason: '' })
+      const r = await run(`## a\n- check: ${d} does not contain "Overdue"`, {
+        answers: [u, u],
+        page: { url: 'http://x/profile' },
+      })
+      const step = r.summary.results[0]!.steps[0]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('misread')
+    },
+  )
+
+  it('a url answer for "the current URL" is the address', async () => {
+    const u = answer({ found: true, value: 'http://x/profile', ref: 'url', reason: '' })
+    const r = await run('## a\n- check: the current URL contains "profile"', {
+      answers: [u],
+      page: { url: 'http://x/profile' },
+    })
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+
+  it.each(['the URL in the address bar', 'the URL of the browser'])(
+    'a url answer for "%s" is the address',
+    async (d) => {
+      const u = answer({ found: true, value: 'http://x/profile', ref: 'url', reason: '' })
+      const r = await run(`## a\n- check: ${d} contains "profile"`, { answers: [u], page: { url: 'http://x/profile' } })
+      expect(r.summary.results[0]!.status).toBe('passed')
+      expect(r.prompts[0]).toContain('Page address:')
+    },
+  )
+
+  it('the prompt carries the page address only when the description names it', async () => {
+    const u = answer({ found: true, value: 'http://x/p/demo/pr', ref: 'url', reason: '' })
+    const thing = await run('## a\n- check: the line of "X" contains "demo"', { answers: [u, u] })
+    expect(thing.prompts[0]).not.toContain('Page address:')
+    const addr = await run('## a\n- check: the address contains "demo"', { answers: [u] })
+    expect(addr.prompts[0]).toContain('Page address:')
+    expect(EXTRACT_SYSTEM).toContain('Only when the description names the address or the URL')
   })
 
   describe('count = 0', () => {
@@ -511,12 +641,85 @@ describe('evidence', () => {
   })
 })
 
+describe('ACT_SYSTEM', () => {
+  it('tells the model a tab step is the tab action with no ref, whatever the snapshot shows', () => {
+    expect(ACT_SYSTEM).toContain('answer action `tab` and ref null, and nothing else')
+  })
+})
+
 describe('do:', () => {
   const cases = '## a\n- do: open /x\n- do: click the card\n- check: t = "Merged"\n## b\n- do: open /y'
   it('acts on the ref the model named', async () => {
     const r = await run('## a\n- do: click the card', { answers: [answer({ ref: 'e2', action: 'click', reason: '' })] })
     expect(r.log).toEqual(['act click e2 '])
     expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('scrolls the element the model named', async () => {
+    const r = await run('## a\n- do: scroll to the last card', {
+      answers: [answer({ ref: 'e2', action: 'scroll', reason: '' })],
+    })
+    expect(r.log).toEqual(['act scroll e2 '])
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('scrolls the page when the model named no element', async () => {
+    const r = await run('## a\n- do: scroll down', {
+      answers: [answer({ ref: null, action: 'scroll', value: 'down', reason: '' })],
+    })
+    expect(r.log).toEqual(['act scroll null down'])
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('moves to a tab with no ref, and ignores a ref the model gave', async () => {
+    const r = await run('## a\n- do: go to the new tab\n- do: go to the new tab', {
+      answers: [answer({ ref: null, action: 'tab', reason: '' }), answer({ ref: 'e2', action: 'tab', reason: '' })],
+    })
+    expect(r.log).toEqual(['act tab null ', 'act tab null '])
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('a tab step that finds no tab fails with the page error', async () => {
+    const r = await run('## a\n- do: go to the new tab', {
+      page: { actFails: 'no tab was opened by the page' },
+      answers: [answer({ ref: null, action: 'tab', reason: '' })],
+    })
+    expect(r.summary.results[0]!.steps[0]!.status).toBe('failed')
+    expect(r.summary.results[0]!.steps[0]!.message).toBe('tab: no tab was opened by the page')
+  })
+  it('presses a key and hovers through the port', async () => {
+    const r = await run('## a\n- do: press the chord\n- do: hover the card', {
+      answers: [
+        answer({ ref: 'e1', action: 'press', value: 'ControlOrMeta+K', reason: '' }),
+        answer({ ref: 'e2', action: 'hover', reason: '' }),
+      ],
+    })
+    expect(r.log).toEqual(['act press e1 ControlOrMeta+K', 'act hover e2 '])
+  })
+  it('presses a page-level key with no ref, sending it to the page', async () => {
+    const r = await run('## a\n- do: Press ControlOrMeta+K.', {
+      answers: [answer({ ref: null, action: 'press', value: 'ControlOrMeta+K', reason: 'a page-level key' })],
+    })
+    expect(r.log).toEqual(['act press null ControlOrMeta+K'])
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('a key press naming no element is a press on the page whatever action the model answered', async () => {
+    const r = await run('## a\n- do: Press ControlOrMeta+K.', {
+      answers: [answer({ ref: null, action: 'click', reason: 'a page-level key' })],
+    })
+    expect(r.log).toEqual(['act press null ControlOrMeta+K'])
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('a tab switch is carried out as the tab action whatever the model would answer, and never asks it', async () => {
+    const r = await run('## a\n- do: switch to the tab the page opened', {
+      answers: [answer({ ref: null, action: 'click', reason: 'no tab in the snapshot' })],
+    })
+    expect(r.log).toEqual(['act tab null '])
+    expect(r.asks).toHaveLength(0)
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('a null ref on a click still fails no element', async () => {
+    const r = await run('## a\n- do: click the card', {
+      answers: [answer({ ref: null, action: 'click', reason: 'nothing matches' })],
+    })
+    expect(r.log).toEqual([])
+    expect(r.summary.results[0]!.steps[0]!.message).toBe('no element: nothing matches')
   })
   it('a failed do skips the rest of its use case and the next use case still runs', async () => {
     const r = await run(cases, { answers: [answer({ ref: 'e99', action: 'click', reason: '' })] })
@@ -559,6 +762,31 @@ describe('the base', () => {
     expect(r.summary.results[1]!.message).toBe('base not reachable: http://x')
     expect(r.written).toHaveLength(2)
     expect(exitCodeOf(r.summary)).toBe(2)
+  })
+  it('an open whose page never settles is failed, not broken', async () => {
+    const r = await run('## a\n- do: open /x', {
+      page: { gotoFails: 'the page never settled in 10 s: 1 element still aria-busy', gotoUnsettled: true },
+    })
+    expect(r.summary.results.map((u) => u.status)).toEqual(['failed'])
+    expect(r.summary.results[0]!.message).toMatch(/never settled/)
+  })
+  it('an open that goes on still aria-busy passes, and its step carries the note', async () => {
+    const note = 'still aria-busy: 1 element (div.skeleton in dialog.palette)'
+    const r = await run('## a\n- do: open /x', { page: { gotoNote: note } })
+    expect(r.summary.results.map((u) => u.status)).toEqual(['passed'])
+    expect(r.written[0]!.steps[0]!.message).toBe(note)
+  })
+  it.each([404, 500])('an open whose page answers %i is failed, naming the status and the URL', async (status) => {
+    const r = await run('## a\n- do: open /x', { page: { gotoStatus: status } })
+    expect(r.summary.results.map((u) => u.status)).toEqual(['failed'])
+    const msg = r.written[0]!.steps[0]!.message
+    expect(msg).toContain(String(status))
+    expect(msg).toContain('http://x/x')
+  })
+  it('an open that answers 200 keeps its busy note and passes', async () => {
+    const r = await run('## a\n- do: open /x', { page: { gotoStatus: 200, gotoNote: 'still aria-busy: 1' } })
+    expect(r.summary.results.map((u) => u.status)).toEqual(['passed'])
+    expect(r.written[0]!.steps[0]!.message).toBe('still aria-busy: 1')
   })
   it('a net failure after the base answered once is an ordinary broken use case', async () => {
     const good = fakePage().page
@@ -634,6 +862,19 @@ describe('look:', () => {
   it('a NO as the only judged step still leaves cases of open and look passed', async () => {
     const r = await run(cases, { answers: [judged('NO')] })
     expect(r.summary.results.map((u) => u.status)).toEqual(['passed'])
+  })
+  it('the parts of one sentence ask under call ids of their own, so a runtime session id is never reused (#1834)', async () => {
+    const base = useCases('## a\n- do: open /x\n- look: q')[0]!
+    const look = base.steps[1]!
+    const part = (index: number) =>
+      ({ ...look, sentence: 'one sentence', part: { index, of: 3, text: `look: q${index}` } }) as typeof look
+    const r = await run('', {
+      resolved: [{ ...base, steps: [base.steps[0]!, part(1), part(2), part(3)] }],
+      answers: [judged('YES'), judged('YES'), judged('YES')],
+    })
+    const ids = r.asks.map((a) => a.callId)
+    expect(ids).toHaveLength(3)
+    expect(new Set(ids).size).toBe(3)
   })
   it('asks the look model with read set to the stashed path, and takes one screenshot of its own', async () => {
     const r = await run(cases, { answers: [judged('YES')] })
@@ -739,7 +980,11 @@ describe('between cases (#1696)', () => {
         deps({
           browser: browserOf(() => {
             const f = fakePage()
-            f.page.goto = (url: string) => Effect.sync(() => void gotos.push(url))
+            f.page.goto = (url: string) =>
+              Effect.sync(() => {
+                gotos.push(url)
+                return { note: null, status: null }
+              })
             return f.page
           }),
           between: (next) =>
@@ -808,5 +1053,94 @@ describe('between cases (#1696)', () => {
       ),
     )
     expect(summary.end).toBe('unreachable')
+  })
+})
+
+describe('check: on a form field', () => {
+  const eq = (v: string) => `## a\n- do: open /x\n- check: the field = "${v}"`
+  const read = (value: string) => {
+    const a = answer({ found: true, value, ref: 'e1', reason: '' })
+    return [a, a]
+  }
+  it('passes on a field value, a chosen option and a ticked box', async () => {
+    for (const [text, state] of [
+      ['demo search', false],
+      ['Blue', false],
+      ['checked', true],
+    ] as const) {
+      const r = await run(eq(text), { page: { elements: { e1: { text, state } } }, answers: read(text) })
+      expect(r.summary.results[0]!.status).toBe('passed')
+    }
+  })
+  it('a field still satisfies contains on a part of its value', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the field contains "demo"', {
+      page: { elements: { e1: { text: 'demo search' } } },
+      answers: read('demo'),
+    })
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('a state is matched whole: checked is not in not checked', async () => {
+    const el = { e1: { text: 'not checked', state: true } }
+    const bad = await run(eq('checked'), { page: { elements: el }, answers: read('checked') })
+    expect(bad.summary.results[0]!.steps[1]!.status).toBe('failed')
+    expect(bad.summary.results[0]!.steps[1]!.message).toMatch(/^provenance:/)
+    const good = await run(eq('not checked'), { page: { elements: el }, answers: read('not checked') })
+    expect(good.summary.results[0]!.status).toBe('passed')
+  })
+  it('the extract prompt names a checkbox or radio button as checked or not checked', () => {
+    expect(EXTRACT_SYSTEM).toContain('`checked` or `not checked` for a checkbox or radio button')
+  })
+})
+
+describe('a case path resolves against the base with URL rules (#1918)', () => {
+  const CATALOG = 'http://h:1/catalog/'
+  it('resolveOpen: a /path is on the origin, a relative path is under the base path', () => {
+    expect(resolveOpen(CATALOG, '/catalog/books/')).toEqual({ url: 'http://h:1/catalog/books/' })
+    expect(resolveOpen(CATALOG, 'books/')).toEqual({ url: 'http://h:1/catalog/books/' })
+    expect(resolveOpen('http://h:1/catalog', 'books/')).toEqual({ url: 'http://h:1/books/' })
+    expect(resolveOpen(CATALOG, '/x?y=1#z')).toEqual({ url: 'http://h:1/x?y=1#z' })
+    expect(resolveOpen('http://x', '')).toEqual({ url: 'http://x' })
+  })
+  it('resolveOpen: another origin is refused, naming both URLs', () => {
+    const r = resolveOpen(CATALOG, 'http://other:2/x')
+    expect(r).toMatchObject({ broken: expect.stringContaining('http://other:2/x') })
+    expect(r).toMatchObject({ broken: expect.stringContaining(CATALOG) })
+  })
+  it('resolveOpen: a base that is not a URL is broken, not thrown', () => {
+    expect(resolveOpen('nope', '/x')).toHaveProperty('broken')
+  })
+  it('open /catalog/books/ under a base with a path goes to that path once', async () => {
+    const r = await run('## a\n- do: open /catalog/books/', { base: CATALOG })
+    expect(r.log[0]).toBe('goto http://h:1/catalog/books/')
+  })
+  it('open //h:2/x is broken, names both URLs, and never navigates', async () => {
+    const r = await run('## a\n- do: open //h:2/x', { base: CATALOG })
+    const step = r.summary.results[0]!.steps[0]!
+    expect(step.status).toBe('broken')
+    expect(step.message).toContain(CATALOG)
+    expect(step.message).toContain('http://h:2/x')
+    expect(r.log).toEqual([])
+  })
+  it('taken-when with no later open goes to the base itself', async () => {
+    const r = await run('## a\n- given: prHistory —— a project demo', {
+      base: CATALOG,
+      seed: () =>
+        Effect.succeed({
+          note: null,
+          cookies: [],
+          takenWhen: {
+            description: 'the page shows Ann',
+            deadline: 1e12,
+            now: () => 0,
+            timeoutLabel: '1s',
+            usd: 0,
+            maxUsd: 1,
+            logPath: null,
+            invocation: '',
+          },
+        } as never),
+      answers: [answer({ verdict: 'YES', reason: 'ok' })],
+    })
+    expect(r.log[0]).toBe(`goto ${CATALOG}`)
   })
 })

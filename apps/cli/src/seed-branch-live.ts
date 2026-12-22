@@ -3,9 +3,9 @@
  * runtime in srt, and `verifySeed` run in this process after each of the agent's rounds. The commands themselves are
  * `seed-branch.ts`, which a test runs on fakes.
  */
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 
 import { commandEffect } from '@lingtai/actions'
 import { createRuntime, writeUnhookedSettingsEffect } from '@lingtai/agent'
@@ -13,6 +13,7 @@ import { extensionEnv, productionPatterns, resolveAgentEnv, runnableEnv } from '
 import { decidePassSandbox, runtimesOf } from '@lingtai/conductor'
 import { currentRecipeEffect } from '@lingtai/conductor/projects'
 import { githubClientAuth, lockDir, repoRoot, stateDir } from '@lingtai/env'
+import { createFileLocker } from '@lingtai/env/lock'
 import { createGitHubClient } from '@lingtai/github'
 import { readProjectEffect } from '@lingtai/project'
 import { remoteOf } from '@lingtai/recipe'
@@ -29,13 +30,14 @@ import {
 } from '@lingtai/repo'
 import { standInExcludes } from '@lingtai/sandbox'
 import { SeedFiles, readSeeds } from '@lingtai/verify'
-import { EnvironmentFailed } from '@lingtai/verify/environment'
+import { EnvironmentFailed, announced } from '@lingtai/verify/environment'
 import { Effect } from 'effect'
 
-import { chooseProject, registeredProjects } from './pr.ts'
+import { chooseProject, projectPorts } from './pr.ts'
 import { runSandboxOf } from './run-sandbox.ts'
 import { processSandbox } from './sandbox.ts'
 import type { GitAnswer, SeedBranchParts, SeedSession, TryRequest, TryResult } from './seed-branch.ts'
+import { seedClaim } from './seed-claim.ts'
 import { diskSeedFiles } from './seed-shell.ts'
 import { verifySeed, realSeedParts } from './verify-seed.ts'
 import { recipeOf } from './verify.ts'
@@ -67,69 +69,10 @@ const io = <A>(f: () => Promise<A>): Effect.Effect<A, Error> => Effect.tryPromis
 
 const isGone = (e: Error): boolean => (e as NodeJS.ErrnoException).code === 'ENOENT'
 
-const CLAIM_UNREADABLE_MS = 60_000
-
-/** Whether a process is running: a signal of 0 only asks. `EPERM` is a process of somebody else's, and so alive. */
-const isAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
-
-const exclusive = (file: string, text: string): Effect.Effect<boolean, Error> =>
-  io(() => writeFile(file, text, { flag: 'wx' })).pipe(
-    Effect.as(true),
-    Effect.catch((e) => ((e as NodeJS.ErrnoException).code === 'EEXIST' ? Effect.succeed(false) : Effect.fail(e))),
-  )
-
-const readOrNull = (file: string): Effect.Effect<string | null, Error> =>
-  io(() => readFile(file, 'utf8')).pipe(Effect.catch((e) => (isGone(e) ? Effect.succeed(null) : Effect.fail(e))))
-
-/** Whether the text of a claim names a process that is gone, or is a claim nobody finished writing for too long. */
-const isAbandoned = (file: string, text: string): Effect.Effect<boolean, Error> =>
-  Effect.gen(function* () {
-    const pid = Number.parseInt(text, 10)
-    if (Number.isInteger(pid) && pid > 0) return !isAlive(pid)
-    const info = yield* io(() => stat(file)).pipe(
-      Effect.catch((e) => (isGone(e) ? Effect.succeed(null) : Effect.fail(e))),
-    )
-    return info !== null && Date.now() - info.mtimeMs >= CLAIM_UNREADABLE_MS
-  })
-
-/**
- * A claim on one file: created exclusively, holding this process's pid. A file whose process is gone is replaced only by
- * the one command that holds the `.reclaim` file beside it, exclusively, and only after it reads the file again under that
- * hold and finds it still the abandoned one: nobody else can have replaced it in between, because replacing is what the
- * hold is for, and nobody moves a live claim away to look at it. A `.reclaim` file left by a command that died inside the
- * hold is not taken over: the claim then fails, and the file is the one to remove by hand.
- */
-const takeClaim = (file: string): Effect.Effect<boolean, Error> =>
-  Effect.gen(function* () {
-    yield* io(() => mkdir(dirname(file), { recursive: true }))
-    const mine = `${process.pid}\n`
-    if (yield* exclusive(file, mine)) return true
-    const seen = yield* readOrNull(file)
-    if (seen === null) return yield* exclusive(file, mine)
-    if (!(yield* isAbandoned(file, seen))) return false
-    const hold = `${file}.reclaim`
-    if (!(yield* exclusive(hold, mine))) return false
-    return yield* Effect.gen(function* () {
-      const again = yield* readOrNull(file)
-      if (again !== null) {
-        if (again !== seen) return false
-        yield* io(() => rm(file, { force: true }))
-      }
-      return yield* exclusive(file, mine)
-    }).pipe(Effect.ensuring(io(() => rm(hold, { force: true })).pipe(Effect.ignore)))
-  })
-
 /** Lingtai's mirror of the project is where every seed worktree is cut from: never the person's checkout. */
 const openSession = (project: string | null): Effect.Effect<SeedSession | string, Error> =>
   Effect.gen(function* () {
-    const chosen = yield* chooseProject(project ?? undefined, registeredProjects)
+    const chosen = yield* chooseProject(project ?? undefined, projectPorts)
     if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
     const name = chosen.project
     const state = yield* readProjectEffect(name).pipe(Effect.mapError(asError))
@@ -176,6 +119,7 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
         )
       })
 
+    const locker = createFileLocker()
     const session: SeedSession = {
       facts: {
         project: name,
@@ -222,22 +166,7 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
       list: (dir) =>
         io(() => readdir(dir)).pipe(Effect.catch((e) => (isGone(e) ? Effect.succeed([] as string[]) : Effect.fail(e)))),
       remove: (path) => io(() => rm(path, { recursive: true, force: true })),
-      claim: (id) =>
-        Effect.gen(function* () {
-          const file = join(lockDir(), 'seed', name, `${id}.lock`)
-          const taken = yield* takeClaim(file)
-          // Removed only while it still says this process: a claim is never another command's to lose.
-          if (taken)
-            yield* Effect.addFinalizer(() =>
-              readOrNull(file).pipe(
-                Effect.flatMap((text) =>
-                  text === `${process.pid}\n` ? io(() => rm(file, { force: true })) : Effect.void,
-                ),
-                Effect.ignore,
-              ),
-            )
-          return taken
-        }),
+      claim: seedClaim(locker, name, lockDir()),
       readSeeds: (dir) =>
         readSeeds(dir).pipe(
           Effect.provideService(SeedFiles, diskSeedFiles),
@@ -286,7 +215,7 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
           }
         }),
       verify: (request) => tryIn(name, request),
-      prepare: (root, signal, log) =>
+      prepare: (root, signal, log, say) =>
         Effect.gen(function* () {
           const actions = runActions(recipe.steps.prepared)
           if (actions.length === 0) return
@@ -311,23 +240,34 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
                 runnableEnv(extensionEnv(resolved.merged, a.env, productionPatterns(recipe.env.refuseHosts)).values),
               catch: (e) => failed(`${label} was refused: ${asError(e).message}`, ''),
             })
-            log(`$ ${a.run}`)
+            const line = `$ ${a.run}`
+            const say1 = (l: string): void => {
+              log(l)
+              say?.(l)
+            }
             let partial = ''
-            const out = yield* commandEffect({
-              run: a.run,
-              timeoutMs: parseDuration(a.timeout ?? PREPARE_TIMEOUT),
-              timeoutLabel: a.timeout ?? PREPARE_TIMEOUT,
-              cwd: root,
-              env,
-              signal,
-              // The shell is a group of its own, so a timeout or an abort takes what it started too.
-              ownGroup: true,
-              onOutput: (chunk) => {
-                const lines = (partial + chunk).split('\n')
-                partial = lines.pop() ?? ''
-                for (const line of lines) log(line)
-              },
-            })
+            const out = yield* announced(
+              line,
+              label,
+              commandEffect({
+                run: a.run,
+                timeoutMs: parseDuration(a.timeout ?? PREPARE_TIMEOUT),
+                timeoutLabel: a.timeout ?? PREPARE_TIMEOUT,
+                cwd: root,
+                env,
+                signal,
+                // The shell is a group of its own, so a timeout or an abort takes what it started too.
+                ownGroup: true,
+                onOutput: (chunk) => {
+                  const lines = (partial + chunk).split('\n')
+                  partial = lines.pop() ?? ''
+                  for (const l of lines) log(l)
+                },
+              }),
+              say1,
+              () => Date.now(),
+              (result) => result.ok,
+            )
             if (partial !== '') log(partial)
             if (!out.ok) {
               log(out.evidence)
@@ -377,6 +317,7 @@ const tryIn = (project: string, request: TryRequest): Effect.Effect<TryResult, E
         keep: false,
         hold: false,
         root: request.root,
+        prove: true,
       },
       world,
       {

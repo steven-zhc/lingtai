@@ -4,17 +4,18 @@ description: PRs that ended, numbered as the sentence says, each opened on the h
 needs: [project]
 params:
   project: the project's name, for example demo
-  merged: the numbers of the PRs that merged, separated by spaces
-  closed: the numbers of the PRs closed without merging, separated by spaces
+  merged?: the numbers of the PRs that merged, separated by spaces
+  closed?: the numbers of the PRs closed without merging, separated by spaces
+run: node make.ts --project "$project" --merged "$merged" --closed "$closed"
+taken-if: node taken.ts --project "$project" --merged "$merged" --closed "$closed"
 ---
 
-Run this from this directory, once, with the project's name and the number of every PR that ended. For
-"project demo, PR 1 merged and PR 2 closed without merging":
+`run:` is `node make.ts --project "$project" --merged "$merged" --closed "$closed"`, run from this directory once.
+`merged` and `closed` hold the number of every PR that ended, separated by spaces (`1 3`); an empty one is none. A
+refusal at the flags answers `is_error` with a usage line. Each PR lands one ticket of its own, opened in the project's ticket table after
+any the ticket seed made. It answers `is_error` naming the `project` seed to run first when the project is not
+registered: the project is never made here.
 
-    node make.ts --project demo --merged 1 --closed 2
-
-Repeat a flag for each PR (`--merged 1 --merged 3`). A refusal exits 2 with a usage line; read it and run
-again with the flag it names. It exits 2 naming `project` when the project is not registered: the project is
-never made here.
-
-taken-if: node taken.ts --project {param:project} --merged {param:merged} --closed {param:closed}
+Lingtai calls `run:` and `taken-if:` with the params as environment variables and reads the last line each prints to
+stdout, one JSON object: `run:` answers `{"made": true, "message": …}`, `taken-if:` answers `{"taken": true|false,
+"message": …}`, and either answers `{"is_error": true, "message": …}` when it could not do what it was asked.

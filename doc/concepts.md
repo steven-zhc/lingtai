@@ -2,11 +2,11 @@
 
 *How one attempt goes*
 
-Lingtai works a ticket in an **attempt**: nine steps and a router. This chapter follows one attempt in the tutorial's Chapter Garden project, from claim to the end.
+Lingtai works a ticket in an **attempt**: nine steps and a router. This chapter follows one attempt in your LocalLibrary fork, from claim to the end.
 
 ## One ticket, start to finish
 
-You open a story ticket in Chapter Garden. Lingtai takes it from the queue and
+You open a story ticket in the LocalLibrary. Lingtai takes it from the queue and
 runs an **attempt**. An agent writes the
 change, the recipe's checks run, the AI review reads it, and then the attempt
 stops where the recipe says a person decides.
@@ -22,8 +22,8 @@ stops where the recipe says a person decides.
 | `admit` | Cuts a new branch and its own worktree, so the agent never works in your checkout. |
 | `prepared` | Gets the worktree ready, such as installing dependencies, before any agent is paid for. |
 | `design` | Room for a plan before any code. Nothing runs unless the recipe names something. |
-| `implement` | An agent writes the change in the worktree. |
-| `build` | Runs your checks, such as tests. Red goes back to the agent before anyone reads the code. |
+| `implement` | An agent writes the change in the worktree. If your recipe [turns acceptance on](acceptance.md#turning-it-on), a cases agent starts beside it, reads only the ticket and writes the cases. |
+| `build` | Runs your checks, such as tests. Red goes back to the agent before anyone reads the code. If your recipe turns acceptance on, `verify:` then runs those cases in a real browser. |
 | `review` | A second agent reads the change cold and lists findings. It reports; it does not decide. |
 | `merge` | Lands the branch on your branch (`main` in solo), checks again, pushes. |
 | `end` | Runs on every outcome: closes or labels the ticket. |

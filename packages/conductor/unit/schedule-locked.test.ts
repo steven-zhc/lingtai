@@ -27,6 +27,7 @@ const untouched = <T>(what: string): T =>
   ) as T
 
 vi.mock('../src/queue.ts', () => ({
+  waitingOnAPersonEffect: () => Effect.succeed([]),
   selectRunnable: async () => [{ taskId: 'ticket-p-7', issue: '7', title: 't', kind: 'bug' }],
 }))
 vi.mock('../src/conduct.ts', () => ({

@@ -16,9 +16,12 @@ export const SEED_SHELL_ARG = '__seed-shell'
  * `NO_PROXY`/`no_proxy` and `TMPDIR` to the child's environment itself (`sandbox-utils.js`), so an empty `no_proxy`
  * handed to srt does nothing: under `no_proxy=localhost,127.0.0.1` curl goes round the proxy and is blocked
  * (measured 2026-12-06). The clearing has to happen inside the command. `CLAUDE_CODE_TMPDIR` is how srt's `TMPDIR` is
- * made `{run:dir}`, and the shell does not need to see it.
+ * made `{run:dir}`, and the shell does not need to see it. `NODE_USE_ENV_PROXY=1` is there because the only way out is
+ * srt's proxy and Node's built-in `fetch` ignores `HTTP(S)_PROXY` without it (Node >= 24), so a Node seed's `fetch`
+ * failed with `connect EPERM` while curl and Python worked (#1888). Older Node ignores it; a seed's own setting on its
+ * command line still wins, since the prefix runs before the command.
  */
-export const SEED_SHELL_PREFIX = 'export no_proxy= NO_PROXY=; unset CLAUDE_CODE_TMPDIR'
+export const SEED_SHELL_PREFIX = 'export no_proxy= NO_PROXY= NODE_USE_ENV_PROXY=1; unset CLAUDE_CODE_TMPDIR'
 
 /** The `-c` string for one model-proposed command. */
 export const seedShellScript = (command: string): string => `${SEED_SHELL_PREFIX}\n${command}`

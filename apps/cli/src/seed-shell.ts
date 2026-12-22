@@ -16,7 +16,7 @@ import { isSea } from 'node:sea'
 import { seedShellSettings } from '@lingtai/sandbox'
 import { readHost } from '@lingtai/sandbox/host'
 import { seedShellArgv, seedShellEnv } from '@lingtai/sandbox/seed-shell'
-import { type SeedShell, SeedFailed, SeedFilesError } from '@lingtai/verify'
+import { type SeedShell, SEED_OUTPUT_TAIL, SeedFailed, SeedFilesError, paramExports } from '@lingtai/verify'
 import { type GroupHooks, runGrouped } from '@lingtai/verify/environment'
 import { Effect } from 'effect'
 
@@ -41,6 +41,9 @@ export interface SeedShellContext {
  */
 export const selfArgv = (): [string, ...string[]] =>
   isSea() ? [process.execPath] : [process.execPath, process.argv[1] ?? 'lingtai']
+
+/** How much of a command's stdout is kept to read its answer from: its last line is what is wanted. */
+const STDOUT_TAIL = 4 * SEED_OUTPUT_TAIL
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -67,22 +70,30 @@ export const makeSeedShell = (ctx: SeedShellContext): Effect.Effect<SeedShell, S
       catch: (e) => new SeedFailed({ message: `the seed sandbox's settings could not be written: ${messageOf(e)}` }),
     })
     const env = seedShellEnv(ctx.processEnv, ctx.runDir)
-    return (command, options) =>
-      runGrouped(
+    return (command, options) => {
+      // Both streams go to the log through `onOutput`; the answer is read from stdout alone, so a warning on stderr
+      // after the JSON line cannot hide it.
+      let stdout = ''
+      return runGrouped(
         'seed',
-        seedShellArgv({ self: selfArgv(), settingsPath, command }),
+        // The params are set by Lingtai, as one exported line before the command: the command is never rewritten.
+        seedShellArgv({ self: selfArgv(), settingsPath, command: `${paramExports(options.params ?? {})}${command}` }),
         { cwd: options.cwd, env },
         options.timeoutMs,
         ctx.hooks,
         ctx.runDir,
-        options.onOutput,
+        (chunk, stream) => {
+          options.onOutput(chunk)
+          if (stream === 'stdout') stdout = (stdout + chunk).slice(-STDOUT_TAIL)
+        },
       ).pipe(
         Effect.flatMap((ran) =>
           ran.kind === 'refused'
             ? Effect.fail(new SeedFailed({ message: ran.message }))
-            : Effect.succeed({ exitCode: ran.exitCode, timedOut: ran.timedOut }),
+            : Effect.succeed({ exitCode: ran.exitCode, timedOut: ran.timedOut, stdout }),
         ),
       )
+    }
   })
 
 /**

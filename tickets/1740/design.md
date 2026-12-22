@@ -1,0 +1,1 @@
+I don't have anything to add to the ticket. `apps/board/src/app/globals.css:3558` is `.steprows { display: grid; }`, as the ticket says, and the fix it gives is the whole change. The comment above `.atab` at `globals.css:2349`–`2351` already states the rule this follows: *"A new grid under the record needs the same line."* The change touches no directory under `e2e/seeds`.

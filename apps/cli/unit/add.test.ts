@@ -1,7 +1,9 @@
+import { emptyProject, type ProjectState } from '@lingtai/domain'
+import { HOME_FOLDERS } from '@lingtai/env'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { recipePath, ProjectFiles } from '@lingtai/project'
 import { type RecipeFiles } from '@lingtai/recipe'
-import type { SetupReader } from '@lingtai/setup'
+import { reservedNameRefusal, type SetupReader } from '@lingtai/setup'
 import type { RuntimeFound } from '@lingtai/setup'
 import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -204,7 +206,7 @@ describe('addFlow at a TTY asks the project and recipe questions, and nothing be
     expect(rows.find((l) => l.includes('ready — doctor: all 27 passed'))).toBeDefined()
     expect(rows.find((l) => /^(added|Before registering)/.test(l))).toBeUndefined()
     // The last thing printed is the block's last line.
-    expect(rows.at(-1)).toBe('3 lingtai start — takes it, if nothing is taking work already')
+    expect(rows.at(-1)).toBe('4 lingtai start — takes it, if nothing is taking work already')
     expect(rows.find((l) => l.startsWith('[next] 1 lingtai board'))).toBeDefined()
   })
 })
@@ -701,6 +703,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
     fromSha: null,
     refused: null,
     paused: null,
+    removed: null,
     recipe: null,
     sandboxObserved: null,
     highestPr: null,
@@ -755,7 +758,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
   it('a changed answer is written through the recipe once and registers again (#1497)', async () => {
     const h = await registeredHarness()
     const argv = h.argv.map((a) => (a === 'none' ? a : a))
-    const changed = [...argv.slice(0, argv.indexOf('--build')), '--build', 'pnpm test']
+    const changed = [...argv.slice(0, argv.indexOf('--build')), '--build', 'pnpm test', '--check-build', 'no']
     expect(await addFlow({ ...flagsFromArgv(changed), positional: 'acme/widgets' }, h.world)).toBe(0)
     expect(h.errors).toEqual([])
     expect(h.added).toHaveLength(1)
@@ -841,6 +844,27 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
     expect(await h.world.project.files.read(recipePath('Widgets'))).toBeNull()
   })
 
+  it('a removal that lands between the first read and the add lock is refused under the lock, and nothing is written (#1930)', async () => {
+    const h = await registeredHarness()
+    const removed: ProjectState = {
+      ...REGISTERED('acme'),
+      removed: { by: 'human:me', archive: 'removed/widgets', seq: 7n, at: new Date('2026-12-01T10:00:00Z') },
+    }
+    let reads = 0
+    // The first read finds a live project on another base, so this rerun registers again; the read under the lock
+    // finds it removed.
+    h.world.project.projects = liftPort(async () => [
+      ++reads === 1 ? { ...REGISTERED('acme'), base: 'release' } : removed,
+    ])
+    const code = await addFlow({ ...flagsFromArgv([...h.argv, '--defaults']), positional: 'acme/widgets' }, h.world)
+    expect(code).toBe(1)
+    expect(h.added).toEqual([])
+    expect(reads).toBeGreaterThan(1)
+    expect(h.errors.join('\n')).toContain('widgets was removed on 2026-12-01 by human:me')
+    expect(await h.world.project.store!.readAll(0n, 1000)).toEqual(h.logBefore)
+    expect(await h.world.project.files.read(recipePath('widgets'))).toBe(h.recipeBefore)
+  })
+
   it('an unchanged rerun still holds a contradicting --github-auth to the machine (#1497)', async () => {
     const h = await registeredHarness()
     const code = await addFlow(
@@ -872,6 +896,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
         fromSha: null,
         refused: null,
         paused: null,
+        removed: null,
         recipe: null,
         sandboxObserved: null,
         highestPr: null,
@@ -898,6 +923,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
         fromSha: null,
         refused: null,
         paused: null,
+        removed: null,
         recipe: null,
         sandboxObserved: null,
         highestPr: null,
@@ -1145,5 +1171,89 @@ describe('a refusal carries ✗', () => {
     refuse({ ...base, fail: (l: string) => marked.push(l) } as AddWorld, 'x was not registered')
     expect(marked).toEqual(['x was not registered'])
     expect(errors).toHaveLength(1)
+  })
+})
+
+describe('a project named after a folder of the home is refused before anything is asked (#1929)', () => {
+  const NAMES = Object.keys(HOME_FOLDERS)
+  const mixed = (name: string) =>
+    name.charAt(0).toUpperCase() +
+    name
+      .slice(1)
+      .toUpperCase()
+      .replace(/^./, (c) => c.toLowerCase())
+
+  it.each(NAMES)('a GitHub add of acme/%s is refused, in any case, and writes nothing', async (name) => {
+    for (const spelled of [name, name.toUpperCase(), mixed(name)]) {
+      const { world, asked, errors } = ttyHarness()
+      const done = await Effect.runPromise(
+        githubProjectEffect(
+          `acme/${spelled}`,
+          { ...flagsFromArgv(['--mode', 'solo']).flags, github: `acme/${spelled}` },
+          [],
+          world,
+          {
+            command: 'add',
+            homeIsNew: false,
+          },
+        ).pipe(Effect.provideService(ProjectFiles, world.project.files)),
+      )
+      expect(done).toEqual({ exit: 1 })
+      expect(errors).toEqual([reservedNameRefusal(spelled)])
+      expect(errors[0]).toContain(`${name} is a folder of the Lingtai home`)
+      expect(asked).toEqual([])
+      expect(await world.project.files.read(recipePath(spelled, HOME))).toBeNull()
+    }
+  })
+
+  it('env-tools and repos2 only start with a reserved word, and are not refused', () => {
+    expect(reservedNameRefusal('env-tools')).toBeNull()
+    expect(reservedNameRefusal('repos2')).toBeNull()
+  })
+
+  it('does not claim nothing was written: init saves machine settings before it reaches a project', () => {
+    expect(reservedNameRefusal('env')).not.toMatch(/nothing was written/i)
+  })
+})
+
+describe('a removed project is refused by lingtai add owner/repo, with and without a rerun (#1930)', () => {
+  const removedState = (owner: string | null): ProjectState => ({
+    ...emptyProject,
+    project: 'widgets',
+    owner,
+    base: 'main',
+    configHash: 'h',
+    removed: { by: 'human:me', archive: 'removed/widgets', seq: 7n, at: new Date('2026-12-01T10:00:00Z') },
+    version: 2,
+  })
+  const SENTENCE = `widgets was removed on 2026-12-01 by human:me — its files are in ${HOME}/removed/widgets; choose another name`
+
+  const run = (world: AddTestWorld, spelled: string) =>
+    Effect.runPromise(
+      githubProjectEffect(
+        `acme/${spelled}`,
+        { ...flagsFromArgv(['--mode', 'solo']).flags, github: `acme/${spelled}` },
+        [],
+        world,
+        { command: 'add', homeIsNew: false },
+      ).pipe(Effect.provideService(ProjectFiles, world.project.files)),
+    )
+
+  it.each([['acme'], [null]])('owner %s: refused in any case before a rerun, and nothing is written', async (owner) => {
+    for (const spelled of ['widgets', 'Widgets', 'WIDGETS']) {
+      const { world, asked, errors } = ttyHarness()
+      let added = 0
+      world.project.github.add = (async () => {
+        added++
+        return { ok: true }
+      }) as never
+      world.project.projects = liftPort(async () => [removedState(owner)])
+      expect(await run(world, spelled)).toEqual({ exit: 1 })
+      expect(errors).toEqual([SENTENCE])
+      expect(asked).toEqual([])
+      expect(added).toBe(0)
+      expect(await world.project.files.read(recipePath('widgets', HOME))).toBeNull()
+      expect(await world.project.store!.readAll(0n, 1000)).toEqual([])
+    }
   })
 })

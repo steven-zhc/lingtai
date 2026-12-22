@@ -30,6 +30,7 @@ const world = {
 }
 
 vi.mock('../src/queue.ts', () => ({
+  waitingOnAPersonEffect: () => Effect.succeed([]),
   selectRunnable: async (o: { offered: { ref: string; title: string; kind: string }[] }) =>
     o.offered
       .filter((x) => !world.taken.has(x.ref))

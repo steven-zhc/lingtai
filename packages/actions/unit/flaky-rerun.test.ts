@@ -90,27 +90,37 @@ describe('a run: check reruns once', () => {
       expect(s.calls.length).toBe(2)
     }
   })
+})
 
-  it('a sandbox that becomes unavailable on the rerun keeps its routing metadata', async () => {
-    let n = 0
+describe('a run: command is its own process group, and every invocation records its boundary', () => {
+  it('spawns with ownGroup so a timeout or abort reaches what the shell started', async () => {
+    const seen: Array<boolean | undefined> = []
+    const port = makeProcessAction({
+      name: 'fmt',
+      run: 'pnpm fmt',
+      env: {},
+      command: (o) => {
+        seen.push(o.ownGroup)
+        return Effect.succeed(green)
+      },
+    })
+    await Effect.runPromise(port.run(context) as Effect.Effect<any>)
+    expect(seen).toEqual([true])
+  })
+
+  it('records one boundary for each of the two invocations of a flaky rerun', async () => {
+    let recorded = 0
+    const s = scripted([outcome({}), green])
     const port = makeProcessAction({
       name: 'check',
       run: 'pnpm test',
       env: {},
-      step: 'build',
-      command: () => Effect.succeed(outcome({})),
+      command: s.command,
       flaky: lets,
-      sandbox: {
-        profile: () => ({}) as never,
-        wrap: () =>
-          ++n === 1
-            ? Effect.succeed({ argv: ['x'], env: {} } as never)
-            : Effect.fail({ _tag: 'SandboxUnavailable', reason: 'cache gone', sentences: [] } as never),
-      } as never,
+      recordUnwrapped: () => Effect.sync(() => void recorded++),
     })
-    const r: any = await Effect.runPromise(port.run(context) as Effect.Effect<any>)
-    expect(r.verdict).toBe('failed')
-    expect(r.sandboxUnavailable).toContain('cache gone')
-    expect(r.notWrapped).toBe(true)
+    await Effect.runPromise(port.run(context) as Effect.Effect<any>)
+    expect(s.calls.length).toBe(2)
+    expect(recorded).toBe(2)
   })
 })

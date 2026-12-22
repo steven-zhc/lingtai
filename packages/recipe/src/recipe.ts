@@ -1281,6 +1281,13 @@ const NamedJudgeWhen = z
           'redone by rule, so no judge is asked about it',
       })
     }
+    // #1827: the same judge rules once more, so a second entry could make "the same judge" a different one.
+    if (name === 'implementer-disagrees' || name === 'cases-disagrees') {
+      ctx.addIssue({
+        code: 'custom',
+        message: `"${name}" is answered by the judge declared at acceptance-red (0108 §25), so a recipe does not declare one for it`,
+      })
+    }
   })
   .pipe(JudgeWhen)
 
@@ -1542,15 +1549,15 @@ export const backlogPlugin = definePlugin('backlog', {
  * **Runs the ticket's acceptance cases in a named environment** (0132, #1648).
  *
  * `verify: web` reads the cases at `<ticket folder>/cases.md` for this ticket from the worktree, starts the
- * environment `verify.environments.web` declares, and has a model do each use case's steps. Green passes; red
- * is a refusal at `build` and buys a fix round whose brief quotes the failing step; **an environment that did
+ * environment `verify.environments.web` declares. A model only finds each step's element and code compares
+ * the value (0132 §2). Red is `acceptance-red` at `build`, judged line by line where a judge is declared and
+ * answered as `red` where none is (0108 §25); **an environment that did
  * not work is not a refusal** — it goes to a person and buys no round (`environment`, 0108 §18).
  *
  * **Not a `run:`, on purpose.** A refused `run:` is rerun on the base to see whether the base was red too
- * (`baseIsRed`), and cases are red on the base by design. And it runs **outside the sandbox**: srt never
- * sets `allowLocalBinding`, so a sandboxed process cannot bind or reach localhost — which is why
- * `sandbox.required: true` refuses it at resolve (the environment's `setup` and `start` are the project's own
- * code).
+ * (`baseIsRed`), and cases are red on the base by design. And it runs **outside the sandbox**, as every
+ * `run:` does (0127 §15): the environment's `setup`, `start` and `reset` are the project's own code, and
+ * `sandbox.required: true` promises only that no *agent* runs unsandboxed.
  *
  * `replay: 'safe'`: each run writes only into a results directory and a `{tmp}` of its own (0108 §23).
  */
@@ -3696,15 +3703,6 @@ export const Recipe = z
                 (declared.length === 0
                   ? 'no `verify.environments`'
                   : `only ${declared.map((n) => `\`${n}\``).join(', ')} under \`verify.environments\``),
-            )
-          }
-          if (recipe.sandbox?.enabled && recipe.sandbox.required) {
-            // The environment's `setup` and `start` are the project's own code and run outside the sandbox (srt
-            // never sets `allowLocalBinding`), and `required` is a promise that no work runs unsandboxed.
-            refuse(
-              `steps.${step}'s "${action.name}" names \`verify: ${action.verify}\` — it starts the environment ` +
-                'outside the sandbox, which `sandbox.required: true` forbids — set `sandbox.required: false` ' +
-                '(0132, *Not built yet*)',
             )
           }
         }

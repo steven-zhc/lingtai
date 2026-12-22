@@ -95,7 +95,8 @@ const read = (...useCases: VerifyUseCaseRead[]): VerifyRunAnswer => ({ _tag: 'Re
 function port(answers: (VerifyRunAnswer | Error)[], cases: string | null = CASES) {
   const asked: number[] = []
   const deps: VerifyActionDeps = {
-    readCases: async () => (cases === null ? { _tag: 'Absent' } : { _tag: 'Text', text: cases }),
+    readCases: async (path) =>
+      cases === null || path.endsWith('cases.steps.json') ? { _tag: 'Absent' } : { _tag: 'Text', text: cases },
     run: async (spec) => {
       asked.push(spec.attempt)
       await Effect.runPromise(

@@ -555,6 +555,7 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
   ProjectRefused: (d) => `${need(d, 'project')} was refused: ${clip(d['detail'])}`,
   ProjectRecovered: (d) => `${need(d, 'project')} recovered`,
   ProjectPaused: (d) => `${personName(need(d, 'by'))} paused ${need(d, 'project')}`,
+  ProjectRemoved: (d) => `${personName(need(d, 'by'))} removed ${need(d, 'project')}`,
   ProjectResumed: (d) => `${personName(need(d, 'by'))} resumed ${need(d, 'project')}`,
   ProjectPrNumbered: () => 'The project numbered a new PR',
   ProjectPrHosted: (d) => `PR #${need(d, 'number')} opened on GitHub`,
@@ -932,6 +933,18 @@ const REDONE_CAUSES: Readonly<Record<string, { readonly what: (step: string) => 
   'agent-did-not-finish': { what: (step) => `the ${step} agent did not finish`, quotes: false },
   'registry-5xx': { what: () => 'the registry answered with a 5xx', quotes: true },
   'answer-unreadable': { what: (step) => `the ${step} answer could not be read`, quotes: false },
+  'acceptance-flaky': {
+    what: (step) => `the judge read a red acceptance as flaky, so ${step} runs again`,
+    quotes: false,
+  },
+  'acceptance-landing': {
+    what: (step) => `a brief ticket's acceptance is still red, so ${step} runs again to land it as not passed`,
+    quotes: false,
+  },
+  'acceptance-blocked': {
+    what: (step) => `every red line is blocked by tooling, so ${step} runs again with them passed`,
+    quotes: false,
+  },
 }
 
 /** `StepRedone`'s line, and the same for the `StepRerunInPlace` rows written under its retired name (#1241). */

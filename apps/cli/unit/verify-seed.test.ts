@@ -2,6 +2,7 @@
  * `lingtai seed run` (#1704) over a fake recipe, environment, browser, runner and model: what it chooses, what it
  * starts, when it holds, and that the environment is released before the exit code is handed back.
  */
+import { mkdirSync, rmSync } from 'node:fs'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,7 +27,7 @@ import { runCli } from '../test/cli.ts'
 const SPEC = { workdir: '.', start: 'serve', ready: 'http://127.0.0.1:1/', timeout: '1s' } as never
 
 const seedMd = (name: string, description: string): string =>
-  `---\nname: ${name}\ndescription: ${description}\n---\nrun it\n`
+  `---\nname: ${name}\ndescription: ${description}\nrun: make\ntaken-if: check\n---\nrun it\n`
 
 /** Two seeds and one that is refused, as the checkout's `seeds/` directory would hold them. */
 const SEED_FILES: Record<string, string> = {
@@ -303,6 +304,147 @@ describe('what happens after the seed', () => {
     expect(t.seen.err.join('\n')).toContain('the model did not answer')
   })
 
+  it('a proof whose seeds.log could not be written part-way is stopped as any run is: exits 2, with no wrong step said', async () => {
+    const withParams = {
+      list: () => Effect.succeed(['/repo/seeds/empty-cart']),
+      read: () =>
+        Effect.succeed(
+          '---\nname: empty-cart\ndescription: a cart\nparams:\n  count: 3\nrun: make\ntaken-if: check\n---\nrun it\n',
+        ),
+    } as unknown as NonNullable<SeedParts['seedFiles']>
+    const t = setup({ 'empty-cart': {} }, { seedFiles: withParams })
+    let shellCalls = (): number => -1
+    t.parts = {
+      ...t.parts,
+      seedShell: ((ctx: { logDir: string }) => {
+        let made = false
+        let calls = 0
+        shellCalls = () => calls
+        // A seed that ignores its params: whatever step 4 changes, it answers taken once it ran.
+        return Effect.succeed((c: string, o?: { onOutput?: (chunk: string) => void }) =>
+          Effect.sync(() => {
+            calls += 1
+            // From the second call on, a directory where the file is: every append fails, as a full disk's would.
+            if (calls === 2) {
+              rmSync(join(ctx.logDir, 'seeds.log'), { force: true })
+              mkdirSync(join(ctx.logDir, 'seeds.log'), { recursive: true })
+            }
+            if (c === 'make') {
+              made = true
+              const stdout = '{"made":true,"message":"made"}\n'
+              o?.onOutput?.(stdout)
+              return { exitCode: 0, timedOut: false, stdout }
+            }
+            // The real shell streams what a command prints as it prints it, which is what appends to seeds.log.
+            const stdout = `${JSON.stringify({ taken: made, message: 'checked' })}\n`
+            o?.onOutput?.(stdout)
+            return { exitCode: 0, timedOut: false, stdout }
+          }),
+        )
+      }) as unknown as NonNullable<SeedParts['seedShell']>,
+    }
+    const code = await Effect.runPromise(
+      verifySeed(options({ name: 'empty-cart', prove: true, hold: false }), t.world, t.parts),
+    )
+    expect(code).toBe(2)
+    expect(t.seen.out.join('\n')).not.toContain('did not take:')
+    expect(t.seen.err.join('\n')).toContain('seeds.log could not be written')
+    // The stop reached the proof: no command began after the one whose output could not be logged, though the proof had more to run.
+    expect(shellCalls()).toBe(2)
+  })
+
+  it('a proof whose environment ends part-way is stopped as any run is: exits 2, with no wrong step said', async () => {
+    const withParams = {
+      list: () => Effect.succeed(['/repo/seeds/empty-cart']),
+      read: () =>
+        Effect.succeed(
+          '---\nname: empty-cart\ndescription: a cart\nparams:\n  count: 3\nrun: make\ntaken-if: check\n---\nrun it\n',
+        ),
+    } as unknown as NonNullable<SeedParts['seedFiles']>
+    const t = setup({ 'empty-cart': {} }, { seedFiles: withParams })
+    let onExit: ((f: never) => void) | undefined
+    let shellCalls = (): number => -1
+    const inner = t.parts.startEnvironment
+    t.parts = {
+      ...t.parts,
+      startEnvironment: ((spec: never, o: { onExit: typeof onExit }) => {
+        onExit = o.onExit
+        return (inner as unknown as (s: unknown, o: unknown) => Effect.Effect<never, never, never>)(spec, o)
+      }) as unknown as SeedParts['startEnvironment'],
+      seedShell: (() => {
+        let made = false
+        let calls = 0
+        shellCalls = () => calls
+        // A seed that ignores its params: whatever step 4 changes, it answers taken once it ran.
+        return Effect.succeed((c: string, o?: { onOutput?: (chunk: string) => void }) =>
+          Effect.sync(() => {
+            calls += 1
+            const stdout =
+              c === 'make'
+                ? '{"made":true,"message":"made"}\n'
+                : `${JSON.stringify({ taken: made, message: 'checked' })}\n`
+            if (c === 'make') made = true
+            o?.onOutput?.(stdout)
+            // The environment ends after the second command has streamed its answer and before its shell returns.
+            if (calls === 2)
+              onExit?.({ step: 'start', message: 'exited with 1', tail: 'boom', interrupted: false } as never)
+            return { exitCode: 0, timedOut: false, stdout }
+          }),
+        )
+      }) as unknown as NonNullable<SeedParts['seedShell']>,
+    }
+    const code = await Effect.runPromise(
+      verifySeed(options({ name: 'empty-cart', prove: true, hold: false }), t.world, t.parts),
+    )
+    expect(code).toBe(2)
+    expect(t.seen.out.join('\n')).not.toContain('did not take:')
+    expect(t.seen.err.join('\n')).toContain('environment failure: start — exited with 1')
+    // The stop reached the proof: no command began after the one the environment ended during, though the proof had more to run.
+    expect(shellCalls()).toBe(2)
+  })
+
+  it('a proof whose environment ends while the params call is pending aborts that call and exits 2 at once', async () => {
+    const t = setup({ 'empty-cart': {} })
+    let onExit: ((f: never) => void) | undefined
+    let modelSignal: AbortSignal | undefined
+    const inner = t.parts.startEnvironment
+    t.parts = {
+      ...t.parts,
+      startEnvironment: ((spec: never, o: { onExit: typeof onExit }) => {
+        onExit = o.onExit
+        return (inner as unknown as (s: unknown, o: unknown) => Effect.Effect<never, never, never>)(spec, o)
+      }) as unknown as SeedParts['startEnvironment'],
+      // A call that answers only when it is aborted: left alone it would run for the model's whole limit.
+      model: () =>
+        Effect.succeed({
+          ask: (q) =>
+            Effect.promise(
+              () =>
+                new Promise<ModelAnswer>((resolve) => {
+                  modelSignal = q.signal
+                  setTimeout(
+                    () =>
+                      onExit?.({ step: 'start', message: 'exited with 1', tail: 'boom', interrupted: false } as never),
+                    5,
+                  )
+                  q.signal?.addEventListener('abort', () =>
+                    resolve({ answer: null, costUsd: null, failure: 'aborted' }),
+                  )
+                  setTimeout(() => resolve({ answer: null, costUsd: null, failure: 'ran on' }), 3_000)
+                }),
+            ),
+        } satisfies Model),
+    }
+    const t0 = Date.now()
+    const code = await Effect.runPromise(
+      verifySeed(options({ name: 'empty-cart', prove: true, hold: false }), t.world, t.parts),
+    )
+    expect(Date.now() - t0).toBeLessThan(2_000)
+    expect(modelSignal?.aborted).toBe(true)
+    expect(code).toBe(2)
+    expect(t.seen.err.join('\n')).toContain('environment failure: start — exited with 1')
+  })
+
   it('a seed that was not tried (broken) stops and exits 2 without holding', async () => {
     const t = setup({ fits: true, name: 'empty-cart', reason: 'r' }, {}, () =>
       Effect.succeed(summary('broken', 'the seed shell could not be started')),
@@ -374,7 +516,20 @@ describe('--env', () => {
 
 describe('the pure parts', () => {
   const seed = (name: string, description: string, params: Record<string, string> = {}): SeedEntry =>
-    ({ name, description, params, needs: [], body: '', dir: `/s/${name}`, taken: null }) as SeedEntry
+    ({
+      name,
+      description,
+      params,
+      optional: [],
+      oneOf: [],
+      needs: [],
+      repeats: null,
+      body: '',
+      dir: `/s/${name}`,
+      run: 'make',
+      takenIf: 'check',
+      takenWhen: null,
+    }) as SeedEntry
 
   it('the chooser prompt lists every seed with its description and params, and the sentence', () => {
     const p = chooserPrompt('an admin', [
@@ -456,7 +611,7 @@ describe('seed list', () => {
     const all = {
       '/repo/seeds/empty-cart/SEED.md': seedMd('empty-cart', 'an empty cart'),
       '/repo/seeds/two-orders/SEED.md':
-        '---\nname: two-orders\ndescription: two open orders\nparams:\n  count: how many orders\n  who: the admin\n---\nrun it\n',
+        '---\nname: two-orders\ndescription: two open orders\nparams:\n  count: how many orders\n  who: the admin\nrun: make\ntaken-if: check\n---\nrun it\n',
       '/repo/seeds/broken/SEED.md': 'no frontmatter here',
     }
     const r = await listed({ seedFiles: files(all) })
@@ -480,9 +635,9 @@ describe('seed list', () => {
 
   it('names the needs of a seed first among its facts, and leaves the line out when there are none', async () => {
     const all = {
-      '/repo/seeds/project/SEED.md': seedMd('project', 'a project') + '\ntaken-if: true\n',
+      '/repo/seeds/project/SEED.md': seedMd('project', 'a project'),
       '/repo/seeds/chain/SEED.md':
-        '---\nname: chain\ndescription: a chain\nneeds: [project]\nparams:\n  n: how many\n---\nx\n',
+        '---\nname: chain\ndescription: a chain\nneeds: [project]\nparams:\n  n: how many\nrun: make\ntaken-if: check\n---\nx\n',
     }
     const r = await listed({ seedFiles: files(all) })
     expect(r.out).toEqual([
@@ -499,8 +654,9 @@ describe('seed list', () => {
 
   it('has no hand-placed alignment across seeds: a long param name moves only its own seed', async () => {
     const all = {
-      '/repo/seeds/a/SEED.md': '---\nname: a\ndescription: da\nparams:\n  a-very-long-param-name: x\n---\nx\n',
-      '/repo/seeds/b/SEED.md': '---\nname: b\ndescription: db\nparams:\n  p: y\n---\nx\n',
+      '/repo/seeds/a/SEED.md':
+        '---\nname: a\ndescription: da\nparams:\n  a-very-long-param-name: x\nrun: make\ntaken-if: check\n---\nx\n',
+      '/repo/seeds/b/SEED.md': '---\nname: b\ndescription: db\nparams:\n  p: y\nrun: make\ntaken-if: check\n---\nx\n',
     }
     const r = await listed({ seedFiles: files(all) })
     expect(r.out).toContain('    p  y')
@@ -516,7 +672,7 @@ describe('seed list', () => {
   it('--json is one document with the seeds and the refused directories', async () => {
     const all = {
       '/repo/seeds/two-orders/SEED.md':
-        '---\nname: two-orders\ndescription: two open orders\nparams:\n  count: how many orders\n---\nrun it\n\ntaken-if: true\n',
+        '---\nname: two-orders\ndescription: two open orders\nparams:\n  count: how many orders\nrun: make --count "$count"\ntaken-if: "true"\n---\nrun it\n',
       '/repo/seeds/broken/SEED.md': 'no frontmatter here',
     }
     const r = await listed({ seedFiles: files(all) }, true)
@@ -532,7 +688,11 @@ describe('seed list', () => {
         dir: expect.stringMatching(/two-orders$/),
         needs: [],
         params: { count: 'how many orders' },
-        taken: { kind: 'if', command: 'true' },
+        optional: [],
+        oneOf: [],
+        run: 'make --count "$count"',
+        takenIf: 'true',
+        takenWhen: null,
       },
     ])
     expect(doc.refused).toEqual([{ dir: expect.stringMatching(/broken$/), reason: expect.any(String) }])
@@ -590,14 +750,14 @@ describe('seed list', () => {
 describe('seed show', () => {
   const all: Record<string, string> = {
     '/repo/e2e/seeds/with-params/SEED.md':
-      '---\nname: with-params\ndescription: two open orders\nparams:\n  count: how many orders\n  who: the admin\n---\nrun make.ts\n\ntaken-if: node taken.ts\n',
+      '---\nname: with-params\ndescription: two open orders\nparams:\n  count: how many orders\n  who: the admin\nrun: node make.ts\ntaken-if: node taken.ts\n---\nrun make.ts\n',
     '/repo/e2e/seeds/no-params/SEED.md':
-      seedMd('no-params', 'an empty cart') + '\ntaken-when: the cart page says empty\n',
-    '/repo/e2e/seeds/last-exit/SEED.md': seedMd('last-exit', 'plain'),
-    '/repo/e2e/seeds/project/SEED.md': seedMd('project', 'a project') + '\ntaken-if: true\n',
-    '/repo/e2e/seeds/ticket/SEED.md': seedMd('ticket', 'a ticket') + '\ntaken-if: true\n',
+      '---\nname: no-params\ndescription: an empty cart\nrun: make\ntaken-if: check\ntaken-when: the cart page says empty\n---\nrun it\n',
+    '/repo/e2e/seeds/plain/SEED.md': seedMd('plain', 'plain'),
+    '/repo/e2e/seeds/project/SEED.md': seedMd('project', 'a project'),
+    '/repo/e2e/seeds/ticket/SEED.md': seedMd('ticket', 'a ticket'),
     '/repo/e2e/seeds/with-needs/SEED.md':
-      '---\nname: with-needs\ndescription: a chain\nneeds: [project, ticket]\n---\nrun it\n',
+      '---\nname: with-needs\ndescription: a chain\nneeds: [project, ticket]\nrun: make\ntaken-if: check\n---\nrun it\n',
     '/repo/e2e/seeds/broken/SEED.md': 'no frontmatter here',
   }
   const files = {
@@ -625,12 +785,11 @@ describe('seed show', () => {
       '  needs     none',
       '  count     how many orders',
       '  who       the admin',
+      '  run       node make.ts',
       '  taken-if  node taken.ts',
       '',
       'SEED.md',
       'run make.ts',
-      '',
-      'taken-if: node taken.ts',
     ])
   })
 
@@ -640,27 +799,31 @@ describe('seed show', () => {
     expect(r.out.slice(0, 4)).toEqual([
       'with-needs',
       '  a chain',
-      '  dir     e2e/seeds/with-needs',
-      '  needs   project, ticket',
+      '  dir       e2e/seeds/with-needs',
+      '  needs     project, ticket',
     ])
   })
 
   it('prints `params: none` and a taken-when', async () => {
     const r = await shown('no-params')
     expect(r.code).toBe(0)
-    expect(r.out.slice(0, 6)).toEqual([
+    expect(r.out.slice(0, 8)).toEqual([
       'no-params',
       '  an empty cart',
       '  dir         e2e/seeds/no-params',
       '  needs       none',
       '  params      none',
+      '  run         make',
+      '  taken-if    check',
       '  taken-when  the cart page says empty',
     ])
   })
 
-  it('prints the last command’s exit when taken is null', async () => {
-    const r = await shown('last-exit')
-    expect(r.out).toContain("  taken   the last command's exit")
+  it('prints run and taken-if, and no taken-when line when there is none', async () => {
+    const r = await shown('plain')
+    expect(r.out).toContain('  run       make')
+    expect(r.out).toContain('  taken-if  check')
+    expect(r.out.some((l) => l.includes('taken-when'))).toBe(false)
   })
 
   it('an unknown name is answered as `seed run --name` does, the list after it, exit 2', async () => {
@@ -679,17 +842,19 @@ describe('seed show', () => {
     expect(r.err.some((l) => /^ {2}✗ .*broken$/.test(l))).toBe(true)
   })
 
-  it('--json is the seed with its body, params as an object and taken as a value', async () => {
-    const r = await shown('last-exit', {}, true)
+  it('--json is the seed with its body, params as an object and run, takenIf and takenWhen as values', async () => {
+    const r = await shown('plain', {}, true)
     expect(r.code).toBe(0)
     const doc = JSON.parse(r.out[0]!)
     expect(doc.command).toBe('seed show')
     expect(doc.seed).toMatchObject({
-      name: 'last-exit',
-      dir: 'e2e/seeds/last-exit',
+      name: 'plain',
+      dir: 'e2e/seeds/plain',
       needs: [],
       params: {},
-      taken: { kind: 'exit' },
+      run: 'make',
+      takenIf: 'check',
+      takenWhen: null,
     })
     expect(typeof doc.seed.body).toBe('string')
   })

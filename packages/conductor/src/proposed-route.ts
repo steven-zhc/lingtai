@@ -43,6 +43,7 @@ import type { BuiltInJudge, JudgeWhen } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
 import type { Judged, Judging } from './attempt-steps.ts'
+import type { LineAnswer } from './judge-agent.ts'
 import type { Ceiling, Destination, StepRouted } from './run-attempt.ts'
 
 export { decideRoute, routeNext }
@@ -104,6 +105,10 @@ export function destinationOf(candidate: Candidate | ExcludedCandidate, proposal
       return 'review'
     case 'rerun-setup':
       return 'prepared'
+    case 'rerun-cases':
+    case 'rerun-blocked':
+    case 'land-not-passed':
+      return 'build'
     case 'ask-again':
       return proposal._tag === 'AnswerUnreadable' ? proposal.from : 'review'
     case 'restart':
@@ -115,6 +120,9 @@ export function destinationOf(candidate: Candidate | ExcludedCandidate, proposal
   }
 }
 
+/** The candidates a judge never names (`rerun-blocked`, #1826; `land-not-passed`, #1859): a by-line answer or a rule picks them. */
+const isRulesOwn = (c: { readonly id: string }): boolean => c.id === 'rerun-blocked' || c.id === 'land-not-passed'
+
 /** A destination that matched no candidate, available or not — `decideRoute` reads this as `UnknownCandidate`. */
 function unmatched(d: Destination, why: string): JudgeReply {
   return { _tag: 'Selected', candidate: d, why }
@@ -122,7 +130,9 @@ function unmatched(d: Destination, why: string): JudgeReply {
 
 /** `d`, translated into the id of whichever candidate — available or excluded — answers to it. */
 function toReply(d: Destination, offer: RouteOffer, why: string): JudgeReply {
-  const available = offer.available.find((c) => destinationOf(c, offer.proposal) === d)
+  // `rerun-blocked` is the by-line answer's alone (#1826): a judge that names `build` means `rerun-cases`, never it.
+  // `land-not-passed` (#1859) is a rule's, never a judge's: it is not a place a judge may send an attempt either.
+  const available = offer.available.find((c) => !isRulesOwn(c) && destinationOf(c, offer.proposal) === d)
   if (available !== undefined) return { _tag: 'Selected', candidate: available.id, why }
   const unavailable = offer.unavailable.find((c) => destinationOf(c, offer.proposal) === d)
   if (unavailable !== undefined) return { _tag: 'Selected', candidate: unavailable.id, why }
@@ -142,10 +152,13 @@ export function replyFor(
   bounds?: Readonly<Record<CauseBound, CauseCounter>>,
 ): Effect.Effect<JudgeReply | { readonly neverStarted: { readonly agent: RuntimeId; readonly detail: string } }> {
   return Effect.gen(function* () {
-    if (offer.available.length < 2) return { _tag: 'NotAsked' as const }
+    // `land-not-passed` (#1859) is not a choice: a judge paid to look at a dead end plus a person is a judge wasted.
+    if (offer.available.filter((c) => c.id !== 'land-not-passed').length < 2) return { _tag: 'NotAsked' as const }
 
     const when = whenOf(offer.proposal)
-    const offering = offer.available.map((c) => destinationOf(c, offer.proposal))
+    // Not `rerun-blocked`: it is what a by-line answer of blocked lines becomes, not a place a judge may send an attempt, and
+    // `build` among the destinations is what offers a judge the `flaky` cause (`lineCausesOffered`).
+    const offering = offer.available.filter((c) => !isRulesOwn(c)).map((c) => destinationOf(c, offer.proposal))
     const on: Judging = {
       when,
       offering,
@@ -154,6 +167,16 @@ export function replyFor(
       // An `Unclear` implement's judge reads the questions themselves — text, answers and the
       // recommended one — never clipped with the prose (#1250, #1275).
       questions: offer.proposal._tag === 'InputNeeded' ? offer.proposal.questions : [],
+      // #1827: the judge that gave an agent its lines hears the agent's objection, beside its own first ruling.
+      ...(offer.proposal._tag === 'ImplementerDisagrees' || offer.proposal._tag === 'CasesDisagrees'
+        ? {
+            dispute: {
+              by: offer.proposal._tag === 'CasesDisagrees' ? ('cases-agent' as const) : ('implementer' as const),
+              lines: offer.proposal.lines.map(({ line, cause, why }) => ({ line, cause, why })),
+              objection: offer.proposal.objection,
+            },
+          }
+        : {}),
     }
     const answer = judge === undefined ? { noJudge: true as const } : yield* judge(on)
 
@@ -164,6 +187,8 @@ export function replyFor(
     const asked = (reply: JudgeReply): JudgeReply => (reply._tag === 'Selected' ? { ...reply, judged: true } : reply)
 
     if ('cause' in answer) return asked(causeReply(answer, offer, bounds ?? boundsFromOffer(offer)))
+
+    if ('lines' in answer) return asked(linesReply(answer, offer, bounds ?? boundsFromOffer(offer)))
 
     if ('next' in answer) return asked(toReply(answer.next, offer, answer.why))
 
@@ -260,6 +285,87 @@ function causeReply(
 }
 
 /**
+ * **A judge's cause for each failed line of a red acceptance, taken to a candidate** (#1825, 0108 §25), in this order:
+ *
+ * 1. a `tooling` line that was not filed (`blocked` is absent: the filing failed) goes to a person, with every line's
+ *    cause and reason — a fix round would end red on that line anyway, one `refusalFixes` poorer. A filed one is *blocked*
+ *    (#1826): it is the tooling's, a ticket holds it, and the attempt goes on without it;
+ * 2. a `code` or `cases` line goes to `fix-lines`, whose round `run-attempt` splits by owner and leaves the blocked lines
+ *    out of its briefs; the round's `build` passes them as blocked. `flaky` lines in such an answer go to neither agent: the
+ *    round's own `build` is their rerun, and it is run once (`acceptanceOnce`) and spends the attempt's one;
+ * 3. every line blocked goes to `rerun-blocked`: the build is run once more with the blocked lines passed, which is how an
+ *    attempt whose every red line is the tooling's lands. It is owed by progress (a rerun is bought by a line newly filed, `Spent.blockedHeld`) and not by `stepRedos` or a count, and
+ *    never spends the attempt's one flaky run, so a `rerun-cases` already used by an earlier answer does not stop it. Blocked and `flaky` lines together
+ *    are `rerun-cases`: the `flaky` ones are owed that run.
+ *
+ * The candidate carries `lines`; the decision stays `decideRoute`'s.
+ */
+function linesReply(
+  answer: { readonly lines: readonly LineAnswer[]; readonly why: string },
+  offer: RouteOffer,
+  bounds: Readonly<Record<CauseBound, CauseCounter>>,
+): JudgeReply {
+  const { lines } = answer
+  const said = lines.map((l) => `line ${l.line} ${l.cause}: ${l.why}`).join('; ')
+  const reply = (candidate: string, why: string): JudgeReply => ({
+    _tag: 'Selected',
+    candidate,
+    why,
+    lines: [...lines],
+  })
+  const person = (why: string): JudgeReply => reply('hand-to-person', `${why} — ${said} (${answer.why})`)
+  // #1859: where nothing but a person is left for these lines, a `brief` ticket lands with them listed instead.
+  const landing = (why: string): JudgeReply | null =>
+    offer.available.some((c) => c.id === 'land-not-passed')
+      ? reply('land-not-passed', `${why}, so the ticket lands as acceptance not passed — ${said} (${answer.why})`)
+      : null
+  if (lines.some((l) => l.cause === 'tooling' && l.blocked === undefined)) {
+    return person(
+      'a line is a tooling fault, which neither agent may change, and it could not be filed, so a person is asked about it',
+    )
+  }
+  if (lines.some((l) => l.cause === 'code' || l.cause === 'cases')) {
+    if (!offer.available.some((c) => c.id === 'fix-lines')) {
+      const spent = `${bounds.refusalFixes.used} of ${bounds.refusalFixes.allowed} used`
+      return (
+        landing(`\`fix-lines\` is not on offer for this arrival (\`refusalFixes\` ${spent})`) ??
+        person(`\`fix-lines\` is not on offer for this arrival (\`refusalFixes\` ${spent})`)
+      )
+    }
+    const owners = [...new Set(lines.filter((l) => l.cause !== 'flaky').map((l) => l.cause))].join(' and ')
+    return reply(
+      'fix-lines',
+      `the lines are ${owners}'s; a fix was bought, ${bounds.refusalFixes.used + 1} of ${bounds.refusalFixes.allowed} used — ${said} (${answer.why})`,
+    )
+  }
+  const flaky = lines.some((l) => l.cause === 'flaky')
+  if (!flaky) {
+    // Every line is blocked: nothing is a flake, so the rerun is not the flaky one.
+    if (!offer.available.some((c) => c.id === 'rerun-blocked')) {
+      return (
+        landing('every line is blocked by tooling and `rerun-blocked` is not on offer') ??
+        person('every line is blocked by tooling and `rerun-blocked` is not on offer')
+      )
+    }
+    return reply(
+      'rerun-blocked',
+      `every line is blocked by tooling, so the cases run again once with the blocked lines passed — ${said} (${answer.why})`,
+    )
+  }
+  const blocked = lines.some((l) => l.cause === 'tooling')
+  const every = blocked ? 'every line is flaky or blocked by tooling' : 'every line is flaky'
+  if (!offer.available.some((c) => c.id === 'rerun-cases')) {
+    return (
+      landing(`${every} and \`rerun-cases\` is not on offer`) ?? person(`${every} and \`rerun-cases\` is not on offer`)
+    )
+  }
+  return reply(
+    'rerun-cases',
+    `${every}, so the cases run again once${blocked ? ' with the blocked lines passed' : ''} — ${said} (${answer.why})`,
+  )
+}
+
+/**
  * **Why nothing was asked — and `replyFor` reaches `NotAsked` two unlike
  * ways** (finding 1 of `#462`'s own fix round). `offer.available.length < 2`
  * is truly nothing but a person on offer, checked before `judge` is ever
@@ -273,7 +379,7 @@ function causeReply(
  * `judge:` line.
  */
 function notAskedWhy(offer: RouteOffer): string {
-  if (offer.available.length < 2) {
+  if (offer.available.filter((c) => c.id !== 'land-not-passed').length < 2) {
     if (offer.unavailable.length === 0) return 'nothing but a person was on offer'
     const granted = offer.unavailable.filter((c) => c.because._tag === 'CeilingReached' && c.because.by === 'grant')
     const reasons = offer.unavailable

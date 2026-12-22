@@ -17,11 +17,13 @@ import { z } from 'zod'
  * the verdicts that match the current head. Nothing has to remember to
  * invalidate anything; a new head simply has no verdicts yet.
  */
-import { isReached, reviewSummaryOf, type Reached, type StepOutcome } from './action.ts'
+import { isReached, reviewSummaryOf, verifyRan, type Reached, type StepOutcome } from './action.ts'
+import { type BlockedLine, mergeBlocked } from './blocked-line.ts'
 import type { Envelope } from './envelope.ts'
 import type { Invocation, PayloadOf, RunFailureKind, RuntimeId, Severity, SpentFor } from './events.ts'
 import { unclearText } from './implement-outcome.ts'
 import { routeMove, type StoredRoute } from './routing.ts'
+import { ruledKeysOf } from './verify-evidence.ts'
 import { STEPS, type Finding, type Step } from './vocabulary.ts'
 
 /**
@@ -259,6 +261,24 @@ export interface AttemptState {
   stepRedos?: number
   /** The landings again after origin refused one (`LandAgain` routes, #1221); apart from `stepRedos`; absent reads as 0. */
   landingRetries?: number
+  /** The `rerun-cases` routes this attempt took (`RerunStep` of `build`, #1825): once per attempt; absent reads as 0. */
+  casesReruns?: number
+  /** The `rerun-blocked` routes this attempt took (#1826): spent against the lines held, never a count; absent reads as 0. */
+  blockedReruns?: number
+  /**
+   * The failed lines a judge read as the tooling's and a ticket was filed for (#1826, 0108 §25), from every route that named
+   * one: a continuation after a stop is handed them, as it is the visits and the spent reruns. Absent reads as none.
+   */
+  blockedLines?: BlockedLine[]
+  /**
+   * Set once a `land-not-passed` rerun was taken (#1859): the one `build` it buys lands a `brief` ticket's red as
+   * *acceptance not passed*, and the end of a build whose every `verify` ran clears it (a build stopped before one keeps it). The string is what the PR says under the red heading ('' where nothing was said).
+   */
+  landing?: string
+  /** The `run:` checks the last `StepRedone` offered a `build` rerun to carry (#1919), until the `StepStarted` of `build` spends them (the `admit` and `prepared` before it, and a `prepared` redo, keep them): a continuation after a stop reads them from here. */
+  carried?: { name: string; evidence: string; fromSha: string }[]
+  /** The keys of the lines a judge ruled on a second time (a route whose proposal is an agent disputing its line, or a `StepStarted` of a visit that ruling split, #1827); absent is none. */
+  reRuled?: readonly string[]
 
   version: number
   lastSeq: bigint | null
@@ -671,14 +691,54 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
     case 'StepRerunInPlace': {
       const d = event.data as PayloadOf<'StepRedone'>
       // The cut-off's failure is not the attempt's: the rerun is the run now, so a recovery reads as one.
-      return { ...state, ...at, failure: null, stepRedos: Math.max(state.stepRedos ?? 0, d.rerun) }
+      // #1919: a `prepared` redo (a registry 503 while a continuation prepares) is not the rerun the checks were offered
+      // to, so it keeps them; any other row's candidates replace the earlier row's.
+      const { carried: _earlier, ...rest } = state
+      return {
+        ...rest,
+        ...(d.carried === undefined || d.carried.length === 0
+          ? d.step === 'prepared' && state.carried !== undefined
+            ? { carried: state.carried }
+            : {}
+          : { carried: d.carried }),
+        ...at,
+        failure: null,
+        // A blocked rerun's `rerun` is its own ordinal and spends no step redo (#1826).
+        ...(d.cause === 'acceptance-blocked' || d.cause === 'acceptance-landing'
+          ? {}
+          : { stepRedos: Math.max(state.stepRedos ?? 0, d.rerun) }),
+        // #1825: a flaky rerun is spent where its `StepRedone` is durable, not where its best-effort route is written,
+        // so a continuation whose route append failed still has it. Idempotent, as `stepRedos` is: a replay cannot double it.
+        ...(d.cause === 'acceptance-flaky' ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) } : {}),
+        // #1826, the same for a blocked rerun: its own ordinal, so a stop before the route append keeps it spent.
+        // And the lines it was bought by, which the same row holds: an ordinal restored without them would be owed nothing.
+        ...(d.cause === 'acceptance-blocked' && d.blocked !== undefined
+          ? { blockedReruns: Math.max(state.blockedReruns ?? 0, d.blocked) }
+          : {}),
+        // #1859: a landing rerun lasts one `build` (the next `StepEnded` of a `build` whose every `verify` ran clears it; one stopped before a `verify` keeps it); its words are on the row that is durable.
+        ...(d.cause === 'acceptance-landing' ? { landing: d.landing ?? '' } : {}),
+        // The lines held are on every redo's row, whichever route it was (#1826): a flaky rerun's too.
+        ...(d.blockedLines === undefined || d.blockedLines.length === 0
+          ? {}
+          : { blockedLines: mergeBlocked(state.blockedLines ?? [], d.blockedLines) }),
+      }
     }
 
     case 'StepStarted': {
       const d = event.data as PayloadOf<'StepStarted'>
+      // #1826: a split round's visit carries the judge's whole answer, filings included, and is durable where the route's own
+      // append is best-effort: the lines it blocked are the attempt's even if that route never reached the log.
+      // #1827: and the lines a second ruling was about (`ruled`), for the same reason, so the count survives a lost route.
+      const filed = (d.lineRound?.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
+      const ruledHere = d.lineRound?.ruled ?? []
+      // #1919: only the `build` the rerun goes back to spends them: a continuation walks `admit` and `prepared` first, and a
+      // stop there must still find the checks its `StepRedone` recorded.
+      const { carried: _spent, ...started } = state
       return {
-        ...state,
+        ...(d.step === 'build' ? started : state),
         ...at,
+        ...(filed.length === 0 ? {} : { blockedLines: mergeBlocked(state.blockedLines ?? [], filed) }),
+        ...(ruledHere.length === 0 ? {} : { reRuled: [...new Set([...(state.reRuled ?? []), ...ruledHere])] }),
         step: { step: d.step, round: d.round, since: event.at },
         implementRound: d.step === 'implement' ? Math.max(state.implementRound, d.round) : state.implementRound,
       }
@@ -693,40 +753,83 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
       // The move needs no proposal, so a route whose evidence is on a `StepEnded`
       // before a snapshot is still replayed (#932).
       const next = routeMove(d.offer, d.reply, d.decision)
+      // #1827: a route for an agent disputing its line is that line's second ruling, whatever it chose. The count is read off the
+      // routes, so a continuation after a stop has it from the log and not from the process that stopped.
+      const proposed = d.offer.proposal
+      const ruled: { reRuled?: readonly string[] } =
+        proposed._tag === 'ImplementerDisagrees' || proposed._tag === 'CasesDisagrees'
+          ? { reRuled: [...new Set([...(state.reRuled ?? []), ...ruledKeysOf(proposed.output, proposed.lines)])] }
+          : {}
       // A route follows whatever judged it, and a judge runs between step visits: it gets no `StepEnded` of its own,
       // so its wrapped invocation is over when the route is recorded (#1161).
-      const settled =
+      const ended =
         state.sandbox?.some((i) => !i.ended) === true
           ? { sandbox: state.sandbox.map((i) => (i.ended ? i : { ...i, ended: true })) }
           : {}
+      // #1826: the lines a taken route filed and blocked are the attempt's from here on, so a continuation has them.
+      const filed =
+        d.decision._tag === 'Selected' && d.reply._tag === 'Selected'
+          ? (d.reply.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
+          : []
+      const settled =
+        filed.length === 0 ? ended : { ...ended, blockedLines: mergeBlocked(state.blockedLines ?? [], filed) }
       if (next._tag === 'LandAgain') {
         return {
           ...state,
           ...settled,
           ...at,
+          ...ruled,
           landingRetries: Math.max(state.landingRetries ?? 0, next.retry),
           route: d,
         }
       }
       if (next._tag === 'RerunStep') {
-        return { ...state, ...settled, ...at, stepRedos: Math.max(state.stepRedos ?? 0, next.retry), route: d }
+        return {
+          ...state,
+          ...settled,
+          ...at,
+          ...ruled,
+          ...(next.step === 'build' && (next.blocked !== undefined || next.landing === true)
+            ? {}
+            : { stepRedos: Math.max(state.stepRedos ?? 0, next.retry) }),
+          ...(next.step === 'build' && next.landing === true
+            ? {}
+            : next.step === 'build' && next.blocked !== undefined
+              ? { blockedReruns: Math.max(state.blockedReruns ?? 0, next.blocked) }
+              : next.step === 'build'
+                ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) }
+                : {}),
+          route: d,
+        }
       }
       if (next._tag === 'MergeBaseBranch') {
-        return { ...state, ...settled, ...at, baseMerges: Math.max(state.baseMerges ?? 0, next.merge), route: d }
+        return {
+          ...state,
+          ...settled,
+          ...at,
+          ...ruled,
+          baseMerges: Math.max(state.baseMerges ?? 0, next.merge),
+          route: d,
+        }
       }
       return next._tag === 'FixRefusal'
         ? {
             ...state,
             ...settled,
             ...at,
+            ...ruled,
             implementRound: Math.max(state.implementRound, next.round),
             roundsOpened: [...state.roundsOpened, next.round],
             ...(next.conflict !== undefined
               ? { conflictRounds: Math.max(state.conflictRounds ?? 0, next.conflict) }
               : {}),
+            // #1825: a split round with a `flaky` line makes its own `build` that line's one rerun (0108 §25).
+            ...(d.reply._tag === 'Selected' && d.reply.lines?.some((l) => l.cause === 'flaky') === true
+              ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) }
+              : {}),
             route: d,
           }
-        : { ...state, ...settled, ...at, route: d }
+        : { ...state, ...settled, ...at, ...ruled, route: d }
     }
 
     case 'SandboxBoundaryRecorded': {
@@ -795,7 +898,10 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         }
       }
       const ended = d.outcome.step
-      return { ...next, ...at, step: state.step?.step === ended ? null : state.step }
+      // #1859: a landing is the one `build` it told to land; the `verify` that build ran spends it, so a later red is judged on
+      // its own. A build an earlier `run:` check stopped before `verify` spent nothing: the redo that follows still lands.
+      const { landing: _landing, ...kept } = next
+      return { ...(verifyRan(d.outcome) ? kept : next), ...at, step: state.step?.step === ended ? null : state.step }
     }
 
     case 'StepsResolved': {
@@ -847,20 +953,67 @@ export function cutOffPromptOf(
 
 /**
  * **A redo that was waiting when the run stopped** (#1398): the last `StepRedone` of the run, when no `StepStarted`
- * came after it. `said` is what that row recorded, the tail of the message that could not be read. Null otherwise.
+ * came after it (#1919: bar the `admit` and `prepared` a continuation walks, and a `prepared` redo, for a `build` rerun that carries checks). `said` is what that row recorded, the tail of the message that could not be read. Null otherwise.
  */
 export function pendingRedoOf(
   runEvents: readonly Envelope[],
-): { readonly step: 'design' | 'implement' | 'review'; readonly said: string } | null {
+): { readonly step: 'design' | 'implement' | 'review' | 'build'; readonly said: string } | null {
+  // #1919: the `admit` and `prepared` a continuation walks before the step it goes back to are read past, but only for a
+  // `build` rerun that carries checks; every other redo is spent by the first `StepStarted`, as before.
+  let preparing = false
   for (let i = runEvents.length - 1; i >= 0; i--) {
     const event = runEvents[i]!
-    if (event.type === 'StepStarted') return null
+    if (event.type === 'StepStarted') {
+      const step = (event.data as PayloadOf<'StepStarted'>).step
+      if (step !== 'admit' && step !== 'prepared') return null
+      preparing = true
+      continue
+    }
     if (event.type !== 'StepRedone' && event.type !== 'StepRerunInPlace') continue
     const d = event.data as PayloadOf<'StepRedone'>
+    // #1919: a `prepared` redo (registry 503) does not replace the `build` rerun pending behind it: read past it.
+    if (d.step === 'prepared' && (d.carried === undefined || d.carried.length === 0)) continue
+    // #1919: a `build` rerun that names carried checks is pending too, so a stop before its `StepStarted` is continued
+    // and the checks its row recorded reach the next claim rather than being run again.
+    if (d.step === 'build' && d.carried !== undefined && d.carried.length > 0) return { step: 'build', said: d.said }
+    if (preparing) return null
     if (d.unread !== true) return null
     return d.step === 'design' || d.step === 'implement' || d.step === 'review' ? { step: d.step, said: d.said } : null
   }
   return null
+}
+
+/**
+ * **The judge's split of the fix round whose visit began last** (#1825, 0108 §25): the `lineRound` on the latest
+ * `StepStarted` of `implement`, which is the cut-off visit where a stop interrupted it. Null where that visit was not
+ * a split round's, or no `implement` began.
+ */
+export function lineRoundStartedOf(
+  runEvents: readonly Envelope[],
+): NonNullable<PayloadOf<'StepStarted'>['lineRound']> | null {
+  for (let i = runEvents.length - 1; i >= 0; i--) {
+    const event = runEvents[i]!
+    if (event.type !== 'StepStarted') continue
+    const d = event.data as PayloadOf<'StepStarted'>
+    if (d.step === 'implement') return d.lineRound ?? null
+  }
+  return null
+}
+
+/**
+ * **A split round's `flaky` line still owed its one run** (#1825, 0108 §25): the latest split visit's judge answer holds a
+ * `flaky` line and no `build` has begun since. A fixer that asked a question and was answered began a visit of its own,
+ * with no `lineRound`, so the answer is read past it: a second question must not forget what the first one carried.
+ */
+export function flakyOwedOf(runEvents: readonly Envelope[]): boolean {
+  for (let i = runEvents.length - 1; i >= 0; i--) {
+    const event = runEvents[i]!
+    if (event.type !== 'StepStarted') continue
+    const d = event.data as PayloadOf<'StepStarted'>
+    if (d.step === 'build') return false
+    if (d.step === 'implement' && d.lineRound !== undefined) return d.lineRound.lines.some((l) => l.cause === 'flaky')
+  }
+  return false
 }
 
 /**

@@ -19,6 +19,7 @@ import { posix } from 'node:path'
 import type { EnvironmentFailed } from '@lingtai/verify/environment'
 import { Effect, Scope } from 'effect'
 
+import { type ClaimAnswer, holderLine } from './seed-claim.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 import { type Spend, spendLine } from './verify.ts'
 
@@ -81,7 +82,7 @@ export interface TryRequest {
 }
 
 export interface TryResult {
-  /** `verifySeed`'s own code: 0 took, 1 did not take, 2 could not be tried, 130 interrupted. */
+  /** `verifySeed`'s own code: 0 proven, 1 a wrong step, 2 could not be tried, 130 interrupted. */
   code: number
   /** What it printed, in order. */
   lines: string[]
@@ -105,11 +106,12 @@ export interface SeedSession {
   list: (dir: string) => Effect.Effect<string[], Error>
   remove: (path: string) => Effect.Effect<void, Error>
   /**
-   * Takes a worktree's id for this command alone, until the scope ends: true when it is ours, false where another live
-   * command holds it. A holder that died does not hold it. Every command that removes or moves a worktree takes it first,
+   * Takes a worktree's id for this command alone, until the scope ends: `ok` when it is ours, otherwise the holder the kernel's file
+   * lock names (null when it did not name itself). The kernel holds the claim, so a holder that died never holds it and a
+   * refusal always means the holder is running. Every command that removes or moves a worktree takes it first,
    * so two of them never work on the same one, and a worktree nobody holds is one nobody is using.
    */
-  claim: (id: string) => Effect.Effect<boolean, Error, Scope.Scope>
+  claim: (id: string) => Effect.Effect<ClaimAnswer, Error, Scope.Scope>
   /** The seeds under `dir` that `readSeeds` accepts, and the ones it refuses. */
   readSeeds: (dir: string) => Effect.Effect<{ names: string[]; refused: { name: string; reason: string }[] }, Error>
   agent: (request: AgentRequest) => Effect.Effect<AgentOutcome, Error>
@@ -122,7 +124,12 @@ export interface SeedSession {
    * Makes a fresh worktree ready to run in: the recipe's own `steps.prepared` `run:` actions, in order, in `root`. `seed run`
    * hands it to `verifySeed`, which calls it once a seed is chosen. Absent where there is nothing to run.
    */
-  prepare?: (root: string, signal: AbortSignal, log: (line: string) => void) => Effect.Effect<void, EnvironmentFailed>
+  prepare?: (
+    root: string,
+    signal: AbortSignal,
+    log: (line: string) => void,
+    say?: (line: string) => void,
+  ) => Effect.Effect<void, EnvironmentFailed>
 }
 
 export interface SeedBranchParts {
@@ -156,8 +163,13 @@ const PENDING = 'seed-pending.'
 /** A `seed run`'s own worktree. `seed-run-kept.` (`--keep`) is a different namespace on purpose: nothing sweeps it. */
 const RUN = 'seed-run.'
 export const RUN_KEPT = 'seed-run-kept.'
-/** What the next `seed write` or `seed run` removes when no live command holds it. */
-const SWEPT: readonly string[] = [PENDING, RUN]
+/** A `verify init`'s own worktree (#1818): removed when the command ends, and by the next sweep if it was killed. */
+export const VERIFY_INIT = 'verify-init.'
+/** What the next `seed write`, `seed run`, `verify init` or `verify run` removes when no live command holds it. */
+/** A `verify run --env`'s own worktree (#1829); `verify-run-kept.` (`--keep`) is a namespace nothing sweeps, as with `seed run`. */
+export const VERIFY_RUN = 'verify-run.'
+export const VERIFY_RUN_KEPT = 'verify-run-kept.'
+const SWEPT: readonly string[] = [PENDING, RUN, VERIFY_INIT, VERIFY_RUN]
 
 /** The paths `git status --porcelain -z -uall` names, each with its two-letter status. */
 export const changedPaths = (porcelainZ: string): { status: string; path: string }[] => {
@@ -219,6 +231,16 @@ export interface BriefInput {
   notes: readonly string[]
 }
 
+/** The parent a refusal says has no seed yet, or null: `needs names "book", which is no seed under verify.seeds`. */
+export const missingParent = (reason: string | undefined): string | null =>
+  reason === undefined
+    ? null
+    : (/needs names "([^"]+)", which is no seed under verify\.seeds/.exec(reason)?.[1] ?? null)
+
+/** Why `seed write` stops when the seed needs a parent nobody has written: the person writes that one first. */
+export const parentFirst = (seed: string, parent: string): string =>
+  `${seed} needs ${parent}, which has no seed yet — write that one first (lingtai seed write "<a ${parent}>"), then this one again`
+
 /** The agent's brief: the skill, then the state wanted, then what Lingtai does around the agent's turn. */
 export const briefOf = (input: BriefInput): string =>
   [
@@ -262,10 +284,11 @@ export const removeWorktree = (session: SeedSession, path: string): Effect.Effec
 const claimAll = (session: SeedSession, ids: readonly string[]): Effect.Effect<void, Error, Scope.Scope> =>
   Effect.gen(function* () {
     for (const id of ids) {
-      if (!(yield* session.claim(id))) {
+      const answer = yield* session.claim(id)
+      if (!answer.ok) {
         return yield* Effect.fail(
           new Error(
-            `the worktree ${session.facts.worktreeOf(id)} is in use by another seed command — nothing was changed`,
+            `the worktree ${session.facts.worktreeOf(id)} is in use by another seed command (${holderLine(answer.holder)}) — nothing was changed`,
           ),
         )
       }
@@ -273,7 +296,7 @@ const claimAll = (session: SeedSession, ids: readonly string[]): Effect.Effect<v
   })
 
 /** A remote branch's sha: null when it is absent, an error when it could not be read (never taken as absent). */
-const remoteSha = (session: SeedSession, branch: string): Effect.Effect<string | null, Error> =>
+export const remoteSha = (session: SeedSession, branch: string): Effect.Effect<string | null, Error> =>
   Effect.gen(function* () {
     const a = yield* session.git(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], { remote: true })
     if (a.code !== 0) return yield* Effect.fail(failedWith(`could not read ${branch} on origin`, a))
@@ -325,15 +348,23 @@ const reclaimPending = (session: SeedSession, world: SeedWorld): Effect.Effect<v
       const path = session.facts.worktreeOf(id)
       const reclaimed = yield* Effect.scoped(
         Effect.gen(function* () {
-          if (!(yield* session.claim(id))) return false
+          if (!(yield* session.claim(id)).ok) return false
           yield* removeWorktree(session, path)
           return true
         }),
       ).pipe(Effect.result)
       if (reclaimed._tag === 'Failure')
         world.err(`an abandoned worktree ${path} could not be removed: ${messageOf(reclaimed.failure)}`)
-      else if (reclaimed.success)
-        world.log(`worktree: removed ${path}, left by a seed ${id.startsWith(RUN) ? 'run' : 'write'} that is gone`)
+      else if (reclaimed.success) {
+        const by = id.startsWith(RUN)
+          ? 'a seed run'
+          : id.startsWith(VERIFY_INIT)
+            ? 'a verify init'
+            : id.startsWith(VERIFY_RUN)
+              ? 'a verify run'
+              : 'a seed write'
+        world.log(`worktree: removed ${path}, left by ${by} that is gone`)
+      }
     }
   })
 
@@ -360,7 +391,9 @@ export const cutWorktree = (
     const id = `${prefix}${session.stamp()}`
     // Held before the worktree exists and until this command ends, so a later command sweeping abandoned worktrees finds
     // this one taken, and one whose command is gone not.
-    if (!(yield* session.claim(id))) return yield* Effect.fail(new Error(`${id} is held by another command`))
+    const answer = yield* session.claim(id)
+    if (!answer.ok)
+      return yield* Effect.fail(new Error(`${id} is held by another command (${holderLine(answer.holder)})`))
     const path = facts.worktreeOf(id)
     if (claimed !== undefined) yield* claimed(path)
     yield* must(session, 'git worktree add', ['worktree', 'add', '--force', '--detach', path, cut], { write: true })
@@ -452,10 +485,21 @@ export function seedNew(
       let took = false
       let ending = 'the bound is spent'
       let round = 0
+      let lastNotes: string | null = null
 
       const result = yield* Effect.gen(function* () {
         while (true) {
           round += 1
+          // What the agent is sent back with is said here too, one line each: 27 rounds once went by with nothing on
+          // screen but their numbers (LocalLibrary, 2026-12-15).
+          for (const note of notes) world.log(`  sent back: ${note.split('\n')[0]}`)
+          // A round that would be sent back with what the last one was is no progress, whatever the bound has left.
+          const said = notes.join('\n')
+          if (round > 2 && said !== '' && said === lastNotes) {
+            ending = 'the agent was sent back with the same note twice — the seed is not moving'
+            return 1
+          }
+          lastNotes = said
           const left = leftOf()
           if (isSpent(left)) {
             ending = 'the bound is spent'
@@ -531,6 +575,11 @@ export function seedNew(
             const read = yield* session.readSeeds(`${path}/${facts.seeds}`)
             const refusedOne = read.refused.find((r) => r.name === chosen)
             if (refusedOne !== undefined || !read.names.includes(chosen)) {
+              const parent = missingParent(refusedOne?.reason)
+              if (parent !== null) {
+                notes = [parentFirst(chosen, parent)]
+                return 1
+              }
               notes.push(`the seed ${chosen} is refused: ${refusedOne?.reason ?? 'it is not a seed'}`)
               if (outcome.failure !== null) return 1
               continue
@@ -546,9 +595,12 @@ export function seedNew(
             // Taken before anything is decided about the name: a `seed merge` or `seed drop` of it, or a second `seed write`
             // that chose it, holds it for as long as it works there, and is refused by ours.
             const taken = yield* session.list(facts.worktreesDir)
-            if (taken.includes(worktreeId(chosen)) || !(yield* session.claim(worktreeId(chosen)))) {
+            const answer = taken.includes(worktreeId(chosen))
+              ? ({ ok: false, holder: null } as ClaimAnswer)
+              : yield* session.claim(worktreeId(chosen))
+            if (!answer.ok) {
               world.err(
-                `a worktree ${worktreeId(chosen)} already exists at ${moved} — another seed command has that name`,
+                `a worktree ${worktreeId(chosen)} already exists at ${moved} — another seed command has that name${taken.includes(worktreeId(chosen)) ? '' : ` (${holderLine(answer.holder)})`}`,
               )
               world.err(`the work is left at ${path}`)
               return 2
@@ -678,6 +730,18 @@ export function seedNew(
             return 0
           }
           if (tried.success.code !== 1) {
+            // A seed the reader refused is the agent's to fix, as a red one is: the refusal says what to write instead.
+            const refusal = tried.success.lines.find((l) => l.includes(`the seed ${name} is refused: `))
+            if (refusal !== undefined) {
+              const parent = missingParent(refusal)
+              if (parent !== null) {
+                ending = parentFirst(name, parent)
+                return 1
+              }
+              notes.push(`Lingtai could not read the seed, so it was not tried — ${refusal.trim()}`)
+              if (outcome.failure !== null) return 1
+              continue
+            }
             world.err('the seed could not be tried — it is not known whether it takes')
             return 2
           }
@@ -715,12 +779,12 @@ export function seedNew(
       const po = printOf(world).out
       for (const line of diff.stdout.replace(/\n+$/, '').split('\n')) world.log(po.gutter(line))
       if (fin.took) {
-        world.log(`${po.pass('took')} — ${branchOf(seedName)} is pushed`)
+        world.log(`${po.pass('proven')} — ${branchOf(seedName)} is pushed`)
         world.log(`lingtai seed merge ${seedName}   lands it on ${facts.target}`)
         world.log(`lingtai seed drop ${seedName}    removes the branch and the worktree`)
         return spent(0)
       }
-      world.log(`${po.fail('not taken')}: ${ending}`)
+      world.log(`${po.fail('not proven')}: ${ending}`)
       if (fin.lastLog !== null) world.log(`seeds.log: ${fin.lastLog}`)
       world.log(`lingtai seed merge ${seedName}   lands it as it stands`)
       world.log(`lingtai seed drop ${seedName}    removes the branch and the worktree`)

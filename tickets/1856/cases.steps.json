@@ -1,0 +1,86 @@
+[
+  {
+    "hash": "76bb7eb7df040babc1d955de7c2037026f7a993d894926e10a5c9c3db14236ab",
+    "sentence": "Open /p/demo/pr.",
+    "step": "do: open /p/demo/pr"
+  },
+  {
+    "hash": "f07a3f360264db1380ce0045314e97ae3de8419798d7c4cd9d556ec8ecc33185",
+    "sentence": "Check that the page opened and shows the PR board for the project demo.",
+    "steps": [
+      "check: the address of the page contains \"/p/demo/pr\"",
+      "look: does the page show the PR board for the project demo?"
+    ]
+  },
+  {
+    "hash": "dd472541f9ee91c8f70438406ceed9a240e5f3d7476b2bf26c53f16e71d581f3",
+    "sentence": "Check that no element on the page is still marked as busy once the page has finished loading.",
+    "step": "check: the elements marked as busy on the page count = 0"
+  },
+  {
+    "hash": "851db94c2f7a129c157cf52fc4556212c6ff996637abcd1baf279a5797765338",
+    "sentence": "Look at the page: does it show the PR board's columns or its empty state, and no placeholder bars left where content should be?",
+    "step": "look: does the page show the PR board's columns or its empty state, with no placeholder bars left where content should be?"
+  },
+  {
+    "hash": "7d578932209d7ecc02280fedb4e293cd03848fd84068e2992b816a36baabe0ac",
+    "sentence": "Open /p/demo/ticket/1.",
+    "step": "do: open /p/demo/ticket/1"
+  },
+  {
+    "hash": "acef5df233f1f348ef383e8bf7fc08039a7909effb3174e36729f529e5e2cdbf",
+    "sentence": "Check that the page opened and shows the ticket's title.",
+    "steps": [
+      "check: the address of the page contains \"/p/demo/ticket/1\"",
+      "check: the ticket's title != \"\""
+    ]
+  },
+  {
+    "hash": "21ed74d780e1de2dc72dc307d6451a7eeb9571a48232f392ac41fcba10759ee1",
+    "sentence": "Look at the place line at the top of the page: does it show the bar's views and no placeholder bar left in its place?",
+    "step": "look: does the place line at the top of the page show the bar's views and no placeholder bar left in its place?"
+  },
+  {
+    "hash": "b8b59a845d1845d7ae9b179f94002ef68684d781ced3f1d2bc38511eecdd3f7d",
+    "sentence": "Press ⌘K to open the search palette.",
+    "step": "do: press ControlOrMeta+K"
+  },
+  {
+    "hash": "2bfa361c10ff2c41a52a5dea034a98c6c4939043a8b0b42dd16d8d0459042d12",
+    "sentence": "Type \"Search target\" into the search field of the palette.",
+    "step": "do: type \"Search target\" into the search field of the palette"
+  },
+  {
+    "hash": "b2a9d4d3bb9ff8723b9dc29091ac4e55103f11f8d9fb2e9ad4158f5f543bab78",
+    "sentence": "Check that the palette's results list the ticket \"Search target\".",
+    "step": "check: the palette's results list contains \"Search target\""
+  },
+  {
+    "hash": "ffa80281118b8b0c3996e1ee5edf5896761a99b603e2abb5477d27c296ff9e02",
+    "sentence": "Check that no element inside the palette is still marked as busy.",
+    "step": "check: the elements inside the palette marked as busy count = 0"
+  },
+  {
+    "hash": "028ed07d258adfdf453a61a8f96316860484fb680643efb0c0511fba60472e8b",
+    "sentence": "Check that no element on the page is marked as busy while the search palette is closed.",
+    "step": "check: the elements marked as busy on the page count = 0"
+  },
+  {
+    "hash": "e7815b0109678ed770c8e01a7dccacbd0a1ae4df9cb7850d0c25e454b9ca93cf",
+    "sentence": "Press ⌘K to open the search palette, then press Escape to close it.",
+    "steps": [
+      "do: press ControlOrMeta+K",
+      "do: press Escape"
+    ]
+  },
+  {
+    "hash": "e7d4a920e87051aa3242a14659c591813a653fa4c885e5775d7799d04da60809",
+    "sentence": "Check that no element on the page is marked as busy now that the palette is closed again.",
+    "step": "check: the elements marked as busy on the page count = 0"
+  },
+  {
+    "hash": "ae27d0b2fbe5d512784d53ff09b173b7b0b7c8ed22e45f155e49be65425edb3d",
+    "sentence": "Look at the page: is the palette gone, and is the PR board the only thing on screen?",
+    "step": "look: is the palette gone, and is the PR board the only thing on screen?"
+  }
+]

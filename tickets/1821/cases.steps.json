@@ -1,0 +1,112 @@
+[
+  {
+    "hash": "efe1103c61ebfce24b8137c3e6ec5d5354d33a986b3ac968d85c5cea91f96ced",
+    "sentence": "Open /p/demo/pr in a window 800×400.",
+    "step": "do: open /p/demo/pr at 800×400"
+  },
+  {
+    "hash": "16224a6f10800d85deb7a238e46c45e2d65654cbae70e2cd0984599b74bc9789",
+    "sentence": "Check that the last card of the Merged column is not visible without scrolling, because the column overflows the window.",
+    "step": "look: Is the last card of the Merged column hidden, so that it cannot be seen without scrolling because the column overflows the window?"
+  },
+  {
+    "hash": "d00368b7c2a35a916c7e80d94bf991fa97d8648510fc63527cee7cee1132d668",
+    "sentence": "do: Scroll the Merged column to its end.",
+    "step": "do: scroll the Merged column to its end"
+  },
+  {
+    "hash": "c9c08c97c5a12175101b4dabfae4c2e8caaeb8412114a4d0fcc0f8633c38c5f3",
+    "sentence": "Check that the last card of the Merged column is now visible.",
+    "step": "look: Is the last card of the Merged column now visible?"
+  },
+  {
+    "hash": "76bb7eb7df040babc1d955de7c2037026f7a993d894926e10a5c9c3db14236ab",
+    "sentence": "Open /p/demo/pr.",
+    "step": "do: open /p/demo/pr"
+  },
+  {
+    "hash": "593fd2d76fba889ef09d0714dc976ec60ca9803eb2c976bfb33ab9d4b96d6b10",
+    "sentence": "Check that the page does not show a search box.",
+    "step": "check: the search box count = 0"
+  },
+  {
+    "hash": "bb4e9e086800b7db374270bbb1d543233d8afa0b820c17dd8a668ef96fda2ef9",
+    "sentence": "do: Press ControlOrMeta+K.",
+    "step": "do: press ControlOrMeta+K"
+  },
+  {
+    "hash": "c14dfbe9527501d8c9134317bfb12c235ab8f4934df9798becc5b7112c6a4b65",
+    "sentence": "Check that the search box is now shown.",
+    "step": "look: Is the search box now shown?"
+  },
+  {
+    "hash": "9468f194376019f1c6fbb68aff6ba2e187887efd5059ca15a599d1a5cca890c9",
+    "sentence": "do: Hover over the first card of the Merged column.",
+    "step": "do: hover over the first card of the Merged column"
+  },
+  {
+    "hash": "881f9ebdd2c98f6959da82ab89bf000a6e7165f61636cde88a6014f2c4ef1b27",
+    "sentence": "Look at the hovered card: does it look different from the cards next to it, for example highlighted or raised?",
+    "step": "look: Does the hovered card look different from the cards next to it, for example highlighted or raised?"
+  },
+  {
+    "hash": "7d578932209d7ecc02280fedb4e293cd03848fd84068e2992b816a36baabe0ac",
+    "sentence": "Open /p/demo/ticket/1.",
+    "step": "do: open /p/demo/ticket/1"
+  },
+  {
+    "hash": "5935ca7f5b7a9b5875a58136b2de266b1ea162cf17c82a1cc00fd49c356f71ad",
+    "sentence": "do: Click the ticket link.",
+    "step": "do: click the ticket link"
+  },
+  {
+    "hash": "ce096f30b7b7d183812b63aa8deeb534aea5cd6f5d384ade8b3f606b5f43c205",
+    "sentence": "do: Switch to the tab the page opened.",
+    "step": "do: switch to the tab the page opened"
+  },
+  {
+    "hash": "2c23f82ba2a1aaacffe4f0439d34963ea24f17950564b6f48c818a3f11985de0",
+    "sentence": "Check that the address of this tab is not \"/p/demo/ticket/1\".",
+    "step": "check: the address of this tab does not contain \"/p/demo/ticket/1\""
+  },
+  {
+    "hash": "a65448da60f5aa22e57069a6d07a1e3fc28cfede6dc3865706e6e35730ac1141",
+    "sentence": "Check that the address of this tab does not say \"about:blank\".",
+    "step": "check: the address of this tab does not contain \"about:blank\""
+  },
+  {
+    "hash": "e52524e02d55d0a590a6b5984a61ae7e4ed76a8390cacbba403f8eeeba602dea",
+    "sentence": "do: Click the search control.",
+    "step": "do: click the search control"
+  },
+  {
+    "hash": "d53eff3fa017f0ae371a8066e5389b5a9159ce20ce0c8861ed7b6138bd1bdf72",
+    "sentence": "do: Type \"demo\" into the search field.",
+    "step": "do: type \"demo\" into the search field"
+  },
+  {
+    "hash": "4cb9b1054ff66950a44c92220615fa1e955001a2832bcae2d6badf352414d3e8",
+    "sentence": "Check that the search field shows \"demo\".",
+    "step": "check: the search field = \"demo\""
+  },
+  {
+    "hash": "8480d2a7231d40331607d7230cf3283b5b76d48df2a7da1da8b61f35e3030dc5",
+    "sentence": "Open /.",
+    "step": "do: open /"
+  },
+  {
+    "hash": "44de9c6d9d3eb1b7fd094fbc26876c8c1b14bc6217463713af076feb469d06ce",
+    "sentence": "do: Type \"report\" into the search field.",
+    "step": "do: type \"report\" into the search field"
+  },
+  {
+    "hash": "51c2567384f15ae8e39ae3e67547d11851ce5aa58abb7d724d089acbff60401d",
+    "sentence": "do: Press ControlOrMeta+Enter in the search field.",
+    "step": "do: press ControlOrMeta+Enter in the search field"
+  },
+  {
+    "hash": "c7518139c06d844b5a470a19f710259fd26b012fa731316629061e0868b56efd",
+    "sentence": "Check that the address of this tab contains \"/report\".",
+    "step": "check: the address of this tab contains \"/report\""
+  }
+]
