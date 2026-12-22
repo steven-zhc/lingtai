@@ -1,0 +1,127 @@
+[
+  {
+    "hash": "2631eacb5ad91a17b221ff825d648f35559bada2718050a737c36c4ae6181413",
+    "sentence": "Open the going-further tutorial page (tutorial-more).",
+    "step": "do: open /docs/tutorial-more"
+  },
+  {
+    "hash": "5474c83a0c1078768f72f0b31259e8a5cb1acc62f067dffd55d8355260d9fef9",
+    "sentence": "Check that the page says \"nine steps\".",
+    "step": "check: the page contains \"nine steps\""
+  },
+  {
+    "hash": "a9b6dc5efee2fabdad03bb881bb1e285d67f05606b82cab3b82e3385f05c84f9",
+    "sentence": "Check that the page says \"locallibrary-local\".",
+    "step": "check: the page contains \"locallibrary-local\""
+  },
+  {
+    "hash": "b5b1de42fa200a7681a15a7e316d10341e0dced192c1185755a340468e0f3d82",
+    "sentence": "Check that the page says \"lingtai init --local locallibrary-local\".",
+    "step": "check: the page contains \"lingtai init --local locallibrary-local\""
+  },
+  {
+    "hash": "b27d1f761768bc92d73c1862787854fcdf6a8a198b180e286b469db4ece10d0d",
+    "sentence": "Check that the page does not say \"Chapter Garden\".",
+    "step": "check: the page does not contain \"Chapter Garden\""
+  },
+  {
+    "hash": "cbd909c403da8225938ea5085099a32751fddf80b067430060068d7ced5556be",
+    "sentence": "Check that the page does not say \"chapter-garden\".",
+    "step": "check: the page does not contain \"chapter-garden\""
+  },
+  {
+    "hash": "6723b26555579a80a4481dcce0eef80f8367ef988d056729a93428673147db81",
+    "sentence": "Check that the page does not say \"ten steps\".",
+    "step": "check: the page does not contain \"ten steps\""
+  },
+  {
+    "hash": "542de055259ad4ae7050c4c62674e5f70294eb92db68aa52b62b49c70f078a2e",
+    "sentence": "Check that the page says \"Watch a check refuse\".",
+    "step": "check: the page contains \"Watch a check refuse\""
+  },
+  {
+    "hash": "602e6e3d6986c018e1cc0b06ef3500033eebe78cf3dead1af6e2c7bd2b7a0630",
+    "sentence": "Check that the page says \"The author list's heading says how many authors it lists, and its test is wrong on purpose\".",
+    "step": "check: the page contains \"The author list's heading says how many authors it lists, and its test is wrong on purpose\""
+  },
+  {
+    "hash": "dbc92af3aff02d5a5135d6a15486d17f1937f16f4bb657d70848d0d0b892a932",
+    "sentence": "Check that the page says \"/catalog/authors\".",
+    "step": "check: the page contains \"/catalog/authors\""
+  },
+  {
+    "hash": "ac4102760208e429e105fde6392e215806285aa3f4a1e8741e7dda90ef883dd3",
+    "sentence": "Check that the page says \"Author List (3)\".",
+    "step": "check: the page contains \"Author List (3)\""
+  },
+  {
+    "hash": "6a739c221d233a1f9fe186ab6e85f52a9037d43330d740ed45fd43104954bbe9",
+    "sentence": "Check that the page says \"Author List (2)\".",
+    "step": "check: the page contains \"Author List (2)\""
+  },
+  {
+    "hash": "83f2ddc2445e000de1a13ab642ef02b265ca81f6e0a01a4c78ef75362abf639f",
+    "sentence": "Check that the page says \"Do not run the tests yourself, and do not correct the number before Lingtai's check has refused it.\"",
+    "step": "check: the page contains \"Do not run the tests yourself, and do not correct the number before Lingtai's check has refused it.\""
+  },
+  {
+    "hash": "2043a5a2cdc5a24cc6d5035b0a254940a895b74871fe6fc1b68f7fb111ccf3dd",
+    "sentence": "Check that the page says \"Done when the test expects two, and the project's tests pass.\"",
+    "step": "check: the page contains \"Done when the test expects two, and the project's tests pass.\""
+  },
+  {
+    "hash": "b518cf63f0d3c7d202dec24e1aad19c9e5546d5caaa90c8e70047f5de1e4970f",
+    "sentence": "Check that the page says \"lingtai approve locallibrary-local\".",
+    "step": "check: the page contains \"lingtai approve locallibrary-local\""
+  },
+  {
+    "hash": "1de3fe16e87b9d37c1bf7bec05b56783f346c032a73e43f829e554f9d9631215",
+    "sentence": "Check that the page says \"lingtai attach\".",
+    "step": "check: the page contains \"lingtai attach\""
+  },
+  {
+    "hash": "8e25d0166bf57ff0416813dfc9b50d903064ef32e70e41591bc12d3f12795079",
+    "sentence": "Check that the page says \"~/.lingtai/locallibrary-local/recipe.yml\".",
+    "step": "check: the page contains \"~/.lingtai/locallibrary-local/recipe.yml\""
+  },
+  {
+    "hash": "9a5efebc56a2ec7ff73adf139e8155224fc5f7c520e2bfee3f029b2270b7eee4",
+    "sentence": "Check that the page does not say \"~/.lingtai/chapter-garden/recipe.yml\".",
+    "step": "check: the page does not contain \"~/.lingtai/chapter-garden/recipe.yml\""
+  },
+  {
+    "hash": "a87bab3f79d7005e0e2a16ce8f0a99165830b274c3c0be61d4e01860ef019ad6",
+    "sentence": "Check that the link \"Open the diagram at full size\" is on the page.",
+    "step": "check: the link \"Open the diagram at full size\" count = 1"
+  },
+  {
+    "hash": "50d2b1a4aaf9038b47686ff6117417f92cd642362bb486c762e54ba1a568eabf",
+    "sentence": "Look at the recipe diagram: does it show the path ~/.lingtai/locallibrary-local/recipe.yml, and does it show nine steps numbered 1 to 9?",
+    "step": "look: does the recipe diagram show the path ~/.lingtai/locallibrary-local/recipe.yml, and does it show nine steps numbered 1 to 9?"
+  },
+  {
+    "hash": "be9d1e2f91fed7c8fdf20bad45acee02bd90633e8050bd3f54da2a3ff5aab326",
+    "sentence": "Look at the recipe diagram: is the step \"proposed\" drawn apart from the numbered line, with no number, and does it hold \"human: Land this?\"?",
+    "step": "look: is the step \"proposed\" drawn apart from the numbered line, with no number, and does it hold \"human: Land this?\"?"
+  },
+  {
+    "hash": "c75b7f063563c38257ad9501ec3f369327359f2c30d5926a85f057ba03c72c9e",
+    "sentence": "Look at the recipe diagram: does it show Express's check, `npm test`, and does it name nothing called Chapter?",
+    "step": "look: does the recipe diagram show Express's check, `npm test`, and does it name nothing called Chapter?"
+  },
+  {
+    "hash": "ebc74c7ce7bee623257e95b57e9ee46663c48a3696ceaa79d4c8cba218becd01",
+    "sentence": "Look at the diagram of an attempt passing: does \"proposed\" have no number, does it show the project's tests as the check, and does it name nothing called Chapter?",
+    "step": "look: in the diagram of an attempt passing, does \"proposed\" have no number, does it show the project's tests as the check, and does it name nothing called Chapter?"
+  },
+  {
+    "hash": "302ccf237a22e16febc43612f1bba030c98d11d4b6be77d38f5a0419407ccef2",
+    "sentence": "Look at the diagram of an attempt waiting on a person: does it show the command `lingtai approve locallibrary-local --issue N`, and does it name nothing called Chapter?",
+    "step": "look: in the diagram of an attempt waiting on a person, does it show the command `lingtai approve locallibrary-local --issue N`, and does it name nothing called Chapter?"
+  },
+  {
+    "hash": "47f79843c79c554bbfbf24d98bf21d51498f7179995cbfcfb8d54e39ef8a2efd",
+    "sentence": "Look at both diagrams: are they readable, with no clipped or overlapping text?",
+    "step": "look: are both diagrams readable, with no clipped or overlapping text?"
+  }
+]

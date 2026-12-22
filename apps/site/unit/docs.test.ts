@@ -429,6 +429,8 @@ describe('the tutorial stays a first-run path', () => {
     expect(proseOf(tutorialProse(body)), 'the first-run path has become a reference manual again').toBeLessThan(800)
     expect(strayDetails(body), 'the tutorial folds nothing').toBe(0)
     expect(body).not.toContain('CHAPTER_GARDEN_DIR')
+    expect(body).not.toContain('Chapter Garden')
+    expect(body).not.toContain('chapter-garden')
     expect(body).not.toContain('$VISUAL')
     expect(body).not.toContain('--land hold')
     expect(body).toContain('(../team.md)')
@@ -439,7 +441,7 @@ describe('the tutorial stays a first-run path', () => {
         .map((h) => h.text),
     ).toEqual([
       'Before you start',
-      'Step 1 — Fork Chapter Garden',
+      'Step 1 — Fork the LocalLibrary',
       'Step 2 — Set up this machine',
       'Step 3 — Open one issue',
       'Step 4 — Start',
@@ -454,6 +456,14 @@ describe('the tutorial stays a first-run path', () => {
     const body = await readFile(path.join(docRoot, 'tutorial-more.md'), 'utf8')
     expect(body).not.toContain('<details')
     expect(body).not.toContain('CHAPTER_GARDEN_DIR')
+    expect(body).not.toContain('Chapter Garden')
+    expect(body).not.toContain('chapter-garden')
+    expect(body).toContain('nine steps')
+    expect(body).toContain('tickets-on-github')
+    expect(body).toContain('2026-12-20')
+    expect(await readFile(path.join(docRoot, 'img/recipe.svg'), 'utf8')).not.toContain('repo.base')
+    for (const svg of ['recipe', 'pass', 'waiting'])
+      expect(await readFile(path.join(docRoot, `img/${svg}.svg`), 'utf8'), svg).not.toMatch(/chapter/i)
     expect(await servable()).toContain('tutorial-more.md')
     const hold = body.indexOf('\n## Hold every attempt')
     const refusal = body.indexOf('\n## Watch a check refuse')

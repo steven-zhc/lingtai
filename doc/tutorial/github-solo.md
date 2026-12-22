@@ -1,11 +1,10 @@
 # GitHub + Solo
 
-*Tutorial — fork a site, open an issue, and it lands on main by itself*
+*Tutorial — fork a LocalLibrary, open an issue, and it lands on main by itself*
 
 Choose this when the repository is on GitHub and nobody else works in it: each
-ticket lands on `main` by itself. We use
-[Chapter Garden](https://github.com/steven-zhc/chapter-garden), a small fiction
-site: you fork it and ask for a new chapter of one of its stories.
+ticket lands on `main` by itself. You fork the Express or the Django
+LocalLibrary and ask for one small change to its book list.
 
 <!-- site: callout -->
 **What it costs.** About ten minutes of your own time. A ticket like this one
@@ -33,9 +32,22 @@ has the YAML, and [the recipe](../recipe.md) the keys. Team refuses
 **Lingtai needs:** Lingtai [installed](../install.md), and Claude Code or Codex
 signed in.
 
-**This way also needs:** the GitHub CLI (`gh`), signed in with the line below,
-and Node.js 26.13.0 for Chapter Garden's own build. Both are in
-[the install page's appendix](../install.md#appendix-tools-the-chapters-use).
+**This way also needs:** the GitHub CLI (`gh`), signed in with the line below.
+It is in [the install page's appendix](../install.md#appendix-tools-the-chapters-use),
+and so is what your project needs:
+
+<!-- site: project -->
+
+**Express**
+
+Node.js 24, with npm.
+
+**Django**
+
+Python 3.12 or later.
+
+<!-- /site: project -->
+
 You need `gh` even if you do the GitHub steps on the website: Lingtai reaches
 GitHub through its sign-in.
 
@@ -45,27 +57,58 @@ gh auth login --hostname github.com --scopes repo,workflow
 
 Another way suits you better? Go back to the [tutorial](index.md).
 
-## Step 1 — Fork Chapter Garden
+## Step 1 — Fork the LocalLibrary
+
+<!-- site: project -->
+
+**Express**
+
+[steven-zhc/express-locallibrary-tutorial](https://github.com/steven-zhc/express-locallibrary-tutorial).
+
+```sh
+repo=express-locallibrary-tutorial
+```
+
+In fish:
+
+```fish
+set repo express-locallibrary-tutorial
+```
+
+**Django**
+
+[steven-zhc/django-locallibrary-tutorial](https://github.com/steven-zhc/django-locallibrary-tutorial).
+
+```sh
+repo=django-locallibrary-tutorial
+```
+
+In fish:
+
+```fish
+set repo django-locallibrary-tutorial
+```
+
+<!-- /site: project -->
 
 **Terminal**
 
 ```sh
-# Fork Chapter Garden to your GitHub account; nothing is cloned
-gh repo fork steven-zhc/chapter-garden --clone=false
+# Fork it to your GitHub account; nothing is cloned
+gh repo fork "steven-zhc/$repo" --clone=false
 
 # A fork starts with Issues off; turn them on. Lingtai takes its tickets from there
-gh repo edit "$(gh api user -q .login)/chapter-garden" --enable-issues
+gh repo edit "$(gh api user -q .login)/$repo" --enable-issues
 ```
 
-**You got it right when** `gh repo view "$(gh api user -q .login)/chapter-garden"` shows the
+**You got it right when** `gh repo view "$(gh api user -q .login)/$repo"` shows the
 repository under your own account.
 
 **GitHub website**
 
-1. Open [steven-zhc/chapter-garden](https://github.com/steven-zhc/chapter-garden),
-   click **Fork**, then **Create fork**.
+1. Open the repository you chose above, click **Fork**, then **Create fork**.
 
-   ![The Fork button on steven-zhc/chapter-garden.](../img/tutorial-web-fork.png "screenshot")
+   ![The Fork button on the repository.](../img/tutorial-web-fork.png "screenshot")
 
    ![Create a new fork, owned by your account; then Create fork.](../img/tutorial-web-create-fork.png "screenshot")
 
@@ -73,13 +116,13 @@ repository under your own account.
 
    ![Issues ticked under Features in the fork's settings.](../img/tutorial-web-enable-issues.png "screenshot")
 
-**You got it right when** your fork's page says *forked from
-steven-zhc/chapter-garden* and has an **Issues** tab.
+**You got it right when** your fork's page says *forked from steven-zhc/…* and
+has an **Issues** tab.
 
 ## Step 2 — Set up this machine
 
 ```sh
-lingtai init --github "$(gh api user -q .login)/chapter-garden"
+lingtai init --github "$(gh api user -q .login)/$repo"
 ```
 
 `init` sets up this machine, then adds your fork as a project with the labels
@@ -97,21 +140,49 @@ When `init` offers to set up the Claude Code token, answer yes and finish the
 sign-in in the browser. The sandboxed agent uses that token; skip it and the
 first ticket fails until you run `lingtai token claude`.
 
+`init` then tries the build once on your fork:
+
+<!-- site: project -->
+
+**Express**
+
+Press Enter at every question.
+
+**Django**
+
+It goes red on `manage.py test`; add `collectstatic`:
+
+| Question | How to answer |
+|---|---|
+| the trial's red, then *edit* | Press Enter |
+| `keep this list?` | Press the down arrow to *no*, then Enter |
+| `a command that must pass before review` | Type `.venv/bin/python manage.py collectstatic --noinput`, then `.venv/bin/python manage.py test`, then an empty line |
+| try them once now | Press Enter; it passes |
+
+<!-- /site: project -->
+
 **You got it right when** `init` ends on `✓ ready`. You can change any answer
 later, in the project's [recipe](../recipe.md).
 
 ## Step 3 — Open one issue
 
-The issue asks for a new chapter, with the `feature` label `init` made on your
-fork. A solo project takes every issue with a kind label, so there is nobody to
-assign. Open it once; a second one is a second paid ticket.
+It carries the `feature` label `init` made on your fork. Open it once; a second
+one is a second paid ticket.
 
 **Terminal**
 
 ```sh
-gh issue create -R "$(gh api user -q .login)/chapter-garden" --label feature \
-  --title "Add the next chapter to The Sun's Ninth Minute" \
-  --body "Find the latest chapter of this story and write one new chapter that continues it. Follow the story's existing language, chapter numbering, and Markdown layout. Keep earlier chapters unchanged. Done when the new chapter appears on the site."
+gh issue create -R "$(gh api user -q .login)/$repo" --label feature \
+  --title "The book list's heading says how many books it lists" --body-file - <<'EOF'
+On the catalog's book list page (`/catalog/books`), the heading says how many books the catalog holds in all (not only those on one page), in brackets after its text: "Book List (7)" when there are seven books. With no books at all, the page says "Book List (0)", and still says there are no books. Add a test for both. Done when the book list shows its count, and the project's tests pass.
+EOF
+```
+
+In fish, which has no heredoc:
+
+```fish
+printf '%s\n' 'On the catalog\'s book list page (`/catalog/books`), the heading says how many books the catalog holds in all (not only those on one page), in brackets after its text: "Book List (7)" when there are seven books. With no books at all, the page says "Book List (0)", and still says there are no books. Add a test for both. Done when the book list shows its count, and the project\'s tests pass.' | gh issue create -R "$(gh api user -q .login)/$repo" --label feature \
+  --title "The book list's heading says how many books it lists" --body-file -
 ```
 
 **You got it right when** `gh` prints an issue link on **your** fork.
@@ -127,16 +198,18 @@ gh issue create -R "$(gh api user -q .login)/chapter-garden" --label feature \
    Title:
 
    ```text
-   Add the next chapter to The Sun's Ninth Minute
+   The book list's heading says how many books it lists
    ```
 
    Description:
 
    ```text
-   Find the latest chapter of this story and write one new chapter that
-   continues it. Follow the story's existing language, chapter numbering,
-   and Markdown layout. Keep earlier chapters unchanged. Done when the new
-   chapter appears on the site.
+   On the catalog's book list page (`/catalog/books`), the heading says how
+   many books the catalog holds in all (not only those on one page), in
+   brackets after its text: "Book List (7)" when there are seven books.
+   With no books at all, the page says "Book List (0)", and still says
+   there are no books. Add a test for both. Done when the book list shows
+   its count, and the project's tests pass.
    ```
 
 3. In the right column, set **Labels** to `feature`, then click **Create**.
@@ -157,26 +230,39 @@ running, and open the board in a second terminal:
 lingtai board
 ```
 
-The card moves from **Queued** to **Running**: one agent writes the chapter and
-another reviews it; a problem the review raises goes back for a fix, and the
-card stays in **Running** meanwhile. A few minutes later it is **Landed**:
-Lingtai has merged the change into your fork's `main` and pushed it.
+The card moves from **Queued** to **Running**: agents write the change and
+review it. A review can send it back; more than one round is normal. A few minutes later it is
+**Landed**: Lingtai has merged the change into your fork's `main` and pushed it.
+
+A question stops the card in **Waiting on you**: choose *Answer the question*, or
+run `lingtai answer <project> --issue 1 --pick <q>=<a>`.
 
 **You got it right when** your fork's latest commit on `main` is a merge of
 `agent/1`, and the issue is closed.
 
 ## Step 5 (optional) — Offer it upstream
 
-To see the chapter on [cg.hczhang.com](https://cg.hczhang.com/en/), open a pull
-request to the upstream:
+To offer the change to the original, open a pull request to its upstream:
+
+<!-- site: project -->
+
+**Express**
 
 ```sh
-gh pr create --repo steven-zhc/chapter-garden --head "$(gh api user -q .login):main" \
-  --title "Add the next chapter to The Sun's Ninth Minute" --body "Written with Lingtai."
+gh pr create --repo mdn/express-locallibrary-tutorial --head "$(gh api user -q .login):main" \
+  --title "The book list's heading says its count" --body "Written with Lingtai."
 ```
 
-This is an ordinary GitHub pull request, and Lingtai takes no part in it. Once
-the upstream merges it, your chapter is live.
+**Django**
+
+```sh
+gh pr create --repo mdn/django-locallibrary-tutorial --head "$(gh api user -q .login):main" \
+  --title "The book list's heading says its count" --body "Written with Lingtai."
+```
+
+<!-- /site: project -->
+
+This is an ordinary GitHub pull request, and Lingtai takes no part in it.
 
 **Done.** One ticket, implemented and reviewed by agents, landed on `main` by
 itself.
