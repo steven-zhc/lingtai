@@ -4,9 +4,8 @@
 
 Choose this for a repository on GitHub, in Team mode, the one `init` suggests:
 each ticket lands on a branch of your own, and `main` moves only when you merge
-a pull request. We use [Chapter Garden](https://github.com/steven-zhc/chapter-garden),
-a small fiction site: you fork it and ask for a new chapter of one of its
-stories.
+a pull request. We use the LocalLibrary fork you picked on the
+[overview](index.md), and ask for a small change to its book list.
 
 ![Fork, open a ticket, Lingtai takes it, it lands, PR, merged upstream.](../img/tutorial-flow.svg)
 
@@ -22,10 +21,20 @@ is billed for it.
 signed in.
 
 **This way also needs:** the GitHub CLI (`gh`), signed in with the line below,
-and Node.js 26.13.0 for Chapter Garden's own build. Both are in
+and the runtime of your fork, below. Both are in
 [the install page's appendix](../install.md#appendix-tools-the-chapters-use).
 You need `gh` even if you do the GitHub steps on the website: Lingtai reaches
 GitHub through its sign-in.
+
+<!-- site: project -->
+**Express**
+
+Node 24.
+
+**Django**
+
+Python 3.12 or later.
+<!-- /site: project -->
 
 ```sh
 gh auth login --hostname github.com --scopes repo,workflow
@@ -33,27 +42,44 @@ gh auth login --hostname github.com --scopes repo,workflow
 
 Another way suits you better? Go back to the [tutorial](index.md).
 
-## Step 1 — Fork Chapter Garden
+## Step 1 — Fork the LocalLibrary
+
+Keep this terminal: the next two steps use `$repo`.
+
+<!-- site: project -->
+**Express**
+
+```sh
+repo=express-locallibrary-tutorial
+```
+
+**Django**
+
+```sh
+repo=django-locallibrary-tutorial
+```
+<!-- /site: project -->
 
 **Terminal**
 
 ```sh
-# Fork Chapter Garden to your GitHub account; nothing is cloned
-gh repo fork steven-zhc/chapter-garden --clone=false
+# Fork it to your GitHub account; nothing is cloned
+gh repo fork "steven-zhc/$repo" --clone=false
 
 # A fork starts with Issues off; turn them on. Lingtai takes its tickets from there
-gh repo edit "$(gh api user -q .login)/chapter-garden" --enable-issues
+gh repo edit "$(gh api user -q .login)/$repo" --enable-issues
 ```
 
-**You got it right when** `gh repo view "$(gh api user -q .login)/chapter-garden"` shows the
+**You got it right when** `gh repo view "$(gh api user -q .login)/$repo"` shows the
 repository under your own account.
 
 **GitHub website**
 
-1. Open [steven-zhc/chapter-garden](https://github.com/steven-zhc/chapter-garden),
+1. Open [steven-zhc/express-locallibrary-tutorial](https://github.com/steven-zhc/express-locallibrary-tutorial)
+   or [steven-zhc/django-locallibrary-tutorial](https://github.com/steven-zhc/django-locallibrary-tutorial),
    click **Fork**, then **Create fork**.
 
-   ![The Fork button on steven-zhc/chapter-garden.](../img/tutorial-web-fork.png "screenshot")
+   ![The Fork button on the repository.](../img/tutorial-web-fork.png "screenshot")
 
    ![Create a new fork, owned by your account; then Create fork.](../img/tutorial-web-create-fork.png "screenshot")
 
@@ -61,15 +87,15 @@ repository under your own account.
 
    ![Issues ticked under Features in the fork's settings.](../img/tutorial-web-enable-issues.png "screenshot")
 
-**You got it right when** your fork's page says *forked from
-steven-zhc/chapter-garden* and has an **Issues** tab.
+**You got it right when** your fork's page says *forked from steven-zhc/…* and
+has an **Issues** tab.
 
-![The fork's page: forked from steven-zhc/chapter-garden, with an Issues tab.](../img/tutorial-web-forked.png "screenshot")
+![The fork's page: forked from steven-zhc, with an Issues tab.](../img/tutorial-web-forked.png "screenshot")
 
 ## Step 2 — Set up this machine
 
 ```sh
-lingtai init --github "$(gh api user -q .login)/chapter-garden"
+lingtai init --github "$(gh api user -q .login)/$repo"
 ```
 
 `init` sets up this machine, then adds your fork as a project with the labels
@@ -83,6 +109,22 @@ one to take its default:
 | `use this setup?` | Press Enter. It uses the agents signed in here; with two, one implements and the other reviews |
 | `<login>/<machine> does not exist. Make it from origin/main and push it?` | Press Enter (yes). That is your own branch, where tickets land |
 
+<!-- site: project -->
+**Express**
+
+The trial build that follows passes.
+
+**Django**
+
+The trial goes red, `Missing staticfiles manifest entry`. Choose **Edit**, answer
+`no` to *keep this list?*, then enter this first, the test command again, and
+an empty line:
+
+```text
+.venv/bin/python manage.py collectstatic --noinput
+```
+<!-- /site: project -->
+
 When `init` offers to set up the Claude Code token, answer yes and finish the
 sign-in in the browser. The sandboxed agent uses that token; skip it and the
 first ticket fails until you run `lingtai token claude`.
@@ -92,20 +134,22 @@ first ticket fails until you run `lingtai token claude`.
 **You got it right when** `init` ends on `✓ ready`. You can change any answer
 later, in the project's [recipe](../recipe.md).
 
-![The terminal after init: chapter-garden added, the agents it found, then ready.](../img/tutorial-init-done.png "screenshot")
+![The terminal after init: the project added, the agents it found, then ready.](../img/tutorial-init-done.png "screenshot")
 
 ## Step 3 — Open one issue
 
-The issue asks for a new chapter, with the `feature` label `init` made on your
-fork. Open it once; a second one is a second paid ticket.
+The issue asks for a small change to the book list, with the `feature` label
+`init` made on your fork. Open it once; a second one is a second paid ticket.
 
 **Terminal**
 
 ```sh
-gh issue create -R "$(gh api user -q .login)/chapter-garden" \
+gh issue create -R "$(gh api user -q .login)/$repo" \
   --label feature --assignee @me \
-  --title "Add the next chapter to The Sun's Ninth Minute" \
-  --body "Find the latest chapter of this story and write one new chapter that continues it. Follow the story's existing language, chapter numbering, and Markdown layout. Keep earlier chapters unchanged. Done when the new chapter appears on the site."
+  --title "The book list's heading says how many books it lists" \
+  --body-file - <<'EOF'
+On the catalog's book list page (`/catalog/books`), the heading says how many books the catalog holds in all (not only those on one page), in brackets after its text: "Book List (7)" when there are seven books. With no books at all, the page says "Book List (0)", and still says there are no books. Add a test for both. Done when the book list shows its count, and the project's tests pass.
+EOF
 ```
 
 **You got it right when** `gh` prints an issue link on **your** fork.
@@ -121,16 +165,18 @@ gh issue create -R "$(gh api user -q .login)/chapter-garden" \
    Title:
 
    ```text
-   Add the next chapter to The Sun's Ninth Minute
+   The book list's heading says how many books it lists
    ```
 
    Description:
 
    ```text
-   Find the latest chapter of this story and write one new chapter that
-   continues it. Follow the story's existing language, chapter numbering,
-   and Markdown layout. Keep earlier chapters unchanged. Done when the new
-   chapter appears on the site.
+   On the catalog's book list page (`/catalog/books`), the heading says how
+   many books the catalog holds in all (not only those on one page), in
+   brackets after its text: "Book List (7)" when there are seven books. With
+   no books at all, the page says "Book List (0)", and still says there are
+   no books. Add a test for both. Done when the book list shows its count,
+   and the project's tests pass.
    ```
 
 3. In the right column, set **Assignees** to yourself and **Labels** to
@@ -156,15 +202,22 @@ running, and open the board in a second terminal:
 lingtai board
 ```
 
-The card moves from **Queued** to **Running**: one agent writes the chapter and
-another reviews it; a problem the review raises goes back for a fix, and the
-card stays in **Running** meanwhile. A few minutes later it is **Landed**:
+The card moves from **Queued** to **Running**: one agent makes the change and
+another reviews it. An attempt can go round more than once, for a review fix or a
+rewritten test case; that is normal. Then it is **Landed**:
 
 ![The card in Landed, on your branch, numbered 1 to 3.](../img/tutorial-board.png)
 
 1. **Landed**: merged into your branch.
 2. **on your branch**: not on `main` yet.
 3. **1 not in a PR yet**: waiting for your PR.
+
+A card in **Waiting on you** has a question on it. Answer it, with the project
+name `init` printed:
+
+```sh
+lingtai answer <project> --issue 1 --pick 1=a
+```
 
 ## Step 5 — Submit and merge your PR
 
@@ -176,7 +229,7 @@ lingtai pr
 
 ```text
 Next PR: 1 ticket(s) landed on <your login>/<machine>
-  #1 Add the next chapter to The Sun's Ninth Minute
+  #1 The book list's heading says how many books it lists
 ```
 
 Submit it, with `lingtai start` still running:
@@ -189,26 +242,55 @@ This buys one more paid agent run, which writes the PR's title and summary. The
 PR opens on your fork. Read it on GitHub and merge it there; the issue closes
 with it.
 
-## Step 6 (optional) — Offer it upstream
+See it, from a clone of your fork:
 
-The change is on your fork's `main` now. To see it on
-[cg.hczhang.com](https://cg.hczhang.com/en/), open a PR to the upstream:
+<!-- site: project -->
+**Express**
 
 ```sh
-gh pr create --repo steven-zhc/chapter-garden --head "$(gh api user -q .login):main" \
-  --title "Add the next chapter to The Sun's Ninth Minute" --body "Written with Lingtai."
+git clone "https://github.com/$(gh api user -q .login)/express-locallibrary-tutorial"
+cd express-locallibrary-tutorial
+npm ci && npm run demo
 ```
 
-This is an ordinary GitHub PR, and Lingtai takes no part in it. Once the
-upstream merges it, your chapter is live.
+Open `/catalog/books`: *Book List (7)*.
+
+**Django**
+
+```sh
+git clone "https://github.com/$(gh api user -q .login)/django-locallibrary-tutorial"
+cd django-locallibrary-tutorial
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python manage.py migrate && .venv/bin/python manage.py runserver
+```
+
+Open `/catalog/books`: *Book List (0)*, and no books.
+<!-- /site: project -->
+
+## Step 6 (optional) — Offer it upstream
+
+The change is on your fork's `main`. Its upstream is MDN's; a tutorial ticket
+is not one to send there. Your own change is an ordinary PR:
+
+<!-- site: project -->
+**Express**
+
+```sh
+gh pr create --repo mdn/express-locallibrary-tutorial --head "$(gh api user -q .login):main"
+```
+
+**Django**
+
+```sh
+gh pr create --repo mdn/django-locallibrary-tutorial --head "$(gh api user -q .login):main"
+```
+<!-- /site: project -->
 
 **Done.** One ticket, implemented and reviewed by agents, merged by you.
 
 ## If you get stuck
 
 <!-- site: cards -->
-- **The card stops in Waiting on you.** Lingtai needs a decision. Open the
-  card: it says why, and what you can choose.
 - **The first ticket fails at once for a missing token.** Run
   `lingtai token claude`, then send the ticket round again, as
   [When something fails](../when-it-fails.md) shows.
