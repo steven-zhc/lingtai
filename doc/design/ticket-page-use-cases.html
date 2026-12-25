@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock: the ticket page's Use cases</title>
+<style>
+  :root {
+    --ink: #0f181c; --muted: #5e6e74; --accent: #0b6a70; --accent-soft: #dcedeD; --accent-ink: #075056;
+    --signal: #9c5a08; --signal-soft: #f7ead6; --pass: #2c7a4c; --pass-soft: #dfeee4; --fail: #a33029; --fail-soft: #f6e1de;
+    --bg: #eef1f1; --card: #fff; --rule: #dde3e4;
+    --sans: "IBM Plex Sans", -apple-system, "Helvetica Neue", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+  a { color: var(--accent); }
+  .bar { display: flex; align-items: center; gap: 22px; height: 52px; padding: 0 16px; background: #fff; border-bottom: 1px solid var(--rule); font-size: 13px; }
+  .bar b { font-weight: 600; }
+  .bar .on { border-bottom: 2px solid var(--accent); padding: 14px 8px; }
+  .bar .muted { color: var(--muted); }
+  .head { padding: 24px 16px 14px; border-bottom: 1px solid var(--rule); margin: 0 16px; }
+  .head h1 { margin: 0; font-size: 20px; } .head h1 .landed { color: var(--pass); }
+  .head p { margin: 4px 0 0; font: 11px var(--mono); color: var(--muted); }
+  .grid { display: grid; grid-template-columns: minmax(0,1fr) 360px; gap: 16px; padding: 14px 16px 40px; }
+  .side { background: #fff; border: 1px solid var(--rule); padding: 16px; height: max-content; color: var(--muted); font: 12px var(--mono); }
+  .card { background: var(--card); border: 1px solid var(--rule); }
+
+  /* the tab row: Use cases first, then one tab per attempt */
+  .tabs { display: flex; border-bottom: 1px solid var(--rule); }
+  .tab { padding: 10px 14px; font-weight: 600; font-size: 14px; color: var(--muted); border-right: 1px solid var(--rule); cursor: pointer; }
+  .tab small { font: 11px var(--mono); font-weight: 400; margin-left: 6px; }
+  .tab.on { color: var(--ink); background: #fff; box-shadow: inset 0 -2px 0 var(--accent); }
+  .tab .red { color: var(--fail); } .tab .grn { color: var(--pass); }
+
+  .facts { padding: 12px 16px; font: 12px var(--mono); color: var(--muted); border-bottom: 1px solid var(--rule); }
+  .facts .red { color: var(--fail); }
+  .facts a { margin-left: 2px; }
+
+  .uc { border-bottom: 1px solid var(--rule); }
+  .uc > summary { list-style: none; cursor: pointer; padding: 14px 16px 6px; display: flex; gap: 10px; align-items: baseline; }
+  .uc > summary::-webkit-details-marker { display: none; }
+  .pill { font: 11px var(--mono); padding: 1px 6px; border: 1px solid; }
+  .pill.red { color: var(--fail); background: var(--fail-soft); }
+  .pill.grn { color: var(--pass); background: var(--pass-soft); }
+  .uc .n { font: 12px var(--mono); color: var(--muted); }
+  .uc .title { font-weight: 600; }
+  .uc .hist { margin-left: auto; font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+  .uc .hist i { display: inline-block; width: 9px; height: 9px; margin-left: 3px; vertical-align: -1px; }
+  .uc .hist i.r { background: var(--fail); } .uc .hist i.g { background: var(--pass); }
+
+  /* the steps as a filmstrip: one frame per step, the image on top, the line under it */
+  .strip { display: flex; gap: 10px; overflow-x: auto; padding: 8px 16px 16px; }
+  .frame { flex: 0 0 220px; font-size: 12px; }
+  .frame .img { width: 220px; height: 124px; border: 1px solid var(--rule); background: #fff 0 0/190% auto no-repeat; cursor: zoom-in; position: relative; }
+  .frame.failed .img { border: 2px solid var(--fail); }
+  .frame.skipped .img { cursor: default; display: grid; place-items: center; color: var(--muted); font: 11px var(--mono); }
+  .frame .k { font: 11px var(--mono); color: var(--muted); margin-top: 6px; }
+  .frame.failed .k { color: var(--fail); }
+  .frame .t { margin-top: 2px; line-height: 1.35; }
+  .frame.skipped .t { color: var(--muted); }
+  .frame .why { color: var(--fail); font-size: 12px; margin-top: 4px; }
+  .more { flex: 0 0 120px; display: grid; place-items: center; color: var(--muted); font: 11px var(--mono); border: 1px dashed var(--rule); height: 124px; }
+  .given { padding: 8px 16px 0; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+  .given .chip { font: 11px var(--mono); padding: 2px 7px; border: 1px solid var(--rule); background: #f6f8f8; color: var(--ink); }
+  .given .chip.ok::before { content: "✓ "; color: var(--pass); }
+  .given .chip.bad { border-color: var(--fail); color: var(--fail); background: var(--fail-soft); }
+  .given .chip.bad::before { content: "✗ "; }
+  .given .chip.skip { color: var(--muted); }
+
+  .uc .foot { padding: 0 16px 14px; font: 12px var(--mono); color: var(--muted); }
+
+  /* the big picture */
+  .lb { position: fixed; inset: 0; background: rgba(10,16,18,.86); display: none; grid-template-rows: 1fr auto; padding: 28px 60px 18px; }
+  .lb.on { display: grid; }
+  .lb img { max-width: 100%; max-height: 100%; margin: auto; display: block; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+  .lb .cap { color: #dde6e8; text-align: center; padding-top: 12px; font-size: 14px; }
+  .lb .cap .k { font: 12px var(--mono); color: #87999f; display: block; }
+  .lb .cap .k.red { color: #e2776e; }
+  .lb .nav { position: absolute; top: 50%; color: #dde6e8; font-size: 34px; cursor: pointer; user-select: none; }
+  .lb .prev { left: 18px; } .lb .next { right: 18px; }
+  .lb .x { position: absolute; top: 12px; right: 20px; color: #dde6e8; font: 13px var(--mono); cursor: pointer; }
+
+  /* notes for the operator, not part of the page */
+  .note { background: #fffbe8; border: 1px dashed #d9c27a; color: #5a4a10; font-size: 13px; padding: 10px 12px; margin: 10px 16px; }
+  .note b { color: #3d3208; }
+
+  /* the attempt stepper as the board draws it, with Use cases as its first chip */
+  .stepper { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--rule); }
+  .stepper .uc-chip { font: 600 12px var(--mono); padding: 3px 10px; border: 1px solid var(--rule); color: var(--accent); background: #fff; }
+  .stepper .uc-chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .stepper .uc-chip .cnt { font-weight: 400; margin-left: 6px; }
+  .stepper .uc-chip.on .cnt { color: #ffd9d5; }
+  .stepper .sep { width: 1px; height: 20px; background: var(--rule); }
+  .stepper .arr { font: 600 13px var(--mono); color: var(--accent); border: 1px solid #c9d2d4; padding: 0 7px; }
+  .stepper .arr.off { color: #c9d2d4; }
+  .stepper .now { font-weight: 700; font-size: 14px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+  .stepper .k { font: 11px var(--mono); color: var(--muted); }
+  .stepper .what { font-size: 12px; } .stepper .what.pass { color: var(--pass); } .stepper .what.fail { color: var(--fail); }
+  .stepper .chips { display: flex; gap: 4px; margin-left: auto; }
+  .stepper .chip { font: 600 12px var(--mono); width: 26px; height: 22px; display: grid; place-items: center; border: 1px solid; }
+  .stepper .chip.fail { color: var(--fail); background: var(--fail-soft); } .stepper .chip.pass { color: var(--pass); background: var(--pass-soft); }
+  .demo { background: #fff; border: 1px solid var(--rule); margin: 6px 0 0; }
+  .demo-l { font: 11px var(--mono); color: #7a6a20; margin-top: 10px; }
+  .frame.seed { flex: 0 0 150px; }
+  .frame.seed .img { width: 150px; height: 124px; cursor: default; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 10px; background: #f6f8f8; font: 11px/1.35 var(--mono); color: var(--ink); }
+  .frame.seed.ok .img::before { content: "✓ seed"; color: var(--pass); }
+  .frame.seed.bad .img { border: 2px solid var(--fail); background: var(--fail-soft); color: var(--fail); }
+  .frame.seed.bad .img::before { content: "✗ seed"; }
+  .frame.seed.skip .img { color: var(--muted); }
+  .frame.seed.skip .img::before { content: "seed · not reached"; }
+</style>
+</head>
+<body>
+<div class="bar"><b>Lingtai</b><span class="muted">/</span><b>express-r3 ▾</b><span class="muted">/</span><span class="on">Tickets</span><span class="muted">PRs</span><span class="muted">Recipe</span><span class="muted">/ #2</span></div>
+<div class="head">
+  <h1><span class="landed">landed</span> The book list's heading says how many books it lists</h1>
+  <p>#2 · claimed 00:58 · landed 01:10 on lingtai-base · from Attempt 1 of 1</p>
+</div>
+
+<div class="grid">
+<div>
+  <div class="card">
+    <nav class="stepper">
+      <a class="uc-chip on">Use cases<span class="cnt">0 of 2</span></a>
+      <span class="sep"></span>
+      <a class="now">Attempt 1</a><span class="what pass">finished</span><span class="k">$1.79 + ~$0.16 est. · 56s</span>
+    </nav>
+
+    <div class="facts">
+      attempt 1 · round 5 · on 958bb34 · <span class="red">acceptance not passed</span> — the ticket is brief, so it landed anyway ·
+      <a href="#">trace ↗</a> · <a href="#">export allure-results.zip ↓</a>
+    </div>
+
+    <!-- UC1 -->
+    <details class="uc" open>
+      <summary>
+        <span class="pill red">red</span><span class="n">UC1</span>
+        <span class="title">With no books, the book list heading says how many books there are and the page says there are none</span>
+      </summary>
+      <div class="strip">
+        <div class="frame passed"><div class="img" data-i="0" style="background-image:url(ticket-page-use-cases/78075f5b.png)"></div>
+          <div class="k">line 2 · do ✓</div><div class="t">Open /catalog/books.</div></div>
+        <div class="frame failed"><div class="img" data-i="1" style="background-image:url(ticket-page-use-cases/0f8d028c.png)"></div>
+          <div class="k">line 3 · check ✗</div><div class="t">The heading of the book list says "Book List (0)".</div>
+          <div class="why">got "Book List (7)"</div></div>
+        <div class="frame failed"><div class="img" data-i="2" style="background-image:url(ticket-page-use-cases/af6d44ee.png)"></div>
+          <div class="k">line 4 · check ✗</div><div class="t">The page says "There are no books."</div>
+          <div class="why">the page does not say it</div></div>
+      </div>
+      <div class="foot">the judge: <b style="color:var(--signal)">cases</b> — the environment already holds 7 books, so "no books" cannot be set up</div>
+    </details>
+
+    <!-- UC2 -->
+    <details class="uc" open>
+      <summary>
+        <span class="pill red">red</span><span class="n">UC2</span>
+        <span class="title">With seven books, the book list heading says how many books the catalog holds</span>
+      </summary>
+      <div class="strip">
+        <div class="frame seed ok"><div class="img">book "Dune"<br>by Frank Herbert</div><div class="k">line 7 · given ✓</div></div>
+        <div class="frame seed ok"><div class="img">book "Emma"<br>by Jane Austen</div><div class="k">line 8 · given ✓</div></div>
+        <div class="frame seed bad"><div class="img">book "Ubik"<br>by Philip Dick</div><div class="k" style="color:var(--fail)">line 9 · given ✗</div>
+          <div class="why">the seed did not take: /book/create answered 429 — 20 requests a minute</div></div>
+        <div class="frame seed skip"><div class="img">4 more books<br>Solaris, Neuromancer, Hyperion, Kindred</div><div class="k">lines 10–13 · given</div></div>
+        <div class="frame skipped"><div class="img">not reached</div>
+          <div class="k">line 14 · do</div><div class="t">Open /catalog/books.</div></div>
+        <div class="frame skipped"><div class="img">not reached</div>
+          <div class="k">line 15 · check</div><div class="t">The heading says "Book List (7)".</div></div>
+        <div class="more">lines 16–17<br>2 checks<br>not reached</div>
+      </div>
+      <div class="foot">the judge: <b style="color:var(--signal)">tooling</b> — the seed was rate-limited, not the change</div>
+    </details>
+
+    <!-- how a passed one looks: illustration -->
+    <details class="uc">
+      <summary>
+        <span class="pill grn">green</span><span class="n">UC3</span>
+        <span class="title">(illustration: a passed use case is one line; open it for the same row of pictures)</span>
+      </summary>
+    </details>
+  </div>
+
+  <div class="note">
+    <b>Notes (not part of the page)</b><br>
+    1. <b>No tab row.</b> The stepper stays; its first chip is <b>Use cases</b>, with how many passed. Chosen, it is solid and the attempt part is a link back. A ticket with no acceptance results has no chip.<br>
+    2. With results and nobody deciding, the page opens on Use cases; while the ticket waits on a person it opens the attempt being decided, and Use cases is one click away.<br>
+    3. Each use case is its title and a row of its steps, one frame each, numbered by the cases file's line. A red step is outlined and says what it read; a step not reached is grey and has no picture.<br>
+    4. <b>A thumbnail opens large</b>; arrow keys move within the use case, Esc closes (try it here).<br>
+    5. <b>A given: (seed) step sits in its place in the row</b> as a text frame with no picture: it never touches the page, and the screenshot taken of it is a blank page. A failed one says why.<br>
+    6. Red use cases open, green ones fold to one line; the line under each is the judge's verdict. The zip becomes an export. One red/green square per round is a follow-up ticket.
+    <div class="demo-l">The stepper with three attempts, Use cases chosen:</div>
+    <div class="demo"><nav class="stepper" style="border:0">
+      <a class="uc-chip on">Use cases<span class="cnt">2 of 3</span></a><span class="sep"></span>
+      <span class="arr">←</span><a class="now">Attempt 3</a><span class="k">of 3</span><span class="what pass">finished</span><span class="k">$4.10 · 21 min</span><span class="arr off">→</span>
+      <span class="chips"><span class="chip fail">1</span><span class="chip fail">2</span><span class="chip pass">3</span></span>
+    </nav></div>
+    <div class="demo-l">An attempt chosen (Use cases is hollow again):</div>
+    <div class="demo"><nav class="stepper" style="border:0">
+      <a class="uc-chip">Use cases<span class="cnt" style="color:var(--fail)">2 of 3</span></a><span class="sep"></span>
+      <span class="arr">←</span><span class="now" style="color:var(--ink);text-decoration:none">Attempt 2</span><span class="k">of 3</span><span class="what fail">failed</span><span class="k">$3.02 · 18 min</span><span class="arr">→</span>
+      <span class="chips"><span class="chip fail">1</span><span class="chip fail" style="outline:2px solid var(--ink)">2</span><span class="chip pass">3</span></span>
+    </nav></div>
+  </div>
+</div>
+
+<div class="side">THE TICKET SO FAR · WHERE IT IS · DISCUSSION<br><br>(the right column is unchanged)</div>
+</div>
+
+<div class="lb" id="lb">
+  <span class="x" id="lbx">Esc ✕</span>
+  <span class="nav prev" id="lbp">‹</span><span class="nav next" id="lbn">›</span>
+  <img id="lbimg" alt="">
+  <div class="cap" id="lbcap"></div>
+</div>
+
+<script>
+  const shots = [
+    ['ticket-page-use-cases/78075f5b.png', 'UC1 · line 2 · do ✓', 'Open /catalog/books.', 0],
+    ['ticket-page-use-cases/0f8d028c.png', 'UC1 · line 3 · check ✗', 'The heading of the book list says "Book List (0)". — got "Book List (7)"', 1],
+    ['ticket-page-use-cases/af6d44ee.png', 'UC1 · line 4 · check ✗', 'The page says "There are no books." — not on the page', 1],
+  ]
+  const uc = (i) => shots[i][1].slice(0, 3)
+  let cur = -1
+  const lb = document.getElementById('lb')
+  function show(i) {
+    cur = i; const [src, k, t, red] = shots[i]
+    document.getElementById('lbimg').src = src
+    document.getElementById('lbcap').innerHTML = `<span class="k${red ? ' red' : ''}">${k}</span>${t}`
+    lb.classList.add('on')
+  }
+  function step(d) { const j = cur + d; if (j >= 0 && j < shots.length && uc(j) === uc(cur)) show(j) }
+  document.querySelectorAll('.img[data-i]').forEach((el) => el.addEventListener('click', () => show(+el.dataset.i)))
+  document.getElementById('lbx').onclick = () => lb.classList.remove('on')
+  document.getElementById('lbp').onclick = () => step(-1)
+  document.getElementById('lbn').onclick = () => step(1)
+  lb.addEventListener('click', (e) => { if (e.target === lb) lb.classList.remove('on') })
+  addEventListener('keydown', (e) => {
+    if (!lb.classList.contains('on')) return
+    if (e.key === 'Escape') lb.classList.remove('on')
+    if (e.key === 'ArrowLeft') step(-1)
+    if (e.key === 'ArrowRight') step(1)
+  })
+</script>
+</body>
+</html>
