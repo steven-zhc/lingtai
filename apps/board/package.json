@@ -7,7 +7,7 @@
     "dev": "node ./serve.ts dev",
     "build": "next build",
     "start": "node ./serve.ts start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",
