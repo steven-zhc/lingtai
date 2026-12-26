@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import { attemptTakenWithResults as attemptTaken } from '../seeds/attempt/results-taken.ts'
 import { attemptWithResults } from '../seeds/attempt/results-arg.ts'
-import { withResults } from '../seeds/attempt/results.ts'
+import { attemptWithResultsSeed, withResults } from '../seeds/attempt/results.ts'
 import { attemptEvents, longWorktree } from '../seeds/lib/attempt.ts'
 import { project, ticket } from '../seeds/lib/seeds.ts'
 
@@ -105,5 +105,20 @@ describe('the attempt seed with results', () => {
     await expect(
       go(attemptTaken(asked, { store, hasRecipe: () => true, hasResults: () => true })),
     ).rejects.toThrow(/never reached build/)
+  })
+})
+
+describe('a second seed for the same ticket', () => {
+  it('is refused before it touches the disk, so the first one’s published results stay', async () => {
+    const store = await seeded({ until: 'review', results: 'yes' })
+    // A home no write can reach: had the seed written before it asked who owns the stream, the error would be the disk's.
+    await expect(
+      go(
+        attemptWithResultsSeed(
+          { project: 'demo', ticket: '1', until: 'review', results: 'yes', home: '/nonexistent/lingtai-home' },
+          { store, recipe: () => Effect.void, nextTicket: () => Effect.succeed(1), openTicket: () => Effect.succeed(1) },
+        ),
+      ),
+    ).rejects.toThrow(/already has events; nothing was written/)
   })
 })

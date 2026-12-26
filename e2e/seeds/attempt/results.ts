@@ -51,24 +51,30 @@ export const RESULTS_FIXTURE = fileURLToPath(new URL('./fixture/', import.meta.u
 /**
  * Writes the fixture as the run's `verify/0-1/allure-results/` under `home` (the board's `stateDir()`: `E2E_HOME` is
  * `LINGTAI_HOME` for every seed) and the `commit` file the board judges freshness by, which names `HEAD`. Not an event:
- * it is the disk half of what the build's `verify` action logged. Built beside the directory and renamed into place, so
- * a process that dies while copying leaves no `verify/0-1` for a taken-if to mistake for the whole.
+ * it is the disk half of what the build's `verify` action logged. Built beside the directory, under a name only this
+ * process uses, and renamed into place, so a process that dies while copying leaves no `verify/0-1` for a taken-if to
+ * mistake for the whole. **A directory that is already whole is never touched**: it is some invocation's published
+ * result, and a second seed for the same ticket must leave it as it found it.
  */
 export const writeResults = (home: string, project: string, runId: string): Effect.Effect<string[], Error> =>
   Effect.tryPromise({
     try: async () => {
-      const verify = join(home, 'runs', project, runId, 'verify')
       const dir = join(home, 'runs', project, runId, RESULTS_DIR)
-      const partial = `${dir}.partial`
-      await rm(partial, { recursive: true, force: true })
-      await mkdir(join(partial, 'allure-results'), { recursive: true })
-      const names = await readdir(RESULTS_FIXTURE)
-      await Promise.all(names.map((n) => copyFile(join(RESULTS_FIXTURE, n), join(partial, 'allure-results', n))))
-      await writeFile(join(partial, 'commit'), `${HEAD}\n`)
-      await mkdir(verify, { recursive: true })
-      await rm(dir, { recursive: true, force: true })
-      await rename(partial, dir)
-      return names
+      if (resultsWritten(home, project, runId)) return await readdir(RESULTS_FIXTURE)
+      const partial = `${dir}.partial-${process.pid}`
+      try {
+        await rm(partial, { recursive: true, force: true })
+        await mkdir(join(partial, 'allure-results'), { recursive: true })
+        const names = await readdir(RESULTS_FIXTURE)
+        await Promise.all(names.map((n) => copyFile(join(RESULTS_FIXTURE, n), join(partial, 'allure-results', n))))
+        await writeFile(join(partial, 'commit'), `${HEAD}\n`)
+        // Only a directory that is not whole is replaced: what stands here is a leftover, not a published result.
+        if (!resultsWritten(home, project, runId)) await rm(dir, { recursive: true, force: true })
+        await rename(partial, dir)
+        return names
+      } finally {
+        await rm(partial, { recursive: true, force: true })
+      }
     },
     catch: toError,
   })
@@ -122,6 +128,16 @@ export const attemptWithResultsSeed = (
       )
     }
     const events = args.results === 'yes' ? withResults(built) : built
+    // Ownership first: the stream is this seed's to write only while it is empty, and nothing on disk is touched before
+    // that is known, so a second invocation for the same ticket changes nothing the first one published.
+    if (args.results === 'yes') {
+      const held = yield* Effect.tryPromise({ try: () => env.store.read(claim.runId), catch: toError })
+      if (held.length > 0) {
+        return yield* Effect.fail(
+          new Error(`attempt ${claim.runId} of ${args.project}#${args.ticket} already has events; nothing was written`),
+        )
+      }
+    }
     // The files first, whole or not there: the events are the claim that they exist, so they are appended last, in one
     // append, and a process that dies partway leaves no events for files that are not on disk.
     if (args.results === 'yes') yield* writeResults(args.home, args.project, claim.runId)

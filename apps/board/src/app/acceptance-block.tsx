@@ -1,6 +1,6 @@
 import Link from 'next/link'
 
-import { type AcceptanceCase, type AcceptanceView, acceptanceLine } from '@/lib/acceptance-view'
+import { type AcceptanceCase, type AcceptanceView, acceptanceLine, stepKindOf } from '@/lib/acceptance-view'
 
 /**
  * The build row's acceptance block (#1651, the mock `doc/design/ticket-page-b.html` §1): a facts line, each failed use
@@ -41,7 +41,7 @@ function UseCase({ c, n }: { c: AcceptanceCase; n: number }) {
             </p>
           )}
           {c.sameAsBefore ? <p className="muted">the same both times</p> : null}
-          {f.screenshot === null ? null : (
+          {f.screenshot === null || stepKindOf(f.name) === 'given' ? null : (
             <a className="thumb" href={f.screenshot}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={f.screenshot} alt={`the page at ${f.name}`} width={160} />
@@ -113,7 +113,7 @@ export function AcceptanceBlock({
         {view.zip === null ? null : (
           <>
             {' · '}
-            <a href={view.zip}>allure-results.zip ↓</a>
+            <a href={view.zip}>export allure-results.zip</a>
           </>
         )}
         {view.keptUntil === null ? '' : ` · kept until ${when(view.keptUntil)}`}

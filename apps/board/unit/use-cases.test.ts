@@ -61,41 +61,33 @@ const build = (...plugins: [string, string?][]) => ({
   },
 })
 
-describe('whether an attempt ran acceptance, from its log (#1961)', () => {
-  it('is so for a build whose verify action did something', () => {
-    expect(hasAcceptanceResults([build(['run'], ['verify'])])).toBe(true)
+describe('what an attempt’s log proves of results it once wrote (#1961)', () => {
+  const verify = (why: string) => ({
+    type: 'StepEnded',
+    data: {
+      outcome: {
+        step: 'build',
+        round: 0,
+        actions: [{ plugin: 'verify', result: { _tag: 'Completed', assessment: { acceptance: { why } } } }],
+      },
+    },
   })
-  it('is not so for a verify that was not reached or never started, a build without one, or another step', () => {
+  it('is so for a verify that refused with use cases, which write a directory', () => {
+    expect(hasAcceptanceResults([verify('red')])).toBe(true)
+    expect(hasAcceptanceResults([verify('blocked')])).toBe(true)
+  })
+  it('is not so where the verify action completed without writing: skipped, no cases, green, or not reached', () => {
+    expect(hasAcceptanceResults([verify('verification-path')])).toBe(false)
+    expect(hasAcceptanceResults([verify('no-cases')])).toBe(false)
+    expect(hasAcceptanceResults([build(['run'], ['verify'])])).toBe(false)
     expect(hasAcceptanceResults([build(['run'], ['verify', 'NotReached'])])).toBe(false)
-    expect(hasAcceptanceResults([build(['run'], ['verify', 'NeverStarted'])])).toBe(false)
     expect(hasAcceptanceResults([build(['run'])])).toBe(false)
-    expect(hasAcceptanceResults([{ type: 'StepEnded', data: { outcome: { step: 'review', actions: [] } } }])).toBe(
-      false,
-    )
     expect(hasAcceptanceResults([{ type: 'StepStarted', data: {} }])).toBe(false)
     expect(hasAcceptanceResults([])).toBe(false)
   })
-  it('is not so where the verify action skipped the verification path or found no cases: it wrote no results', () => {
-    const verify = (why: string) => ({
-      type: 'StepEnded',
-      data: {
-        outcome: {
-          step: 'build',
-          round: 0,
-          actions: [{ plugin: 'verify', result: { _tag: 'Completed', assessment: { acceptance: { why } } } }],
-        },
-      },
-    })
-    expect(hasAcceptanceResults([verify('verification-path')])).toBe(false)
-    expect(hasAcceptanceResults([verify('no-cases')])).toBe(false)
-    expect(hasAcceptanceResults([verify('red')])).toBe(true)
-  })
-  it('is so while the first acceptance run is still going, from its RunSpent, before the build has ended', () => {
+  it('is so from an acceptance call’s RunSpent, which says a directory once existed', () => {
     const spent = { type: 'RunSpent', data: { for: { _tag: 'Acceptance', round: 0 }, costUsd: 1 } }
     expect(hasAcceptanceResults([spent, { type: 'StepStarted', data: { step: 'build' } }])).toBe(true)
-  })
-  it('is so on a fix round whose later build has not ended, since the earlier round’s verify is in the log', () => {
-    expect(hasAcceptanceResults([build(['verify']), { type: 'StepStarted', data: { step: 'build' } }])).toBe(true)
   })
 })
 

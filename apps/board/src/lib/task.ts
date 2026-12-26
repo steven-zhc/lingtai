@@ -2315,11 +2315,27 @@ async function readAttemptsOnce(taskId: string) {
   const last = reduced.length - 1
   const landed = standing.state === 'landed'
   const ending = landed ? ('landed' as const) : standing.state === 'satisfied' ? ('satisfied' as const) : null
+  // Whether each attempt left acceptance results (#1961): the directory itself, asked only of an attempt whose log shows a
+  // `build` (acceptance runs nowhere else), or else what the log proves once existed. A `RunSpent` or a completed
+  // `verify` action is not a write, so neither is read as one.
+  const results = await Promise.all(
+    reduced.map(async (r) => {
+      const log = streams[claims.findIndex((c) => c.runId === r.runId)] ?? []
+      if (hasAcceptanceResults(log)) return true
+      const built = log.some((e) => {
+        const d = e.data as { step?: unknown; outcome?: { step?: unknown } } | null
+        return (
+          (e.type === 'StepStarted' && d?.step === 'build') || (e.type === 'StepEnded' && d?.outcome?.step === 'build')
+        )
+      })
+      return built && (await resultsExist(realVerifyIo(), r.runId))
+    }),
+  )
   const runs = (
     last >= 0 && (ending !== null || plan !== undefined)
       ? reduced.map((r, i) => (i === last ? { ...r, progress: progressOf(states[i]!, plan, ending) } : r))
       : reduced
-  ).map((r) => {
+  ).map((r, i) => {
     // This attempt's own spend: the rows whose `pass` is this run's stream —
     // `Action` and `Judge` both land there, because a dispatch within one
     // pass appends to the pass's own stream (`spend.ts`, `@lingtai/projector`).
@@ -2332,7 +2348,7 @@ async function readAttemptsOnce(taskId: string) {
       landed && life.status === 'landed' && r.runId === reduced[last]?.runId
         ? landingLineOf({ steps: r.steps, headSha: r.headSha, mergeCommit: life.mergeCommit })
         : null
-    const hasResults = hasAcceptanceResults(streams[claims.findIndex((c) => c.runId === r.runId)] ?? [])
+    const hasResults = results[i] === true
     return { ...r, costUsd, landing, hasResults }
   })
 
