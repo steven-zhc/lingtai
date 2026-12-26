@@ -55,18 +55,28 @@ export function verifiedOnSha(events: readonly { type: string; data: unknown }[]
 }
 
 /**
- * Whether an attempt's log shows that its `build` ran acceptance (#1961): a `StepEnded` of `build` whose `verify` action
- * did something — its result is neither `NotReached` nor `NeverStarted`, the test `verifiedOnSha` applies. Here and not in the board because a reducer over event types lives in this package (#846). It is the
- * layout's reason for the Use cases chip, decided from the log alone so no directory is read per attempt.
+ * Whether an attempt's log shows that acceptance ran and left results (#1961): an acceptance call's `RunSpent` (the proof
+ * a directory once existed, `lastAcceptanceRound`, which is there while the first run's `build` has not ended), or a
+ * `StepEnded` of `build` whose `verify` action did something — its result is neither `NotReached` nor `NeverStarted`,
+ * the test `verifiedOnSha` applies — and did not say it ran no cases: a skip for the verification path (#1858) and a
+ * ticket without cases write no results, though the action completed. Here and not in the board because a reducer over
+ * event types lives in this package (#846). It is the layout's reason for the Use cases chip, decided from the log alone
+ * so no directory is read per attempt.
  */
 export function hasAcceptanceResults(events: readonly { type: string; data: unknown }[]): boolean {
+  if (lastAcceptanceRound(events) !== null) return true
   for (const e of events) {
     if (e.type !== 'StepEnded') continue
     const o = (e.data as { outcome?: { step?: unknown; actions?: unknown } } | null)?.outcome
     if (o?.step !== 'build' || !Array.isArray(o.actions)) continue
-    for (const a of o.actions as { plugin?: unknown; result?: { _tag?: unknown } }[]) {
+    for (const a of o.actions as {
+      plugin?: unknown
+      result?: { _tag?: unknown; assessment?: { acceptance?: { why?: unknown } } }
+    }[]) {
       const tag = a?.result?._tag
-      if (a?.plugin === 'verify' && tag !== 'NotReached' && tag !== 'NeverStarted') return true
+      if (a?.plugin !== 'verify' || tag === 'NotReached' || tag === 'NeverStarted') continue
+      const why = a.result?.assessment?.acceptance?.why
+      if (why !== 'no-cases' && why !== 'no-script' && why !== 'verification-path') return true
     }
   }
   return false

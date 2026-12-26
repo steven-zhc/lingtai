@@ -75,6 +75,25 @@ describe('whether an attempt ran acceptance, from its log (#1961)', () => {
     expect(hasAcceptanceResults([{ type: 'StepStarted', data: {} }])).toBe(false)
     expect(hasAcceptanceResults([])).toBe(false)
   })
+  it('is not so where the verify action skipped the verification path or found no cases: it wrote no results', () => {
+    const verify = (why: string) => ({
+      type: 'StepEnded',
+      data: {
+        outcome: {
+          step: 'build',
+          round: 0,
+          actions: [{ plugin: 'verify', result: { _tag: 'Completed', assessment: { acceptance: { why } } } }],
+        },
+      },
+    })
+    expect(hasAcceptanceResults([verify('verification-path')])).toBe(false)
+    expect(hasAcceptanceResults([verify('no-cases')])).toBe(false)
+    expect(hasAcceptanceResults([verify('red')])).toBe(true)
+  })
+  it('is so while the first acceptance run is still going, from its RunSpent, before the build has ended', () => {
+    const spent = { type: 'RunSpent', data: { for: { _tag: 'Acceptance', round: 0 }, costUsd: 1 } }
+    expect(hasAcceptanceResults([spent, { type: 'StepStarted', data: { step: 'build' } }])).toBe(true)
+  })
   it('is so on a fix round whose later build has not ended, since the earlier round’s verify is in the log', () => {
     expect(hasAcceptanceResults([build(['verify']), { type: 'StepStarted', data: { step: 'build' } }])).toBe(true)
   })

@@ -23,6 +23,9 @@ export const attemptTakenWithResults = (a: AttemptWithResults, env: ResultsTaken
       .map((r) => (r.data as { outcome: { step: string; actions: { plugin?: string }[] } }).outcome)
       .find((o) => o.step === 'build')
     const said = `${a.project}#${a.ticket}'s attempt is there`
+    if (build === undefined && a.results === 'yes') {
+      return yield* Effect.fail(new NotThere(`${said}, but it never reached build, so no verify action was logged`))
+    }
     if (build !== undefined) {
       const logged = build.actions.some((x) => x.plugin === 'verify')
       if (logged !== (a.results === 'yes')) {
@@ -30,7 +33,7 @@ export const attemptTakenWithResults = (a: AttemptWithResults, env: ResultsTaken
       }
     }
     if (a.results === 'yes' && env.hasResults !== undefined && !env.hasResults(a.project, claim.runId)) {
-      return yield* Effect.fail(new NotThere(`${said}, but the run has no ${RESULTS_DIR}/allure-results on disk`))
+      return yield* Effect.fail(new NotThere(`${said}, but the run has no whole ${RESULTS_DIR}/allure-results and commit on disk`))
     }
     return lines
   })

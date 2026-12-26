@@ -29,9 +29,9 @@ attempt exists fails at the append.
 
 `results: yes` does three things for the seeded attempt. It writes `<home>/runs/<project>/<runId>/verify/0-1/allure-results/`
 from the committed `fixture/` (Allure's `*-result.json` files and the real `*-attachment.png` they name) and `verify/0-1/commit`
-holding the attempt's head; it adds a `verify` action to the `build` step's outcome (accepted, or refused under `--red build`),
+holding the attempt's head, built beside the directory and renamed in before the events are appended, so a failed copy leaves neither; it adds a `verify` action to the `build` step's outcome (accepted, or refused under `--red build`),
 which is what makes the board draw the Use cases chip and read the results as this commit's, not stale; and `taken-if:` checks
-both. With `--until review` the ticket is not waiting on a person, so its page opens on Use cases; with `--red build` it is
+both, the disk by every fixture file and the `commit` file. `results: yes` needs an attempt that reaches build (`--until build` or later, or `--red`): `--until implement` is refused, and `taken-if:` says no for it. With `--until review` the ticket is not waiting on a person, so its page opens on Use cases; with `--red build` it is
 blocked, so it opens on the attempt and Use cases is one click away. Without `results` there is no chip. The fixture's three use
 cases: one green; one red at a `check:` (the step's message is what it read, and two steps after it are not reached); one red
 at a `given:` that failed, which carries a screenshot that is blank and that the page never draws.

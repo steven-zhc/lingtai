@@ -1,4 +1,5 @@
-import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises'
+import { existsSync, readdirSync } from 'node:fs'
+import { copyFile, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -18,6 +19,9 @@ import { NeedsFirst, readClaim, toError, type SeedEnv } from '../lib/seeds.ts'
 export const RESULTS_DIR = join('verify', '0-1')
 
 type Events = ReturnType<typeof attemptEvents>
+
+const endsBuild = (e: Events[number]): boolean =>
+  e.type === 'StepEnded' && (e.data as { outcome?: { step?: string } }).outcome?.step === 'build'
 
 /**
  * `--results yes` (#1961): the attempt's events with a `verify` action on the build step's outcome. It is the log's own
@@ -47,21 +51,41 @@ export const RESULTS_FIXTURE = fileURLToPath(new URL('./fixture/', import.meta.u
 /**
  * Writes the fixture as the run's `verify/0-1/allure-results/` under `home` (the board's `stateDir()`: `E2E_HOME` is
  * `LINGTAI_HOME` for every seed) and the `commit` file the board judges freshness by, which names `HEAD`. Not an event:
- * it is the disk half of what the build's `verify` action logged.
+ * it is the disk half of what the build's `verify` action logged. Built beside the directory and renamed into place, so
+ * a process that dies while copying leaves no `verify/0-1` for a taken-if to mistake for the whole.
  */
 export const writeResults = (home: string, project: string, runId: string): Effect.Effect<string[], Error> =>
   Effect.tryPromise({
     try: async () => {
+      const verify = join(home, 'runs', project, runId, 'verify')
       const dir = join(home, 'runs', project, runId, RESULTS_DIR)
-      const results = join(dir, 'allure-results')
-      await mkdir(results, { recursive: true })
+      const partial = `${dir}.partial`
+      await rm(partial, { recursive: true, force: true })
+      await mkdir(join(partial, 'allure-results'), { recursive: true })
       const names = await readdir(RESULTS_FIXTURE)
-      await Promise.all(names.map((n) => copyFile(join(RESULTS_FIXTURE, n), join(results, n))))
-      await writeFile(join(dir, 'commit'), `${HEAD}\n`)
+      await Promise.all(names.map((n) => copyFile(join(RESULTS_FIXTURE, n), join(partial, 'allure-results', n))))
+      await writeFile(join(partial, 'commit'), `${HEAD}\n`)
+      await mkdir(verify, { recursive: true })
+      await rm(dir, { recursive: true, force: true })
+      await rename(partial, dir)
       return names
     },
     catch: toError,
   })
+
+/** Whether the run's `verify/0-1/` holds every fixture file and the `commit` file: what `writeResults` leaves, whole or not at all. */
+export const resultsWritten = (home: string, project: string, runId: string): boolean => {
+  const dir = join(home, 'runs', project, runId, RESULTS_DIR)
+  const there = (path: string): string[] => {
+    try {
+      return readdirSync(path)
+    } catch {
+      return []
+    }
+  }
+  const have = new Set(there(join(dir, 'allure-results')))
+  return readdirSync(RESULTS_FIXTURE).every((n) => have.has(n)) && existsSync(join(dir, 'commit'))
+}
 
 /** The `attempt` seed with `--results yes`: the lib's `attempt`, with the verify action and the files (#1961). */
 export const attemptWithResultsSeed = (
@@ -92,8 +116,14 @@ export const attemptWithResultsSeed = (
       until: args.until ?? null,
       red: args.red ?? null,
     })
+    if (args.results === 'yes' && !built.some(endsBuild)) {
+      return yield* Effect.fail(
+        new Error('--results yes needs an attempt that reaches build (--until build or later, or --red build/review)'),
+      )
+    }
     const events = args.results === 'yes' ? withResults(built) : built
-    // One append: a process that dies partway leaves the whole attempt or none of it.
-    yield* Effect.tryPromise({ try: () => env.store.append(claim.runId, 0, events), catch: toError })
+    // The files first, whole or not there: the events are the claim that they exist, so they are appended last, in one
+    // append, and a process that dies partway leaves no events for files that are not on disk.
     if (args.results === 'yes') yield* writeResults(args.home, args.project, claim.runId)
+    yield* Effect.tryPromise({ try: () => env.store.append(claim.runId, 0, events), catch: toError })
   })

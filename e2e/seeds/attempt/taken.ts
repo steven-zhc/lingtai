@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { main, usage } from '../lib/main.ts'
 import { attemptWithResults } from './results-arg.ts'
-import { RESULTS_DIR } from './results.ts'
+import { resultsWritten } from './results.ts'
 import { attemptTakenWithResults } from './results-taken.ts'
 
 const LINE =
@@ -18,7 +18,7 @@ else {
       attemptTakenWithResults(parsed, {
         store,
         hasRecipe: (p) => existsSync(join(home, p, 'recipe.yml')),
-        hasResults: (p, runId) => existsSync(join(home, 'runs', p, runId, RESULTS_DIR, 'allure-results')),
+        hasResults: (p, runId) => resultsWritten(home, p, runId),
       }),
     undefined,
     'taken-if',

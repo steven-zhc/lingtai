@@ -15,7 +15,7 @@ import { project, ticket } from '../seeds/lib/seeds.ts'
  */
 const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
 
-const seeded = async (args: { until?: 'review'; red?: 'build'; results?: 'yes' }) => {
+const seeded = async (args: { until?: 'review' | 'implement'; red?: 'build'; results?: 'yes' }) => {
   const store = createMemoryEventStore()
   const env = {
     store,
@@ -97,5 +97,13 @@ describe('the attempt seed with results', () => {
     await expect(go(attemptTaken(asked, { store: plain, hasRecipe: () => true }))).rejects.toThrow(
       /did not log a verify action/,
     )
+  })
+
+  it('is not taken for --results yes on an attempt that stopped before build, which logged no verify action', async () => {
+    const store = await seeded({ until: 'implement' })
+    const asked = { project: 'demo', ticket: '1', until: 'implement' as const, results: 'yes' as const }
+    await expect(
+      go(attemptTaken(asked, { store, hasRecipe: () => true, hasResults: () => true })),
+    ).rejects.toThrow(/never reached build/)
   })
 })
