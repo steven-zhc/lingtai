@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { attemptWithResults } from '../seeds/attempt/results-arg.ts'
+import { withResults } from '../seeds/attempt/results.ts'
 import { attemptEvents, longWorktree } from '../seeds/lib/attempt.ts'
 import { project, ticket } from '../seeds/lib/seeds.ts'
 import { attemptTaken } from '../seeds/lib/taken.ts'
@@ -30,15 +31,16 @@ const seeded = async (args: { until?: 'review'; red?: 'build'; results?: 'yes' }
   await store.append(
     runId,
     0,
-    attemptEvents(runId, {
+    (args.results === 'yes' ? withResults : (e: ReturnType<typeof attemptEvents>) => e)(
+      attemptEvents(runId, {
       project: 'demo',
       ticket: '1',
       worktree: longWorktree('/h', 'demo', '1'),
       evidence: 'the step went red',
       until: args.until ?? null,
       red: args.red ?? null,
-      results: args.results === 'yes',
     }),
+    ),
   )
   return store
 }

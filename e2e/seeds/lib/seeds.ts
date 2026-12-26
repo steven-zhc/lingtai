@@ -31,10 +31,10 @@ import {
   attemptEvents,
   landingEvents,
   longWorktree,
-  RESULTS_DIR,
   waitsAtProposed,
   type Step,
 } from './attempt.ts'
+import { RESULTS_DIR, withResults } from '../attempt/results.ts'
 
 /** What a seed is given: the store, and the writes that are not events. */
 export interface SeedEnv {
@@ -209,8 +209,7 @@ export const attempt = (
 ): Effect.Effect<void, Error> =>
   Effect.gen(function* () {
     const claim = yield* claimOf(args.project, args.ticket, env.store)
-    const events = attemptEvents(claim.runId, {
-      results: args.results === 'yes',
+    const built = attemptEvents(claim.runId, {
       project: args.project,
       ticket: args.ticket,
       worktree: args.worktree ? args.worktree : longWorktree(args.home, args.project, args.ticket),
@@ -218,6 +217,7 @@ export const attempt = (
       until: args.until ?? null,
       red: args.red ?? null,
     })
+    const events = args.results === 'yes' ? withResults(built) : built
     // One append: a process that dies partway leaves the whole attempt or none of it.
     yield* Effect.tryPromise({ try: () => env.store.append(claim.runId, 0, events), catch: toError })
     if (args.results === 'yes') yield* writeResults(args.home, args.project, claim.runId)

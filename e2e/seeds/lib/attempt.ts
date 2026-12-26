@@ -62,15 +62,7 @@ const ev = <T extends EventType>(type: T, data: unknown) => ({
   data: parsePayload(type, data),
 })
 
-/** Where the `results` fixture's files go, under the run's directory: round 0 (the build's), execution 1. */
-export const RESULTS_DIR = join('verify', '0-1')
-
-const actionsOf = (
-  name: Step,
-  worktree: string,
-  red: { evidence: string } | null,
-  results: boolean,
-): Action[] => {
+const actionsOf = (name: Step, worktree: string, red: { evidence: string } | null): Action[] => {
   switch (name) {
     case 'admit':
       return [act('worktree', 'worktree', 'cut', worktree, { _tag: 'Completed', head: BASE })]
@@ -79,14 +71,7 @@ const actionsOf = (
     case 'implement':
       return [act('commit', 'agent', 'implement', 'committed', { _tag: 'Completed', head: HEAD, question: null })]
     case 'build':
-      return [
-        act('verdict', 'run', 'test', red?.evidence ?? 'green', red ? refusedResult : accepted),
-        // The log's own proof that acceptance ran on this commit: what makes the board's Use cases chip appear and
-        // the results read as this commit's rather than stale. A green build with red use cases is a real state.
-        ...(results
-          ? [act('verdict', 'verify', 'acceptance', red?.evidence ?? 'green', red ? refusedResult : accepted)]
-          : []),
-      ]
+      return [act('verdict', 'run', 'test', red?.evidence ?? 'green', red ? refusedResult : accepted)]
     case 'review':
       return [act('verdict', 'agent', 'cold', red?.evidence ?? 'no findings', red ? refusedResult : accepted)]
     default:
@@ -102,7 +87,7 @@ export interface Shape {
 /** The attempt's `RunStarted` and steps. `until` leaves the next step open; `red` ends that step refused and stops. */
 export const attemptEvents = (
   runId: string,
-  p: { project: string; ticket: string; worktree: string; evidence: string; results?: boolean } & Shape,
+  p: { project: string; ticket: string; worktree: string; evidence: string } & Shape,
 ) => {
   const last = p.red ?? p.until
   const stop = SPINE.indexOf(last as Step)
@@ -122,7 +107,7 @@ export const attemptEvents = (
     const red = name === p.red ? { evidence: p.evidence } : null
     events.push(
       ev('StepStarted', { runId, step: name, round: 0 }),
-      ev('StepEnded', { runId, outcome: { step: name, round: 0, actions: actionsOf(name, p.worktree, red, p.results === true) } }),
+      ev('StepEnded', { runId, outcome: { step: name, round: 0, actions: actionsOf(name, p.worktree, red) } }),
     )
   }
   const next = SPINE[stop + 1]
