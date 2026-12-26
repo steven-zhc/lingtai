@@ -13,6 +13,7 @@ import {
   pendingRedoOf,
   reduceTicket,
   ticketReducer,
+  unreadOutcomeOf,
 } from '../src/index.ts'
 import { makeStream } from '../test/support.ts'
 
@@ -138,5 +139,44 @@ describe('a stop during a redo wait (#1398)', () => {
     const started = e('StepStarted', { runId: 'r1', step: 'implement', round: 1 } as never)
     expect(pendingRedoOf([redone, started])).toBeNull()
     expect(pendingRedoOf([])).toBeNull()
+  })
+})
+
+describe("what a step ended on, for a person's redo after the redos were spent (#1965)", () => {
+  const ended = (step: 'implement' | 'review', outcome: object | null) => {
+    const e = makeStream('attempt-r1')
+    return e('StepEnded', {
+      runId: 'r1',
+      outcome: {
+        step,
+        round: 1,
+        actions: [
+          {
+            plugin: 'agent',
+            name: 'implement',
+            onSha: 'a',
+            evidence: '',
+            yields: 'commit',
+            result: { _tag: 'Completed', head: null, question: null, outcome },
+          },
+        ],
+      },
+    } as never)
+  }
+  it('reads the tail and the refusal an AgentFailed recorded', () => {
+    const failed = { _tag: 'AgentFailed', why: 'w', said: 'tail', refused: '`findings` is required' }
+    expect(unreadOutcomeOf([ended('implement', failed)], 'implement')).toEqual({
+      said: 'tail',
+      refused: '`findings` is required',
+    })
+    expect(unreadOutcomeOf([ended('implement', { _tag: 'AgentFailed', said: 'tail' })], 'implement')).toEqual({
+      said: 'tail',
+    })
+  })
+  it('reads nothing where the last ending was another step, or not an AgentFailed with a tail', () => {
+    const failed = { _tag: 'AgentFailed', said: 'tail' }
+    expect(unreadOutcomeOf([ended('implement', failed), ended('review', null)], 'implement')).toBeNull()
+    expect(unreadOutcomeOf([ended('implement', { _tag: 'Implemented' })], 'implement')).toBeNull()
+    expect(unreadOutcomeOf([], 'implement')).toBeNull()
   })
 })
