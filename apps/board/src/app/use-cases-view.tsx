@@ -1,6 +1,15 @@
-import { useCasesFacts, useCasesNotes, useCasesOf, type UseCaseModel } from '@/lib/acceptance-view'
+import {
+  roundOf,
+  squareSlotsOf,
+  squaresOf,
+  useCasesFacts,
+  useCasesNotes,
+  useCasesOf,
+  type UseCaseModel,
+} from '@/lib/acceptance-view'
 import type { UseCasesDetail } from '@/lib/task'
 
+import { Deferred } from './deferred.tsx'
 import { UseCaseRow } from './use-case-row.tsx'
 
 /**
@@ -21,13 +30,65 @@ function Body({ m }: { m: UseCaseModel }) {
   )
 }
 
-function Case({ m }: { m: UseCaseModel }) {
+/** What a case's squares are drawn from: the rounds, the top round the view read, and the lower rounds still arriving. */
+interface Rounds {
+  detail: UseCasesDetail
+  top: number | null
+  dashed: boolean
+  key: string
+  status: string | null
+}
+
+/**
+ * One square per acceptance round, oldest first (#1962), arriving after the page: until it does the slot holds as many
+ * grey placeholders as there are rounds, so the title line does not move. Titles name the round; a square links nowhere.
+ */
+function Squares({ r }: { r: Rounds }) {
+  const { detail, top } = r
+  if (top === null || detail.rounds.length === 0) return null
+  return (
+    <Deferred
+      value={detail.squares}
+      fallback={
+        <span className="hist" aria-hidden="true">
+          {detail.rounds.map((n) => (
+            <i key={n} className="w" />
+          ))}
+        </span>
+      }
+    >
+      {(got) =>
+        'problem' in got ? (
+          <span className="hist muted">rounds could not be read: {got.problem}</span>
+        ) : (
+          <span className="hist">
+            {squaresOf({
+              key: r.key,
+              rounds: detail.rounds,
+              top: { round: top, status: r.status, dashed: r.dashed },
+              lower: got.rounds,
+            }).map((q) => (
+              <i
+                key={q.round}
+                className={`${q.state === 'green' ? 'g' : q.state === 'red' ? 'r' : 'h'}${q.dashed ? ' d' : ''}`}
+                title={q.title}
+              />
+            ))}
+          </span>
+        )
+      }
+    </Deferred>
+  )
+}
+
+function Case({ m, r }: { m: UseCaseModel; r: Rounds }) {
   return (
     <details className={`uc ${m.pill === 'could not run' ? 'hold' : m.pill}`} open={!m.folded}>
       <summary>
         <span className="title">{m.name}</span>{' '}
         <span className={`pill ${m.pill === 'could not run' ? 'hold' : m.pill}`}>{m.pill}</span>
         {m.line === null ? null : <span className="line"> line {m.line}</span>}
+        <Squares r={r} />
       </summary>
       <Body m={m} />
     </details>
@@ -43,6 +104,8 @@ export function UseCasesView({ detail }: { detail: UseCasesDetail }) {
       </section>
     )
   const cases = useCasesOf(view)
+  const slots = squareSlotsOf(view)
+  const top = roundOf(view.round)
   return (
     <section className="usecases" data-rank="use-cases">
       <p className="facts">
@@ -63,8 +126,12 @@ export function UseCasesView({ detail }: { detail: UseCasesDetail }) {
       {cases.length === 0 && view.unreadable.length === 0 && !problem ? (
         <p className="muted">No use case was written.</p>
       ) : null}
-      {cases.map((m) => (
-        <Case key={m.key} m={m} />
+      {cases.map((m, i) => (
+        <Case
+          key={m.key}
+          m={m}
+          r={{ detail, top, dashed: view.stale !== null, key: slots[i]!.key, status: slots[i]!.status }}
+        />
       ))}
     </section>
   )

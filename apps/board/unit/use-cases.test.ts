@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import uc1 from '../../../e2e/seeds/attempt/fixture/seed-uc1-result.json'
 import uc2 from '../../../e2e/seeds/attempt/fixture/seed-uc2-result.json'
 import uc3 from '../../../e2e/seeds/attempt/fixture/seed-uc3-result.json'
-import { resultsExist } from '../src/lib/acceptance-read.ts'
+import { loggedRounds, readRoundSquares, resultsExist } from '../src/lib/acceptance-read.ts'
 import {
   inCasesOrder,
   keyed,
@@ -17,6 +17,11 @@ import {
   useCasesOf,
   type AcceptanceView,
   type StepRow,
+  nameKeys,
+  roundsOf,
+  type RoundRead,
+  squaresOf,
+  staleRound,
 } from '../src/lib/acceptance-view.ts'
 import { defaultTabOf, resultsAttemptOf, sameTab, selectedOf, shownAttemptOf, stepperOf } from '../src/lib/tabs.ts'
 
@@ -48,6 +53,7 @@ const fixture = (): AcceptanceView => {
     gone: false,
     onSha: ['1111111'],
     stale: null,
+    listed: ['0-1'],
   }
 }
 
@@ -360,5 +366,190 @@ describe('what the view says besides its use cases', () => {
     ])
     const [bad] = useCasesNotes({ ...base, unreadable: [{ file: 'torn-result.json', why: 'bad json' }] })
     expect(bad).toEqual({ tone: 'no', text: 'torn-result.json could not be read: bad json' })
+  })
+})
+
+describe('a use case’s squares, one per acceptance round (#1962)', () => {
+  const read = (round: number, cases: [string, string][], extra: Partial<RoundRead> = {}): RoundRead => ({
+    round,
+    read: { cases: cases.map(([name, status]) => ({ name, status })), unreadable: 0 },
+    why: '',
+    dashed: false,
+    ...extra,
+  })
+  const top: { round: number; status: string | null; dashed: boolean } = { round: 2, status: 'passed', dashed: false }
+  const of = (key: string, lower: RoundRead[], t = top, rounds = [0, 1, 2]) => squaresOf({ key, rounds, top: t, lower })
+
+  it('lists the rounds oldest first from the directories and the log, once each, and ignores other names', () => {
+    expect(roundsOf(['2-1', '0-1', '0-2', 'notes'], [1, 2])).toEqual([0, 1, 2])
+    expect(roundsOf([], [])).toEqual([])
+  })
+  it('colours each round by that round’s status: green passed, red failed, hollow for anything that did not run', () => {
+    const lower = [read(0, [['a', 'failed']]), read(1, [['a', 'broken']])]
+    expect(of('a#1', lower).map((q) => [q.round, q.state])).toEqual([
+      [0, 'red'],
+      [1, 'hollow'],
+      [2, 'green'],
+    ])
+    expect(of('a#1', [read(0, [['a', 'skipped']]), read(1, [['a', 'unknown']])]).map((q) => q.state)).toEqual([
+      'hollow',
+      'hollow',
+      'green',
+    ])
+  })
+  it('names the round by its own number in each title, which starts at 0', () => {
+    expect(of('a#1', [read(0, [['a', 'failed']]), read(1, [['a', 'passed']])]).map((q) => q.title)).toEqual([
+      'round 0: failed',
+      'round 1: passed',
+      'round 2: passed',
+    ])
+  })
+  it('draws a use case a round did not have as hollow, did not exist yet, and never red', () => {
+    const [q] = of('b#1', [
+      read(0, [['a', 'failed']]),
+      read(1, [
+        ['a', 'failed'],
+        ['b', 'failed'],
+      ]),
+    ])
+    expect(q).toMatchObject({ state: 'hollow', title: 'round 0: did not exist yet' })
+  })
+  it('says could not be read instead where an unreadable file may have held it', () => {
+    const lower = [read(0, [['a', 'passed']]), read(1, [['a', 'passed']])]
+    lower[0]!.read!.unreadable = 1
+    expect(of('b#1', lower)[0]!.title).toBe('round 0: could not be read')
+  })
+  it('matches a use case across rounds by name and occurrence, so an edit that moved its line changes nothing', () => {
+    expect(nameKeys([{ name: 'a' }, { name: 'b' }, { name: 'a' }])).toEqual(['a#1', 'b#1', 'a#2'])
+    const lower = [
+      read(0, [
+        ['a', 'failed'],
+        ['a', 'passed'],
+      ]),
+      read(1, [
+        ['a', 'passed'],
+        ['a', 'failed'],
+      ]),
+    ]
+    expect(of('a#2', lower).map((q) => q.state)).toEqual(['green', 'red', 'green'])
+  })
+  it('draws a round with no readable results hollow with its reason, and a round the disk lost as removed', () => {
+    const lower = [read(0, [], { read: null, why: 'could not be read: EIO' })]
+    expect(of('a#1', lower).map((q) => [q.state, q.title])).toEqual([
+      ['hollow', 'round 0: could not be read: EIO'],
+      ['hollow', 'round 1: results removed'],
+      ['green', 'round 2: passed'],
+    ])
+  })
+  it('dashes a lower round written on another commit than its verify ran on, and the top one only where the view is stale', () => {
+    const lower = [read(0, [['a', 'passed']], { dashed: true }), read(1, [['a', 'failed']])]
+    expect(of('a#1', lower).map((q) => q.dashed)).toEqual([true, false, false])
+    expect(of('a#1', lower, { ...top, dashed: true }).map((q) => q.dashed)).toEqual([true, false, true])
+    expect(of('a#1', lower, { ...top, dashed: true })[2]!.title).toBe('round 2: passed (on an earlier commit)')
+  })
+  it('is one square for one round, and a hollow “no result” for a top round the use case is not in', () => {
+    expect(
+      squaresOf({ key: 'a#1', rounds: [0], top: { round: 0, status: 'failed', dashed: false }, lower: [] }),
+    ).toEqual([{ round: 0, state: 'red', dashed: false, title: 'round 0: failed' }])
+    expect(of('a#1', [], { round: 2, status: null, dashed: false })[2]!.state).toBe('hollow')
+  })
+  it('dashes a round only when the log says what its verify ran on and the directory differs or recorded none', () => {
+    expect(staleRound('abcdef1234', 'abcdef1999')).toBe(false)
+    expect(staleRound('abcdef1', 'bbbbbbb')).toBe(true)
+    expect(staleRound(null, 'bbbbbbb')).toBe(true)
+    expect(staleRound(null, null)).toBe(false)
+    expect(staleRound('abcdef1', null)).toBe(false)
+  })
+})
+
+describe('reading the lower rounds’ statuses (#1962)', () => {
+  const dir = { isDirectory: () => true }
+  const file = { isFile: () => true, isDirectory: () => false }
+  const result = (name: string, status: string) =>
+    new TextEncoder().encode(JSON.stringify({ name, status, start: 1, stop: 2, steps: [] }))
+  const reads: string[] = []
+  const tree: Record<string, string[]> = {
+    '/h/runs': ['p'],
+    [`/h/runs/p/${RUN}/verify`]: ['0-1', '0-2', '1-1', '2-1'],
+    [`/h/runs/p/${RUN}/verify/0-2/allure-results`]: ['x-result.json', 'x-attachment.txt'],
+    [`/h/runs/p/${RUN}/verify/1-1/allure-results`]: ['y-result.json'],
+  }
+  const files: Record<string, Uint8Array> = {
+    [`/h/runs/p/${RUN}/verify/0-2/allure-results/x-result.json`]: result('a', 'failed'),
+    [`/h/runs/p/${RUN}/verify/0-2/commit`]: new TextEncoder().encode('aaaaaaa1\n'),
+    [`/h/runs/p/${RUN}/verify/1-1/allure-results/y-result.json`]: new TextEncoder().encode('{ not json'),
+  }
+  const io = {
+    home: '/h',
+    readdir: async (path: string) => {
+      const names = tree[path]
+      if (names === undefined) throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+      return names.map((name) => ({ name, ...dir }))
+    },
+    lstat: async (path: string) => {
+      if (path.endsWith('allure-results') && tree[path] === undefined)
+        throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+      return path.includes('.') && !path.endsWith('allure-results') ? file : { ...dir, isFile: () => false }
+    },
+    readFile: async (path: string) => {
+      reads.push(path)
+      const f = files[path]
+      if (f === undefined) throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+      return f
+    },
+  }
+  const events = [
+    {
+      type: 'StepEnded',
+      data: {
+        outcome: {
+          step: 'build',
+          round: 0,
+          actions: [{ plugin: 'verify', onSha: 'aaaaaaa1', result: { _tag: 'Completed' } }],
+        },
+      },
+    },
+  ]
+
+  it('reads each lower round’s newest execution, statuses only, and says what could not be read per round', async () => {
+    const out = await readRoundSquares(io, {
+      runId: RUN,
+      events,
+      listed: ['0-1', '0-2', '1-1', '2-1'],
+      rounds: [0, 1, 2, 3],
+      top: 2,
+    })
+    expect(out.map((r) => r.round)).toEqual([0, 1, 3])
+    expect(out[0]).toMatchObject({ read: { cases: [{ name: 'a', status: 'failed' }] }, dashed: false })
+    expect(out[1]).toMatchObject({ read: { cases: [], unreadable: 1 } })
+    expect(out[2]).toMatchObject({ read: null, why: 'results removed' })
+    expect(reads.some((p) => p.endsWith('.txt'))).toBe(false)
+  })
+  it('dashes a round whose directory recorded no commit when the log names one', async () => {
+    const out = await readRoundSquares(io, {
+      runId: RUN,
+      events,
+      listed: ['0-1', '0-2', '1-1'],
+      rounds: [0, 1],
+      top: 5,
+    })
+    expect(out.map((r) => r.dashed)).toEqual([false, false])
+    const other = [{ ...events[0]!, data: { outcome: { ...events[0]!.data.outcome, round: 1 } } }]
+    const again = await readRoundSquares(io, { runId: RUN, events: other, listed: ['1-1'], rounds: [1], top: 5 })
+    expect(again[0]!.dashed).toBe(true)
+  })
+  it('counts a round the log says acceptance ran in, and not one whose verify was not reached', () => {
+    const ran = { type: 'RunSpent', data: { for: { _tag: 'Acceptance', round: 3 } } }
+    const skipped = {
+      type: 'StepEnded',
+      data: {
+        outcome: {
+          step: 'build',
+          round: 5,
+          actions: [{ plugin: 'verify', onSha: 'a', result: { _tag: 'NotReached' } }],
+        },
+      },
+    }
+    expect(loggedRounds([...events, ran, skipped])).toEqual([0, 3])
   })
 })

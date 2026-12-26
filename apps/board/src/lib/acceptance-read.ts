@@ -16,9 +16,12 @@ import {
   distinctSha7,
   inCasesOrder,
   keyed,
+  newestExecutionOf,
   parseResult,
+  type RoundRead,
   sameFailure,
   spanOf,
+  staleRound,
 } from './acceptance-view.ts'
 import type { VerifyIo } from './verify-files.ts'
 
@@ -91,7 +94,13 @@ interface Execution {
 }
 
 /** One `<round>-<k>/allure-results/`: every regular file read once, and each result parsed against this directory's own. */
-async function readExecution(io: VerifyIo, dir: string, route: string): Promise<Execution | null> {
+async function readExecution(
+  io: VerifyIo,
+  dir: string,
+  route: string,
+  /** Whether the `.txt` attachments are read: the squares need statuses only (#1962). */
+  withText = true,
+): Promise<Execution | null> {
   const results = join(dir, 'allure-results')
   const st = await orNull(() => io.lstat(results))
   if (st === null || !st.isDirectory()) return null
@@ -106,7 +115,7 @@ async function readExecution(io: VerifyIo, dir: string, route: string): Promise<
     if (f === null || !f.isFile()) continue
     newest = Math.max(newest, f.mtimeMs ?? 0)
     if (name.endsWith('-result.json')) resultFiles.push(name)
-    else if (name.endsWith('.txt')) {
+    else if (withText && name.endsWith('.txt')) {
       const body = await orNull(() => io.readFile(path))
       if (body !== null) texts.set(name, decode(body))
     }
@@ -222,6 +231,7 @@ export async function readAcceptance(
       gone: true,
       onSha,
       stale: staled,
+      listed: [],
     }
   }
   const verify = await verifyDirOf(io, input.runId)
@@ -295,5 +305,80 @@ export async function readAcceptance(
     gone: false,
     onSha,
     stale: staleOf(top, sha, distinctSha7([newestSha])[0] ?? null),
+    listed: rounds.map((x) => x.name),
   }
+}
+
+/**
+ * The rounds the log says ran acceptance in (#1962): a `build` outcome whose `verify` action ran on a commit
+ * (`verifiedOnSha`), or an acceptance call's `RunSpent`. A round whose `verify` was not reached or never started is none.
+ */
+export function loggedRounds(events: readonly { type: string; data: unknown }[]): number[] {
+  const candidates = new Set<number>()
+  const spent = new Set<number>()
+  for (const e of events) {
+    const d = e.data as {
+      for?: { _tag?: unknown; round?: unknown }
+      outcome?: { step?: unknown; round?: unknown }
+    } | null
+    if (e.type === 'RunSpent' && d?.for?._tag === 'Acceptance' && typeof d.for.round === 'number')
+      spent.add(d.for.round)
+    if (e.type === 'StepEnded' && d?.outcome?.step === 'build' && typeof d.outcome.round === 'number')
+      candidates.add(d.outcome.round)
+  }
+  return [...new Set([...spent, ...[...candidates].filter((r) => verifiedOnSha(events, r) !== null)])].sort(
+    (a, b) => a - b,
+  )
+}
+
+/**
+ * The rounds below the top one, each read for its newest execution's result statuses only (#1962): one `lstat` and one read
+ * per `-result.json`, never an attachment. Read in parallel, and one round's failure stays in its own `why`: the promise
+ * this makes never rejects for a round, so one unreadable directory does not hide the others.
+ */
+export async function readRoundSquares(
+  io: VerifyIo,
+  input: {
+    runId: string
+    events: readonly { type: string; data: unknown }[]
+    /** The `<round>-<k>` names `verify/` listed, as `readAcceptance` returned them. */
+    listed: readonly string[]
+    rounds: readonly number[]
+    /** The round the page already read; it is not read again. */
+    top: number
+  },
+): Promise<RoundRead[]> {
+  const verify = await verifyDirOf(io, input.runId)
+  return Promise.all(
+    input.rounds
+      .filter((round) => round !== input.top)
+      .map(async (round): Promise<RoundRead> => {
+        const gone = { round, read: null, why: 'results removed', dashed: false }
+        try {
+          const name = newestExecutionOf(input.listed, round)
+          if (verify === null || name === null) return gone
+          const dir = join(/*turbopackIgnore: true*/ verify, name)
+          const ex = await readExecution(io, dir, '', false)
+          if (ex === null) return { ...gone, why: 'no results were written' }
+          const body = await orNull(() => io.readFile(join(dir, 'commit')))
+          const recorded = body === null ? null : decode(body).trim() || null
+          return {
+            round,
+            read: {
+              cases: ex.cases.map((c) => ({ name: c.name, status: c.status })),
+              unreadable: ex.unreadable.length,
+            },
+            why: '',
+            dashed: staleRound(recorded, verifiedOnSha(input.events, round)),
+          }
+        } catch (err) {
+          return {
+            round,
+            read: null,
+            why: `could not be read: ${err instanceof Error ? err.message : String(err)}`,
+            dashed: false,
+          }
+        }
+      }),
+  )
 }
