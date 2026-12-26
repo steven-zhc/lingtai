@@ -252,7 +252,8 @@ export function emptyContextExports(name: string, text: string): Set<string> {
 function emptyContextExportsOf(sf: ts.SourceFile): Set<string> {
   // `contexts` is only ever filled from a `Context` import, so a file without the word exports none. An
   // identifier may be written with a unicode escape (`\u0043ontext`), which the tree decodes and the text does not.
-  if (!sf.text.includes('Context') && !sf.text.includes('\\u')) return new Set()
+  // Any backslash keeps the file: an escape may also sit in a string import name (`"\x43ontext"`).
+  if (!sf.text.includes('Context') && !sf.text.includes('\\')) return new Set()
   return emptyContextConsts(sf, importsOf(sf).contexts).exported
 }
 
@@ -279,7 +280,8 @@ function countTree(sf: ts.SourceFile, shared: ReadonlySet<string>): Counts {
   // A hit is an `async` modifier or a name that starts `run` and a capital (`RUN`, `RUN_WITH`): a file with
   // neither written anywhere has none, so its tree is not walked. It was parsed, so a syntax error still fails.
   // A name may be written with a unicode escape (`run\u0050romise`), which the tree decodes and the text does not.
-  const escaped = sf.text.includes('\\u')
+  // Any backslash counts, as an escape may also sit in a string import name (`"run\x50romise"`).
+  const escaped = sf.text.includes('\\')
   const wantAsync = escaped || sf.text.includes('async')
   const mayRun = escaped || /run[A-Z]/.test(sf.text)
   if (!wantAsync && !mayRun) return { async: [], run: [] }
@@ -775,6 +777,11 @@ describe('the Effect ratchet (0101 §6, #792)', () => {
       "import { \\u0043ontext as C } from 'effect'; export const empty = C.empty()",
     )
     expect([...ctx]).toEqual(['empty'])
+    const str = count(
+      'c.ts',
+      'import { Effect } from "effect";\nimport { "run\\x50romise" as go } from "effect/Effect";\n// async\nexport const result = go(Effect.void);',
+    )
+    expect(str.run).toHaveLength(1)
   })
 
   it('counts each async function once, however many times the word is written beside it', () => {
