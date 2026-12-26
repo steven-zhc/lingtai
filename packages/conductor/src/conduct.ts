@@ -7139,7 +7139,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                         ...('unread' in continuation.released.rerun && continuation.released.rerun.unread !== undefined
                           ? { unread: continuation.released.rerun.unread }
                           : {}),
-                        ...('refused' in continuation.released.rerun && continuation.released.rerun.refused !== undefined
+                        ...('refused' in continuation.released.rerun &&
+                        continuation.released.rerun.refused !== undefined
                           ? { refused: continuation.released.rerun.refused }
                           : {}),
                         ...('verifyRed' in continuation.released.rerun && continuation.released.rerun.verifyRed === true

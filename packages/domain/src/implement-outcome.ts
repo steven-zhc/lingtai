@@ -190,7 +190,9 @@ interface Candidate {
 const UNCLOSED = 'the outcome block was not closed'
 
 function candidate(at: number, form: OutcomeForm, read: Read): Candidate {
-  return 'declared' in read ? { at, form, declared: read.declared } : { at, form, declared: null, refused: read.refused }
+  return 'declared' in read
+    ? { at, form, declared: read.declared }
+    : { at, form, declared: null, refused: read.refused }
 }
 
 /**

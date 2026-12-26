@@ -955,9 +955,7 @@ export function cutOffPromptOf(
  * **A redo that was waiting when the run stopped** (#1398): the last `StepRedone` of the run, when no `StepStarted`
  * came after it (#1919: bar the `admit` and `prepared` a continuation walks, and a `prepared` redo, for a `build` rerun that carries checks). `said` is what that row recorded, the tail of the message that could not be read. Null otherwise.
  */
-export function pendingRedoOf(
-  runEvents: readonly Envelope[],
-): {
+export function pendingRedoOf(runEvents: readonly Envelope[]): {
   readonly step: 'design' | 'implement' | 'review' | 'build'
   readonly said: string
   readonly refused?: string
@@ -982,7 +980,8 @@ export function pendingRedoOf(
     if (d.step === 'build' && d.carried !== undefined && d.carried.length > 0) return { step: 'build', said: d.said }
     if (preparing) return null
     if (d.unread !== true) return null
-    return d.step === 'design' || d.step === 'implement' || d.step === 'review' ? { step: d.step, said: d.said, ...(d.refused === undefined ? {} : { refused: d.refused }) }
+    return d.step === 'design' || d.step === 'implement' || d.step === 'review'
+      ? { step: d.step, said: d.said, ...(d.refused === undefined ? {} : { refused: d.refused }) }
       : null
   }
   return null
