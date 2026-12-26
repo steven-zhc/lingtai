@@ -103,7 +103,7 @@ import {
 import {
   decideImplementOutcome,
   doneWhenItems,
-  parseImplementOutcome,
+  readImplementOutcome,
   type ImplementOutcome,
   type ProjectState,
 } from '@lingtai/domain'
@@ -1807,6 +1807,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                         : 'the conductor stopped while it waited to be redone',
                     startedAt: stepStartedAtOf(releasedEvents, cutOffFor.step) ?? undefined,
                     ...(pendingRedo === null ? {} : { unread: pendingRedo.said }),
+                    ...(pendingRedo?.refused === undefined ? {} : { refused: pendingRedo.refused }),
                     // #1714: the round it resumes was bought by a red `verify:` where the last visit to end was
                     // a `build` whose deciding action was `verify`; the cut-off fixer has not ended.
                     ...(cutOffFor.step === 'implement' && lastEndedBuiltByVerify(releasedEvents)
@@ -6309,10 +6310,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // version the check could not name what it read, so it is not offered.
           const claimedBody = took?.ticket.body ?? brief.ticket.body
           const claimedAt = took?.claimVersion
-          const read = parseImplementOutcome(outcome.text ?? null)
+          const readAny = readImplementOutcome(outcome.text ?? null)
+          const read = readAny !== null && 'declared' in readAny ? readAny : null
+          const refusedBlock = readAny !== null && 'refused' in readAny ? readAny.refused : undefined
           if (read !== null && read.form !== 'fence') runLog.note('outcome', outcomeFormNote(read.form))
           const decidedRaw = decideImplementOutcome({
             declared: read?.declared ?? null,
+            ...(refusedBlock === undefined ? {} : { refused: refusedBlock }),
             endedAbnormally: false,
             startedAt,
             head,
@@ -6681,12 +6685,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             failedKind !== 'crash' &&
             failedKind !== 'no-commits' &&
             failedKind !== 'no-structured-answer'
-          const readFix = fixed.failure == null ? parseImplementOutcome(fixed.text) : null
+          const readFixAny = fixed.failure == null ? readImplementOutcome(fixed.text) : null
+          const readFix = readFixAny !== null && 'declared' in readFixAny ? readFixAny : null
+          const refusedFix = readFixAny !== null && 'refused' in readFixAny ? readFixAny.refused : undefined
           if (readFix !== null && readFix.form !== 'fence') runLog.note('outcome', outcomeFormNote(readFix.form))
           const decidedFixRaw =
             fixed.failure == null || budgetEnded
               ? decideImplementOutcome({
                   declared: readFix?.declared ?? null,
+                  ...(refusedFix === undefined ? {} : { refused: refusedFix }),
                   endedAbnormally: budgetEnded,
                   startedAt: roundStart,
                   head: after,
@@ -7131,6 +7138,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                           : { startedAt: continuation.released.rerun.startedAt }),
                         ...('unread' in continuation.released.rerun && continuation.released.rerun.unread !== undefined
                           ? { unread: continuation.released.rerun.unread }
+                          : {}),
+                        ...('refused' in continuation.released.rerun && continuation.released.rerun.refused !== undefined
+                          ? { refused: continuation.released.rerun.refused }
                           : {}),
                         ...('verifyRed' in continuation.released.rerun && continuation.released.rerun.verifyRed === true
                           ? { verifyRed: true as const }

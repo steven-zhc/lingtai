@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { Action, cleared, type StepOutcome } from '../src/action.ts'
 import { nextOf } from '../src/attempt-next.ts'
 import { SpentFor } from '../src/events.ts'
-import { ImplementOutcome, decideImplementOutcome, parseImplementOutcome, type Declared } from '../src/index.ts'
+import {
+  ImplementOutcome,
+  classify,
+  decideImplementOutcome,
+  parseImplementOutcome,
+  readImplementOutcome,
+  type Declared,
+} from '../src/index.ts'
 import { StoredJudgeWhen, JudgeWhen } from '../src/proposal.ts'
 import { WaitReason } from '../src/wait.ts'
 
@@ -363,5 +370,81 @@ describe('the stored outcome and the account-limit reader', () => {
       run,
     )
     expect(JSON.stringify(next)).not.toContain('usage limit')
+  })
+})
+
+describe('a block that was found and refused says what was wrong with it (#1965)', () => {
+  const decideOf = (text: string | null) => {
+    const read = readImplementOutcome(text)
+    return decideImplementOutcome({
+      declared: read !== null && 'declared' in read ? read.declared : null,
+      ...(read !== null && 'refused' in read ? { refused: read.refused } : {}),
+      endedAbnormally: false,
+      startedAt: 'a',
+      head: 'b',
+      findingsOffered: 2,
+    })
+  }
+  const reasonOf = (text: string | null): string => {
+    const d = decideOf(text)
+    if (d._tag !== 'AgentFailed') throw new Error('expected AgentFailed')
+    return d.why ?? ''
+  }
+  const noReading = (why: string) => classify({ platform: 'runtime', text: why })?.kind
+  const reason = '{"outcome": "Disputed", "reason": "The failure is stale generated state in the worktree."}'
+  const disputed =
+    '{"outcome":"Disputed","disputed":[{"finding":"build: pnpm typecheck failed","reason":"a generated file"}]}'
+
+  it('names the missing `findings` and the unknown `reason`', () => {
+    const d = decideOf(fence(reason))
+    expect(d).toMatchObject({ _tag: 'AgentFailed', refused: '`findings` is required; unknown key `reason`' })
+    expect(reasonOf(fence(reason))).toBe(
+      'the outcome block did not parse: `findings` is required; unknown key `reason`',
+    )
+  })
+  it('names `disputed` in a json fence', () => {
+    const why = reasonOf(`done\n\`\`\`json\n${disputed}\n\`\`\``)
+    expect(why).toContain('unknown key `disputed`')
+    expect(why).toContain('`findings` is required')
+    expect(why).not.toContain('declared no outcome')
+  })
+  it('names a wrong type and an empty string by path', () => {
+    expect(reasonOf(fence('{"outcome":"Disputed","findings":[{"index":"1","why":"x"}]}'))).toContain(
+      '`findings[0].index` is not a number',
+    )
+    expect(reasonOf(fence('{"outcome":"Disputed","findings":[]}'))).toContain('`findings` is empty')
+  })
+  it('names an unknown outcome and invalid JSON, without quoting either', () => {
+    expect(reasonOf(fence('{"outcome":"Done"}'))).toContain('`outcome` is not one of')
+    const bad = reasonOf(fence("You've hit your usage limit"))
+    expect(bad).toContain('not valid JSON')
+    expect(bad).not.toContain('hit')
+  })
+  it('keeps today’s sentence where there is no block at all', () => {
+    expect(readImplementOutcome('all done')).toBeNull()
+    expect(readImplementOutcome(null)).toBeNull()
+    expect(reasonOf('all done')).toBe('the final message declared no outcome')
+    expect(decideOf('all done')).not.toHaveProperty('refused')
+  })
+  it('says an unclosed fence was not closed, and that disagreeing blocks disagreed', () => {
+    expect(reasonOf('```outcome\n{"outcome":"Implemented"}')).toContain('was not closed')
+    const a = fence('{"outcome":"Implemented"}')
+    const b = fence('{"outcome":"Disputed","findings":[{"index":1,"why":"no"}]}')
+    expect(reasonOf(a + b)).toContain('blocks disagree')
+    expect(reasonOf(fence(reason) + a)).toContain('`findings` is required')
+  })
+  it('never carries what the agent wrote, so wallOf’s classifier finds no account limit in it', () => {
+    const limit = "You've hit your usage limit"
+    for (const text of [
+      fence(reason),
+      fence(disputed),
+      fence(JSON.stringify({ outcome: 'Implemented', ok: 1, [limit]: 1 }).replace('"Implemented"', '"Disputed"')),
+      fence(`${limit} {`),
+      fence(`{"outcome":"Disputed","findings":[{"index":1,"why":"x"}],"${limit}":1}`),
+    ]) {
+      const why = reasonOf(text)
+      expect(why).not.toContain('hit')
+      expect(noReading(why)).not.toBe('account-limit')
+    }
   })
 })

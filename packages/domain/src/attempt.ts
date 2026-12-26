@@ -957,7 +957,11 @@ export function cutOffPromptOf(
  */
 export function pendingRedoOf(
   runEvents: readonly Envelope[],
-): { readonly step: 'design' | 'implement' | 'review' | 'build'; readonly said: string } | null {
+): {
+  readonly step: 'design' | 'implement' | 'review' | 'build'
+  readonly said: string
+  readonly refused?: string
+} | null {
   // #1919: the `admit` and `prepared` a continuation walks before the step it goes back to are read past, but only for a
   // `build` rerun that carries checks; every other redo is spent by the first `StepStarted`, as before.
   let preparing = false
@@ -978,7 +982,8 @@ export function pendingRedoOf(
     if (d.step === 'build' && d.carried !== undefined && d.carried.length > 0) return { step: 'build', said: d.said }
     if (preparing) return null
     if (d.unread !== true) return null
-    return d.step === 'design' || d.step === 'implement' || d.step === 'review' ? { step: d.step, said: d.said } : null
+    return d.step === 'design' || d.step === 'implement' || d.step === 'review' ? { step: d.step, said: d.said, ...(d.refused === undefined ? {} : { refused: d.refused }) }
+      : null
   }
   return null
 }

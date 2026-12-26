@@ -21,6 +21,8 @@ export const ImplementOutcome = z.discriminatedUnion('_tag', [
     why: z.string().optional(),
     /** The final message's tail where no outcome could be read from it (#1398): kept apart from `why`, which `wallOf` reads. */
     said: z.string().optional(),
+    /** Why a block that was found was refused (#1965): what the redo's brief names, kept apart from `why` so no sentence is parsed back. */
+    refused: z.string().optional(),
   }),
   z.object({
     _tag: z.literal('Disputed'),
@@ -68,25 +70,85 @@ const Block = z.discriminatedUnion('outcome', [
   }),
 ])
 
-function blockOf(body: string): Declared | null {
+/** A key or path segment is printed only if it looks like an identifier: nothing the agent wrote reaches `why` as prose (`wallOf` classifies it). */
+const IDENT = /^[A-Za-z_][\w-]{0,40}$/
+
+function pathText(path: readonly PropertyKey[]): string {
+  let out = ''
+  for (const seg of path) {
+    if (typeof seg === 'number') out += `[${seg}]`
+    else if (typeof seg === 'string' && IDENT.test(seg)) out += out === '' ? seg : `.${seg}`
+    else out += out === '' ? 'a key' : '.a key'
+  }
+  return out
+}
+
+function valueAt(json: unknown, path: readonly PropertyKey[]): unknown {
+  let at: unknown = json
+  for (const seg of path) {
+    if (typeof at !== 'object' || at === null) return undefined
+    at = (at as Record<PropertyKey, unknown>)[seg]
+  }
+  return at
+}
+
+/** What was wrong with a block's shape, in our own words from each issue's code and path. */
+function refusalOf(json: unknown, issues: readonly z.core.$ZodIssue[]): string {
+  const parts: string[] = []
+  for (const i of issues) {
+    const at = pathText(i.path)
+    switch (i.code) {
+      case 'unrecognized_keys':
+        for (const k of i.keys) parts.push(IDENT.test(k) ? `unknown key \`${k}\`` : 'an unknown key')
+        break
+      case 'invalid_type':
+        parts.push(
+          valueAt(json, i.path) === undefined
+            ? `\`${at}\` is required`
+            : `\`${at}\` is not ${i.expected === 'array' ? 'an array' : `a ${i.expected}`}`,
+        )
+        break
+      case 'invalid_union':
+      case 'invalid_value':
+        parts.push(
+          i.path.length === 1 && i.path[0] === 'outcome'
+            ? '`outcome` is not one of Implemented, Disputed, Unclear, AlreadyDone'
+            : `\`${at}\` is not a valid value`,
+        )
+        break
+      case 'too_small':
+        parts.push(i.origin === 'string' || i.origin === 'array' ? `\`${at}\` is empty` : `\`${at}\` is too small`)
+        break
+      default:
+        parts.push(`\`${at === '' ? 'the block' : at}\` is not valid`)
+    }
+  }
+  return [...new Set(parts)].join('; ')
+}
+
+type Read = { readonly declared: Declared } | { readonly refused: string }
+
+function blockOf(body: string): Read {
   let json: unknown
   try {
     json = JSON.parse(body)
-  } catch {
-    return null
+  } catch (e) {
+    // The parser's own message quotes the input, which the agent wrote: keep only where it stopped.
+    const at = /position (\d+)/.exec(e instanceof Error ? e.message : '')
+    return { refused: `the outcome block is not valid JSON${at === null ? '' : ` (position ${at[1]})`}` }
   }
   const parsed = Block.safeParse(json)
-  if (!parsed.success) return null
+  if (!parsed.success) return { refused: refusalOf(json, parsed.error.issues) }
   const b = parsed.data
   switch (b.outcome) {
     case 'Implemented':
-      return { _tag: 'Implemented' }
+      return { declared: { _tag: 'Implemented' } }
     case 'Disputed':
-      return { _tag: 'Disputed', findings: b.findings }
+      return { declared: { _tag: 'Disputed', findings: b.findings } }
     case 'Unclear':
-      return { _tag: 'Unclear', questions: b.questions }
+      return { declared: { _tag: 'Unclear', questions: b.questions } }
     case 'AlreadyDone':
-      return { _tag: 'AlreadyDone', items: b.items }
+      return { declared: { _tag: 'AlreadyDone', items: b.items } }
   }
 }
 
@@ -121,6 +183,14 @@ interface Candidate {
   readonly at: number
   readonly form: OutcomeForm
   readonly declared: Declared | null
+  /** Why a block that was found was refused (#1965); set exactly where `declared` is `null`. */
+  readonly refused?: string
+}
+
+const UNCLOSED = 'the outcome block was not closed'
+
+function candidate(at: number, form: OutcomeForm, read: Read): Candidate {
+  return 'declared' in read ? { at, form, declared: read.declared } : { at, form, declared: null, refused: read.refused }
 }
 
 /**
@@ -131,6 +201,17 @@ interface Candidate {
  * JSON that does not parse are `null` — the safe side, a redo bounded by `stepRedos`.
  */
 export function parseImplementOutcome(text: string | null): { declared: Declared; form: OutcomeForm } | null {
+  const read = readImplementOutcome(text)
+  return read !== null && 'declared' in read ? read : null
+}
+
+/**
+ * `parseImplementOutcome` that says why it refused (#1965): the outcome read, `{ refused }` where a block was found and
+ * not accepted (the reason is our own words, never the agent's), or `null` where no block was found at all.
+ */
+export function readImplementOutcome(
+  text: string | null,
+): { declared: Declared; form: OutcomeForm } | { refused: string } | null {
   const answer = text ?? ''
   const found: Candidate[] = []
   for (const open of answer.matchAll(OPENS)) {
@@ -138,14 +219,14 @@ export function parseImplementOutcome(text: string | null): { declared: Declared
     const inside = answer.slice(start)
     const closed = CLOSES.exec(inside)
     if (closed === null) {
-      found.push({ at: open.index, form: 'fence', declared: null })
+      found.push({ at: open.index, form: 'fence', declared: null, refused: UNCLOSED })
       continue
     }
     const body = inside.slice(0, closed.index).trim()
     found.push(
       body === 'Implemented'
         ? { at: open.index, form: 'bare-word', declared: { _tag: 'Implemented' } }
-        : { at: open.index, form: 'fence', declared: blockOf(body) },
+        : candidate(open.index, 'fence', blockOf(body)),
     )
   }
   for (const open of answer.matchAll(JSON_OPENS)) {
@@ -155,10 +236,10 @@ export function parseImplementOutcome(text: string | null): { declared: Declared
     const body = (closed === null ? inside : inside.slice(0, closed.index)).trim()
     if (!looksLikeOutcome(body)) continue
     if (closed === null) {
-      found.push({ at: open.index, form: 'json-fence', declared: null })
+      found.push({ at: open.index, form: 'json-fence', declared: null, refused: UNCLOSED })
       continue
     }
-    found.push({ at: open.index, form: 'json-fence', declared: blockOf(body) })
+    found.push(candidate(open.index, 'json-fence', blockOf(body)))
   }
   const lines = answer.split('\n')
   let end = lines.length
@@ -167,19 +248,23 @@ export function parseImplementOutcome(text: string | null): { declared: Declared
     const line = lines[end - 1]!.trim()
     const at = lines.slice(0, end - 1).reduce((n, l) => n + l.length + 1, 0)
     if (line.startsWith('{') && looksLikeOutcome(line) && !insideFence(lines, end - 1))
-      found.push({ at, form: 'last-line', declared: blockOf(line) })
+      found.push(candidate(at, 'last-line', blockOf(line)))
   }
   found.sort((x, y) => x.at - y.at)
   const last = found.at(-1)
-  if (last === undefined || last.declared === null) return null
+  if (last === undefined) return null
+  if (last.declared === null) return { refused: last.refused ?? UNCLOSED }
   const key = JSON.stringify(last.declared)
-  return found.every((f) => f.declared !== null && JSON.stringify(f.declared) === key)
-    ? { declared: last.declared, form: last.form }
-    : null
+  if (found.every((f) => f.declared !== null && JSON.stringify(f.declared) === key))
+    return { declared: last.declared, form: last.form }
+  const earlier = found.find((f) => f.declared === null)
+  return { refused: earlier === undefined ? 'the outcome blocks disagree' : (earlier.refused ?? UNCLOSED) }
 }
 
 export interface DecideInput {
   readonly declared: Declared | null
+  /** Why a block was found and refused (#1965): only read where `declared` is `null`. */
+  readonly refused?: string
   readonly endedAbnormally: boolean
   /** The sha the step first started at, and the head the agent left. */
   readonly startedAt: string
@@ -201,7 +286,10 @@ export interface DecideInput {
 export function decideImplementOutcome(input: DecideInput): ImplementOutcome {
   if (input.endedAbnormally) return { _tag: 'AgentFailed', why: 'the agent ended abnormally' }
   const d = input.declared
-  if (d === null) return { _tag: 'AgentFailed', why: 'the final message declared no outcome' }
+  if (d === null)
+    return input.refused === undefined
+      ? { _tag: 'AgentFailed', why: 'the final message declared no outcome' }
+      : { _tag: 'AgentFailed', why: `the outcome block did not parse: ${input.refused}`, refused: input.refused }
   switch (d._tag) {
     case 'Implemented':
       return input.head === input.startedAt

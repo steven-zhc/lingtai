@@ -1103,6 +1103,8 @@ export interface AttemptOptions {
       readonly startedAt?: string
       /** The tail of the unreadable message the interrupted redo was about to quote (#1398). */
       readonly unread?: string
+      /** Why a block in it was refused (#1965). */
+      readonly refused?: string
       /** The round it resumes was bought by a red `verify:` (#1714), so the cases agent still reviews the cases. */
       readonly verifyRed?: true
       /**
@@ -1653,6 +1655,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       wait: Duration.Input,
       cause: StepRedoneCause,
       unread = false,
+      refused?: string,
       blocked?: number,
       landed?: string,
       carried?: readonly { readonly name: string; readonly evidence: string; readonly fromSha: string }[],
@@ -1666,6 +1669,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           said,
           waitMs: Duration.toMillis(Duration.fromInputUnsafe(wait)),
           ...(unread ? { unread: true } : {}),
+          ...(refused === undefined ? {} : { refused }),
           ...(blocked === undefined ? {} : { blocked }),
           ...(landed === undefined ? {} : { landing: landed }),
           ...(carried === undefined || carried.length === 0 ? {} : { carried: [...carried] }),
@@ -1972,6 +1976,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       readonly said: string
       /** The tail of a final message no outcome could be read from (#1398): the redo's brief quotes it. */
       readonly unread?: string
+      /** Why a block in it was found and refused (#1965): the brief names it. */
+      readonly refused?: string
       readonly why: string
       /** Which kind of redo this is (#1480); the board words it. */
       readonly cause: StepRedoneCause
@@ -2016,6 +2022,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           redo.wait,
           redo.cause,
           redo.unread !== undefined,
+          redo.refused,
           redo.blocked,
           redo.landing,
           // #1919: durable on the row, so a stop before the rerun's `StepStarted` recovers them from the log.
@@ -2077,6 +2084,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               startedAt: earlier?.startedAt ?? redo.visit.startedAt ?? redo.visit.context.onSha,
               head: reset.head,
               ...(redo.unread === undefined ? {} : { unread: redo.unread }),
+              ...(redo.refused === undefined ? {} : { refused: redo.refused }),
             },
           },
         }
@@ -2940,6 +2948,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                     startedAt: accountRerun.startedAt ?? onSha,
                     head: onSha,
                     ...(accountRerun.unread === undefined ? {} : { unread: accountRerun.unread }),
+                    ...(accountRerun.refused === undefined ? {} : { refused: accountRerun.refused }),
                   },
                 }
               : options.from?.answered !== undefined &&
@@ -3285,6 +3294,10 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             failed && decided?.result._tag === 'Completed' && decided.result.outcome?._tag === 'AgentFailed'
               ? decided.result.outcome.said
               : undefined
+          const refused =
+            failed && decided?.result._tag === 'Completed' && decided.result.outcome?._tag === 'AgentFailed'
+              ? decided.result.outcome.refused
+              : undefined
           const again = failed
             ? (() => {
                 const redo = redoAgentFailed(stepRedosSpent)
@@ -3299,6 +3312,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               retry,
               said: unread ?? reason.detail,
               ...(unread === undefined ? {} : { unread }),
+              ...(refused === undefined ? {} : { refused }),
               why: failed
                 ? `the agent did not finish: ${reason.detail}`
                 : again.expected
