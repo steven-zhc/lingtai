@@ -153,6 +153,11 @@ function refusalOf(json: unknown, issues: readonly z.core.$ZodIssue[]): string {
  */
 const JSON_PROBLEMS: readonly (readonly [RegExp, string])[] = [
   [/^Expected double-quoted property name/, 'a property name is missing or not double-quoted'],
+  [/^Expected property name or '\}'/, 'a property name is missing or not double-quoted'],
+  [/^Unterminated fractional number/, 'a number has a decimal point with no digits after it'],
+  [/^Exponent part is missing a number/, 'a number has an exponent with no digits'],
+  [/^No number after minus sign/, 'a minus sign has no number after it'],
+  [/^Unexpected number|^Unexpected string/, 'an unexpected number or string'],
   [/^Expected ',' or '}' after property value/, "a ',' or '}' is missing after a property value"],
   [/^Expected ',' or '\]' after array element/, "a ',' or ']' is missing after an array element"],
   [/^Expected ':' after property name/, "a ':' is missing after a property name"],
