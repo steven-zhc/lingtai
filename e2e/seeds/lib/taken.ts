@@ -58,7 +58,7 @@ export const ticketTaken = (a: { project: string; number: string; title?: string
 type Row = { type: string; data: any }
 
 /** The ticket's claim names a `pass-` stream whose `StepEnded` rows are the ones `until` or `red` implies. */
-export const attemptTaken = (a: AttemptArgs, env: TakenEnv) =>
+export const attemptTaken = (a: AttemptArgs & { results?: 'yes' }, env: TakenEnv) =>
   Effect.gen(function* () {
     yield* registered(a.project, env)
     const claim = yield* readClaim(a.project, a.ticket, env.store)

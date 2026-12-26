@@ -3,7 +3,7 @@ import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { attemptArgs } from '../seeds/lib/args.ts'
+import { attemptWithResults } from '../seeds/attempt/results-arg.ts'
 import { attemptEvents, longWorktree } from '../seeds/lib/attempt.ts'
 import { project, ticket } from '../seeds/lib/seeds.ts'
 import { attemptTaken } from '../seeds/lib/taken.ts'
@@ -72,13 +72,13 @@ describe('the attempt seed with results', () => {
   })
 
   it('reads --results yes as a flag, and refuses any other value', () => {
-    expect(attemptArgs(['--project', 'demo', '--ticket', '1', '--until', 'review', '--results', 'yes'])).toMatchObject({
+    expect(attemptWithResults(['--project', 'demo', '--ticket', '1', '--until', 'review', '--results', 'yes'])).toMatchObject({
       results: 'yes',
     })
-    expect(attemptArgs(['--project', 'demo', '--ticket', '1', '--until', 'review', '--results', ''])).not.toHaveProperty(
+    expect(attemptWithResults(['--project', 'demo', '--ticket', '1', '--until', 'review', '--results', ''])).not.toHaveProperty(
       'results',
     )
-    expect(attemptArgs(['--project', 'demo', '--ticket', '1', '--until', 'review', '--results', 'no'])).toHaveProperty(
+    expect(attemptWithResults(['--project', 'demo', '--ticket', '1', '--until', 'review', '--results', 'no'])).toHaveProperty(
       'refused',
     )
   })
