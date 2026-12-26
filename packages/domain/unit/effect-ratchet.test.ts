@@ -23,9 +23,23 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
-import { modulesOf, parse } from '../test/ts-modules.ts'
+import { modulesOf, parse as parseFresh } from '../test/ts-modules.ts'
 import baseline from './effect-ratchet.baseline.json'
 import faces from './effect-ratchet.faces.json'
+
+/**
+ * One parse per file and text: a file read by several cases, or twice by one (`face` and then `count`), is
+ * parsed once. A tree is only read, never changed. A file that does not parse throws and is not remembered,
+ * so every case that reaches it fails by name.
+ */
+const parsed = new Map<string, { text: string; sf: ts.SourceFile }>()
+function parse(name: string, text: string): ts.SourceFile {
+  const known = parsed.get(name)
+  if (known?.text === text) return known.sf
+  const sf = parseFresh(name, text)
+  parsed.set(name, { text, sf })
+  return sf
+}
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 
@@ -545,12 +559,9 @@ export function checkExclusions(
 }
 
 function localTree(sources: ReadonlyMap<string, string>): (file: string) => ts.SourceFile | undefined {
-  const parsed = new Map<string, ts.SourceFile>()
   return (file) => {
     const text = sources.get(file)
-    if (text === undefined) return undefined
-    if (!parsed.has(file)) parsed.set(file, parse(file, text))
-    return parsed.get(file)
+    return text === undefined ? undefined : parse(file, text)
   }
 }
 
@@ -619,17 +630,6 @@ function sources(): Promise<Map<string, string>> {
     return found
   })()
   return allSources
-}
-
-/** One parse per repository file. A file that does not parse throws on every call, so each case fails by name. */
-const parsedTrees = new Map<string, ts.SourceFile>()
-function tree(file: string, text: string): ts.SourceFile {
-  let sf = parsedTrees.get(file)
-  if (sf === undefined) {
-    sf = parse(file, text)
-    parsedTrees.set(file, sf)
-  }
-  return sf
 }
 
 describe('the Effect ratchet (0101 §6, #792)', () => {
@@ -990,12 +990,7 @@ describe('the Effect ratchet (0101 §6, #792)', () => {
 
   it('lists no face that nothing references', async () => {
     const all = await sources()
-    expect(
-      unreferencedFaces(faces as FaceEntry[], all, (f) => {
-        const text = all.get(f)
-        return text === undefined ? undefined : tree(f, text)
-      }),
-    ).toEqual([])
+    expect(unreferencedFaces(faces as FaceEntry[], all)).toEqual([])
   })
 
   it('has no face waiting on #790, which has ended', () => {
@@ -1036,7 +1031,7 @@ describe('the Effect ratchet (0101 §6, #792)', () => {
     const excluded = new Set([...NOT_COUNTED, ...HOST_EDGES].map((n) => n.path))
     const counted = [...all].filter(([f]) => PACKAGES.some((pkg) => f.startsWith(`${pkg}/src/`)))
     const shared = new Set<string>()
-    for (const [f, text] of counted) for (const x of emptyContextExportsOf(tree(f, text))) shared.add(x)
+    for (const [f, text] of counted) for (const x of emptyContextExportsOf(parse(f, text))) shared.add(x)
     problems.push(
       ...checkExclusions(
         [
@@ -1051,7 +1046,7 @@ describe('the Effect ratchet (0101 §6, #792)', () => {
       PACKAGES.map(async (pkg) => {
         const parsed = counted
           .filter(([f]) => f.startsWith(`${pkg}/src/`) && !excluded.has(f))
-          .map(([f, text]) => ({ f, c: countTree(tree(f, text), shared) }))
+          .map(([f, text]) => ({ f, c: countTree(parse(f, text), shared) }))
         const hits = { async: [] as string[], run: [] as string[] }
         for (const { f, c } of parsed) {
           for (const h of c.async) hits.async.push(`${f}:${h.line}`)
