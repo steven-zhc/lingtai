@@ -23,9 +23,23 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
-import { modulesOf, parse } from '../test/ts-modules.ts'
+import { modulesOf, parse as parseFresh } from '../test/ts-modules.ts'
 import baseline from './effect-ratchet.baseline.json'
 import faces from './effect-ratchet.faces.json'
+
+/**
+ * One parse per file and text: a file read by several cases, or twice by one (`face` and then `count`), is
+ * parsed once. A tree is only read, never changed. A file that does not parse throws and is not remembered,
+ * so every case that reaches it fails by name.
+ */
+const parsed = new Map<string, { text: string; sf: ts.SourceFile }>()
+function parse(name: string, text: string): ts.SourceFile {
+  const known = parsed.get(name)
+  if (known?.text === text) return known.sf
+  const sf = parseFresh(name, text)
+  parsed.set(name, { text, sf })
+  return sf
+}
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 
@@ -232,14 +246,54 @@ function emptyContextConsts(
 
 /** The names a file exports as an empty context, for the walk's first pass. */
 export function emptyContextExports(name: string, text: string): Set<string> {
-  const sf = parse(name, text)
+  return emptyContextExportsOf(parse(name, text))
+}
+
+function emptyContextExportsOf(sf: ts.SourceFile): Set<string> {
+  // `contexts` is only ever filled from a `Context` import, so a file without the word exports none. An
+  // identifier may be written with a unicode escape (`\u0043ontext`), which the tree decodes and the text does not.
+  // Any backslash keeps the file: an escape may also sit in a string import name (`"\x43ontext"`).
+  if (!sf.text.includes('Context') && !sf.text.includes('\\')) return new Set()
   return emptyContextConsts(sf, importsOf(sf).contexts).exported
 }
 
+/** `count` with no shared contexts, once per file and text: a file with several faces is counted once, not once each. */
+const countedAlone = new Map<string, { text: string; counts: Counts }>()
+function countAlone(name: string, text: string): Counts {
+  const known = countedAlone.get(name)
+  if (known?.text === text) return known.counts
+  const counts = count(name, text)
+  countedAlone.set(name, { text, counts })
+  return counts
+}
+
 export function count(name: string, text: string, shared: ReadonlySet<string> = new Set()): Counts {
-  const sf = parse(name, text)
+  return countTree(parse(name, text), shared)
+}
+
+/** The child of `node` whose text range holds `pos`, if any. */
+function child(node: ts.Node, pos: number): ts.Node | undefined {
+  return ts.forEachChild(node, (c) => (c.pos <= pos && pos < c.end ? c : undefined))
+}
+
+function countTree(sf: ts.SourceFile, shared: ReadonlySet<string>): Counts {
+  // A hit is an `async` modifier or a name that starts `run` and a capital (`RUN`, `RUN_WITH`): a file with
+  // neither written anywhere has none, so its tree is not walked. It was parsed, so a syntax error still fails.
+  // A name may be written with a unicode escape (`run\u0050romise`), which the tree decodes and the text does not.
+  // Any backslash counts, as an escape may also sit in a string import name (`"run\x50romise"`).
+  const escaped = sf.text.includes('\\')
+  const wantAsync = escaped || sf.text.includes('async')
+  const mayRun = escaped || /run[A-Z]/.test(sf.text)
+  if (!wantAsync && !mayRun) return { async: [], run: [] }
   const { effects, bare, bareWith, contexts, others } = importsOf(sf)
-  const local = emptyContextConsts(sf, contexts).all
+  // Every kind of run hit starts from a name imported from Effect, so a file that imports none has no run to find.
+  const wantRun = mayRun && (effects.size > 0 || bare.size > 0 || bareWith.size > 0)
+  if (!wantAsync && !wantRun) return { async: [], run: [] }
+  const at = (n: ts.Node): Hit => ({
+    line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1,
+    pos: n.getStart(sf),
+  })
+  const local = wantRun ? emptyContextConsts(sf, contexts).all : new Set<string>()
   const emptyArg = (e: ts.Expression | undefined): boolean => {
     if (!e) return false
     if (isContextCall(e, contexts)) return true
@@ -251,21 +305,19 @@ export function count(name: string, text: string, shared: ReadonlySet<string> = 
   }
 
   const out: Counts = { async: [], run: [] }
-  const at = (n: ts.Node): Hit => ({
-    line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1,
-    pos: n.getStart(sf),
-  })
-  const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node)) return
-    if (
-      ts.isFunctionDeclaration(node) ||
-      ts.isFunctionExpression(node) ||
-      ts.isArrowFunction(node) ||
-      ts.isMethodDeclaration(node)
-    ) {
-      const mod = ts.getModifiers(node)?.find((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
-      if (mod) out.async.push(at(mod))
-    }
+  const isFunction = (
+    node: ts.Node,
+  ): node is ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration =>
+    ts.isFunctionDeclaration(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isArrowFunction(node) ||
+    ts.isMethodDeclaration(node)
+  const checkAsync = (node: ts.Node): void => {
+    if (!isFunction(node)) return
+    const mod = ts.getModifiers(node)?.find((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
+    if (mod) out.async.push(at(mod))
+  }
+  const checkRun = (node: ts.Node): void => {
     if (
       ts.isPropertyAccessExpression(node) &&
       ts.isIdentifier(node.expression) &&
@@ -296,9 +348,61 @@ export function count(name: string, text: string, shared: ReadonlySet<string> = 
     ) {
       out.run.push(at(node))
     }
-    ts.forEachChild(node, visit)
   }
-  visit(sf)
+
+  if (escaped) {
+    // A name written with an escape is not in the text as it is spelled in the tree, so the whole tree is read.
+    const visit = (node: ts.Node): void => {
+      if (ts.isImportDeclaration(node)) return
+      checkAsync(node)
+      checkRun(node)
+      ts.forEachChild(node, visit)
+    }
+    visit(sf)
+    return out
+  }
+
+  // Written plainly, a hit is a token that is in the text: each place the word `async`, a name starting `run` and
+  // a capital, or an imported run's own name appears is looked up in the tree, and the node there is asked what
+  // the walk would ask it. The same hits as a walk of the whole tree, without the walk. A place inside an import is
+  // left out, as the walk leaves it out.
+  const nodeAt = (p: number): ts.Node | undefined => {
+    let node: ts.Node = sf
+    for (let next = child(node, p); next; next = child(node, p)) {
+      if (ts.isImportDeclaration(next)) return undefined
+      node = next
+    }
+    return node
+  }
+  const seen = new Set<ts.Node>()
+  if (wantAsync) {
+    for (let p = sf.text.indexOf('async'); p !== -1; p = sf.text.indexOf('async', p + 1)) {
+      const node = nodeAt(p)
+      if (node?.kind !== ts.SyntaxKind.AsyncKeyword || seen.has(node)) continue
+      seen.add(node)
+      checkAsync(node.parent)
+    }
+  }
+  if (wantRun) {
+    const names = [...new Set([...bare.keys(), ...bareWith.keys()])]
+    const spots = new Set<number>()
+    for (const m of sf.text.matchAll(/run[A-Z]/g)) spots.add(m.index)
+    if (names.length > 0) {
+      const alone = names.map((n) => n.replace(/[$]/g, '\\$&')).join('|')
+      for (const m of sf.text.matchAll(new RegExp(`(?<![\\w$])(?:${alone})(?![\\w$])`, 'g'))) spots.add(m.index)
+    }
+    for (const p of spots) {
+      const node = nodeAt(p)
+      if (node === undefined || !ts.isIdentifier(node)) continue
+      for (const n of ts.isPropertyAccessExpression(node.parent) ? [node, node.parent] : [node]) {
+        if (seen.has(n)) continue
+        seen.add(n)
+        checkRun(n)
+      }
+    }
+  }
+  out.async.sort((x, y) => x.pos - y.pos)
+  out.run.sort((x, y) => x.pos - y.pos)
   return out
 }
 
@@ -412,7 +516,7 @@ export function face(name: string, text: string, fn: string): { pos: number } | 
   }
 
   const pos = callee.getStart(sf)
-  const inside = count(name, text).run.filter((h) => h.pos >= span.getStart(sf) && h.pos < span.end)
+  const inside = countAlone(name, text).run.filter((h) => h.pos >= span.getStart(sf) && h.pos < span.end)
   const other = inside.find((h) => h.pos !== pos)
   if (other) return { refused: `${who} has a second \`Effect.run*\` at line ${other.line}. A face runs one Effect.` }
   if (inside.length !== 1) return { refused: `${who} has no counted run in its own span.` }
@@ -538,15 +642,11 @@ export function checkExclusions(
   return problems
 }
 
-async function walk(dir: string): Promise<string[]> {
-  const found: string[] = []
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules') continue
-    const path = `${dir}/${entry.name}`
-    if (entry.isDirectory()) found.push(...(await walk(path)))
-    else if (/\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) found.push(path)
+function localTree(sources: ReadonlyMap<string, string>): (file: string) => ts.SourceFile | undefined {
+  return (file) => {
+    const text = sources.get(file)
+    return text === undefined ? undefined : parse(file, text)
   }
-  return found.sort()
 }
 
 /**
@@ -555,34 +655,46 @@ async function walk(dir: string): Promise<string[]> {
  * TypeScript, and the entry's own declaration (its `function` name or `const` name in `entry.file`) is not
  * one either. A call in the declaring file counts: most faces are reached through a sibling in their own file.
  */
-export function unreferencedFaces(entries: readonly FaceEntry[], sources: ReadonlyMap<string, string>): string[] {
-  const parsed = new Map<string, ts.SourceFile>()
-  const tree = (file: string): ts.SourceFile | undefined => {
-    const text = sources.get(file)
-    if (text === undefined) return undefined
-    if (!parsed.has(file)) parsed.set(file, parse(file, text))
-    return parsed.get(file)
+export function unreferencedFaces(
+  entries: readonly FaceEntry[],
+  sources: ReadonlyMap<string, string>,
+  tree: (file: string) => ts.SourceFile | undefined = localTree(sources),
+): string[] {
+  // One pass over each tree, shared by every entry: the identifier names it uses as a reference, and the
+  // names it uses only as the name of a `function` or `const` declaration (a reference except in the entry's own file).
+  const indexed = new Map<string, { refs: Set<string>; decls: Set<string> } | undefined>()
+  const indexOf = (file: string): { refs: Set<string>; decls: Set<string> } | undefined => {
+    if (indexed.has(file)) return indexed.get(file)
+    const sf = tree(file)
+    let index: { refs: Set<string>; decls: Set<string> } | undefined
+    if (sf !== undefined) {
+      const found = { refs: new Set<string>(), decls: new Set<string>() }
+      const visit = (node: ts.Node): void => {
+        if (ts.isIdentifier(node)) {
+          const p = node.parent
+          const declaration =
+            (ts.isFunctionDeclaration(p) && p.name === node) || (ts.isVariableDeclaration(p) && p.name === node)
+          ;(declaration ? found.decls : found.refs).add(node.text)
+        }
+        ts.forEachChild(node, visit)
+      }
+      visit(sf)
+      index = found
+    }
+    indexed.set(file, index)
+    return index
   }
   const refused: string[] = []
   for (const entry of entries) {
     let found = false
     for (const [file, text] of sources) {
       if (!text.includes(entry.fn)) continue
-      const sf = tree(file)
-      if (sf === undefined) continue
-      const visit = (node: ts.Node): void => {
-        if (found) return
-        if (ts.isIdentifier(node) && node.text === entry.fn) {
-          const p = node.parent
-          const declaration =
-            file === entry.file &&
-            ((ts.isFunctionDeclaration(p) && p.name === node) || (ts.isVariableDeclaration(p) && p.name === node))
-          if (!declaration) found = true
-        }
-        ts.forEachChild(node, visit)
+      const index = indexOf(file)
+      if (index === undefined) continue
+      if (index.refs.has(entry.fn) || (file !== entry.file && index.decls.has(entry.fn))) {
+        found = true
+        break
       }
-      visit(sf)
-      if (found) break
     }
     if (!found) {
       refused.push(
@@ -593,18 +705,101 @@ export function unreferencedFaces(entries: readonly FaceEntry[], sources: Readon
   return refused
 }
 
-async function walkSources(dir: string): Promise<string[]> {
-  const found: string[] = []
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name.startsWith('.')) continue
-    const path = `${dir}/${entry.name}`
-    if (entry.isDirectory()) found.push(...(await walkSources(path)))
-    else if (/\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) found.push(path)
-  }
-  return found.sort()
+/**
+ * One walk of `apps/` and `packages/`, skipping `node_modules`. A `dist` or dot entry is left out of the
+ * shared set, as the face search always left it out, but is kept under a counted package's `src/`, where the
+ * baseline always counted it. Every file is read once.
+ */
+let walked: Promise<{ all: Map<string, string>; counted: Map<string, string> }> | undefined
+function walkRepository(): Promise<{ all: Map<string, string>; counted: Map<string, string> }> {
+  walked ??= (async () => {
+    const all = new Map<string, string>()
+    const counted = new Map<string, string>()
+    const inCounted = (rel: string): boolean => PACKAGES.some((pkg) => rel.startsWith(`${pkg}/src/`))
+    // A hidden directory above a file leaves it out of the shared set; only a counted `src/` is walked into one.
+    const hiddenAbove = (path: string): boolean =>
+      path
+        .split('/')
+        .slice(0, -1)
+        .some((n) => n === 'dist' || n.startsWith('.'))
+    // A counted package's `src` that is a symlink is followed, as the baseline always followed it, but its
+    // files join the counted set alone: the face search never walked into a link.
+    const countedRoot = (rel: string): boolean => PACKAGES.some((pkg) => rel === `${pkg}/src`)
+    const walkDir = async (rel: string, shared: boolean): Promise<void> => {
+      const entries = (await readdir(`${root}${rel}`, { withFileTypes: true })).sort((x, y) =>
+        x.name < y.name ? -1 : x.name > y.name ? 1 : 0,
+      )
+      for (const entry of entries) {
+        if (entry.name === 'node_modules') continue
+        const path = `${rel}/${entry.name}`
+        const hidden = entry.name === 'dist' || entry.name.startsWith('.')
+        if (entry.isDirectory()) {
+          if (hidden && !inCounted(`${path}/`)) continue
+          await walkDir(path, shared)
+        } else if (entry.isSymbolicLink() && countedRoot(path)) {
+          await walkDir(path, false)
+        } else if (/\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) {
+          // A file in neither set is not read: an unreadable one that was always left out stays left out.
+          const inAll = shared && !hidden && !hiddenAbove(path)
+          const inCount = inCounted(path)
+          if (!inAll && !inCount) continue
+          const text = await readFile(`${root}${path}`, 'utf8')
+          if (inAll) all.set(path, text)
+          if (inCount) counted.set(path, text)
+        }
+      }
+    }
+    for (const top of ['apps', 'packages']) await walkDir(top, true)
+    return { all, counted }
+  })()
+  return walked
+}
+
+/** Every `.ts`/`.tsx` under `apps/` and `packages/` the face search reads. */
+async function sources(): Promise<Map<string, string>> {
+  return (await walkRepository()).all
+}
+
+/** Every `.ts`/`.tsx` under each counted package's `src/`, `dist` and dot directories included. */
+async function countedSources(): Promise<Map<string, string>> {
+  return (await walkRepository()).counted
 }
 
 describe('the Effect ratchet (0101 §6, #792)', () => {
+  it('counts a name written with a unicode escape, as the tree decodes it', () => {
+    const run = count(
+      'a.ts',
+      "import { Effect } from 'effect'; export const result = Effect.run\\u0050romise(Effect.void)",
+    )
+    expect(run.run).toHaveLength(1)
+    const ctx = emptyContextExports(
+      'b.ts',
+      "import { \\u0043ontext as C } from 'effect'; export const empty = C.empty()",
+    )
+    expect([...ctx]).toEqual(['empty'])
+    const str = count(
+      'c.ts',
+      'import { Effect } from "effect";\nimport { "run\\x50romise" as go } from "effect/Effect";\n// async\nexport const result = go(Effect.void);',
+    )
+    expect(str.run).toHaveLength(1)
+  })
+
+  it('counts each async function once, however many times the word is written beside it', () => {
+    const c = count(
+      'a.ts',
+      `/* async */ async function f() {}\nconst g = /* async async */ async () => {}\nconst o = { async m() {}, async: 1 }\nconst s = 'async'\n`,
+    )
+    expect(c.async.map((h) => h.line)).toEqual([1, 2, 3])
+  })
+
+  it('counts an imported run under the name it is imported as, and not inside the import', () => {
+    const c = count(
+      'a.ts',
+      `import { runPromise as go } from 'effect/Effect'\n// go runPromise\nexport const x = () => go(1)\nconst go2 = 1\n`,
+    )
+    expect(c.run.map((h) => h.line)).toEqual([3])
+  })
+
   it('does not count an async in a comment or a string', () => {
     const c = count('a.ts', `// async function f() {}\nconst s = "async () => 1"\n/* async */\n`)
     expect(c.async).toEqual([])
@@ -961,14 +1156,8 @@ describe('the Effect ratchet (0101 §6, #792)', () => {
   })
 
   it('lists no face that nothing references', async () => {
-    const root = fileURLToPath(new URL('../../../', import.meta.url))
-    const sources = new Map<string, string>()
-    for (const top of ['apps', 'packages']) {
-      for (const full of await walkSources(`${root}${top}`)) {
-        sources.set(full.slice(root.length), await readFile(full, 'utf8'))
-      }
-    }
-    expect(unreferencedFaces(faces as FaceEntry[], sources)).toEqual([])
+    const all = await sources()
+    expect(unreferencedFaces(faces as FaceEntry[], all)).toEqual([])
   })
 
   it('has no face waiting on #790, which has ended', () => {
@@ -983,6 +1172,7 @@ describe('the Effect ratchet (0101 §6, #792)', () => {
   })
 
   it('holds every package at or below its baseline, and asks for it lowered when below', async () => {
+    const all = await sources()
     const listed = Array.isArray(faces) ? (faces as { file?: unknown }[]).map((e) => e?.file) : []
     const texts = new Map<string, string>()
     const named = Array.isArray(faces)
@@ -990,6 +1180,11 @@ describe('the Effect ratchet (0101 §6, #792)', () => {
       : []
     for (const f of [...listed, ...named]) {
       if (typeof f !== 'string' || texts.has(f)) continue
+      const known = all.get(f)
+      if (known !== undefined) {
+        texts.set(f, known)
+        continue
+      }
       try {
         texts.set(f, await readFile(`${root}${f}`, 'utf8'))
       } catch {
@@ -1001,30 +1196,25 @@ describe('the Effect ratchet (0101 §6, #792)', () => {
     const notCounted: string[] = []
     const measured: Record<string, { async: number; run: number }> = {}
     const excluded = new Set([...NOT_COUNTED, ...HOST_EDGES].map((n) => n.path))
-    const sources = new Map<string, string>()
-    for (const pkg of PACKAGES) {
-      for (const full of await walk(`${root}${pkg}/src`)) {
-        const f = full.slice(root.length)
-        sources.set(f, await readFile(full, 'utf8'))
-      }
-    }
+    const countedMap = await countedSources()
+    const counted = [...countedMap]
     const shared = new Set<string>()
-    for (const [f, text] of sources) for (const x of emptyContextExports(f, text)) shared.add(x)
+    for (const [f, text] of counted) for (const x of emptyContextExportsOf(parse(f, text))) shared.add(x)
     problems.push(
       ...checkExclusions(
         [
           { name: 'NOT_COUNTED', entries: NOT_COUNTED },
           { name: 'HOST_EDGES', entries: HOST_EDGES },
         ],
-        (f) => sources.get(f),
+        (f) => countedMap.get(f) ?? all.get(f),
         shared,
       ),
     )
     await Promise.all(
       PACKAGES.map(async (pkg) => {
-        const parsed = [...sources]
+        const parsed = counted
           .filter(([f]) => f.startsWith(`${pkg}/src/`) && !excluded.has(f))
-          .map(([f, text]) => ({ f, c: count(f, text, shared) }))
+          .map(([f, text]) => ({ f, c: countTree(parse(f, text), shared) }))
         const hits = { async: [] as string[], run: [] as string[] }
         for (const { f, c } of parsed) {
           for (const h of c.async) hits.async.push(`${f}:${h.line}`)
