@@ -3591,12 +3591,11 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .ucrow .step.red .thumb, .ucrow .step.red .frame { border: 2px solid var(--fail); }
 .ucrow .step.not-reached { opacity: 0.55; }
 .ucrow .cap { color: var(--muted); }
-.ucrow .note { color: var(--fail); }
+.ucrow .note { color: var(--held); }
 .ucrow .seed { max-width: 220px; flex-direction: row; gap: 4px; border: 1px dashed var(--muted); padding: 2px 6px; align-self: center; }
 .ucrow .seed.ok .mark { color: var(--pass); }
 .ucrow .seed.failed .mark, .ucrow .seed.failed .why { color: var(--fail); }
 .ucrow .seed.broken, .ucrow .seed.skipped { color: var(--held); border-color: var(--held); }
-.ucrow .more { color: var(--muted); align-self: center; }
 .lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.78); display: flex; align-items: center; justify-content: center; }
 .lightbox figure { margin: 0; max-width: 92vw; max-height: 92vh; display: flex; flex-direction: column; gap: 6px; align-items: center; }
 .lightbox img { max-width: 92vw; max-height: 82vh; object-fit: contain; background: var(--surface); }

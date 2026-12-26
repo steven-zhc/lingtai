@@ -275,11 +275,25 @@ describe('what a step row is', () => {
     expect((row as { caption: string }).caption).toBe('look 4 · the card — NO: the card is blank')
   })
 
-  it('stops a long row and counts the rest', () => {
-    const steps = Array.from({ length: 45 }, (_, i) => step({ name: `do: step ${i}`, line: i + 1 }))
-    const m = useCaseOf({ ...(view0 as object), status: 'passed', steps, message: null } as never, undefined)
-    expect(m.rows).toHaveLength(40)
-    expect(m.hidden).toBe(5)
+  it('keeps every step of a long row, so a failure at the forty-first is still drawn and in the lightbox', () => {
+    const steps = Array.from({ length: 45 }, (_, i) =>
+      step({ name: `do: step ${i}`, line: i + 1, ...(i === 40 ? { status: 'failed', message: 'got "x"' } : {}) }),
+    )
+    const m = useCaseOf({ ...(view0 as object), status: 'failed', steps, message: null } as never, undefined)
+    expect(m.rows).toHaveLength(45)
+    expect(m.rows[40]).toMatchObject({ red: true })
+    expect(lightboxOf(m).some((x) => x.caption.includes('step 40'))).toBe(true)
+  })
+
+  it('draws the failed step the refusal’s text kept when the results are gone', () => {
+    const failed = step({ name: 'check: the heading says Merged', status: 'failed', message: 'got "Open"', line: 132 })
+    const m = useCaseOf(
+      { ...(view0 as object), status: 'failed', steps: [], message: null, failed } as never,
+      undefined,
+    )
+    expect(m.rows).toHaveLength(1)
+    expect(m.rows[0]).toMatchObject({ kind: 'page', line: 132, red: true })
+    expect((m.rows[0] as { caption: string }).caption).toContain('got "Open"')
   })
 
   it('keeps a use case that was red on the first run and green on the rerun open, and says so', () => {

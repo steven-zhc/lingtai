@@ -339,9 +339,6 @@ export function stepKindOf(name: string): StepKind {
 /** A step's sentence: its name without the kind's prefix. */
 const sentenceOf = (name: string): string => name.replace(/^(given|do|check|look):\s*/, '')
 
-/** Past this many steps a use case's row stops, and the rest is counted (*many steps*, #1961). */
-export const ROW_STEPS_SHOWN = 40
-
 /**
  * One step as the row draws it. A `page` step is a frame (a thumbnail where it has an image); a `seed` step is a label,
  * because a `given:` runs a seed and not the page, so the screenshot it carries is a blank one and is never drawn.
@@ -386,8 +383,6 @@ export interface UseCaseModel {
   /** The use case's own message where no step carries it. */
   message: string | null
   rows: StepRow[]
-  /** Steps past `ROW_STEPS_SHOWN`, counted and not drawn. */
-  hidden: number
   trace: string | null
 }
 
@@ -436,7 +431,9 @@ export function rowOf(s: AcceptanceStep): StepRow {
 /** One use case of the view as the page draws it. `earlier` is the earlier execution's red copy, where there is one. */
 export function useCaseOf(c: AcceptanceCase, earlier: AcceptanceCase | undefined): UseCaseModel {
   const pill = c.status === 'passed' ? 'green' : c.status === 'failed' ? 'red' : 'could not run'
-  const all = c.steps.map(rowOf)
+  // Where the results are gone, the refusal's text gives the failed step and nothing else: that one row, with what it read.
+  const kept = c.failed ?? null
+  const all = c.steps.length === 0 && kept !== null ? [rowOf(kept)] : c.steps.map(rowOf)
   const earlierRed = pill === 'green' && earlier !== undefined ? 'red on the first run, not on the rerun' : null
   return {
     key: c.key,
@@ -445,9 +442,8 @@ export function useCaseOf(c: AcceptanceCase, earlier: AcceptanceCase | undefined
     pill,
     folded: pill === 'green' && earlierRed === null,
     earlierRed,
-    message: c.steps.some((s) => s.message === c.message) ? null : c.message,
-    rows: all.slice(0, ROW_STEPS_SHOWN),
-    hidden: Math.max(0, all.length - ROW_STEPS_SHOWN),
+    message: [...c.steps, ...(kept === null ? [] : [kept])].some((s) => s.message === c.message) ? null : c.message,
+    rows: all,
     trace: c.trace,
   }
 }

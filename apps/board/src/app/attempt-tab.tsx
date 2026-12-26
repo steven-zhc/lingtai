@@ -261,7 +261,9 @@ export function AttemptTab({
         open={stoppedAt ?? (detail.acceptance == null ? null : 'build')}
         acceptance={detail.acceptance ?? null}
         acceptanceProblem={detail.acceptanceProblem ?? null}
-        useCasesHref={detail.acceptance == null ? null : useCasesPath(detail.taskId)}
+        useCasesHref={
+          detail.acceptance == null || detail.resultsAttempt !== run.attempt ? null : useCasesPath(detail.taskId)
+        }
         fixRounds={detail.fixRounds ?? []}
       />
 

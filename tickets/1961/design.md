@@ -6,35 +6,32 @@ seeds: [attempt]
 
 ## 1. The log decides whether there is a *Use cases* chip. The disk does not.
 
-The layout has to know two things before any child page renders: whether the chip exists, and whether the bare URL opens on it. It cannot read the disk to find out. `readAcceptance` is *"called by `loadAttemptTab` and by no other loader, so the layout's `loadTask` never reads the disk per attempt (0118 §2: only the chosen attempt is sent)"* (`apps/board/src/lib/acceptance-read.ts:25-27`). So answer both questions from the attempts' own events, which the layout already holds. `loadTask` destructures `streams` from `readAttempts` (`apps/board/src/lib/task.ts:2471`). `readAttempts` is a React `cache` (`task.ts:2231`), so the layout, the bare page and the new loader all share one read per request.
+The layout has to know two things before any child page renders: whether the chip exists, and whether the bare URL opens on it. It cannot read the disk to find out. `readAcceptance` is *"called by `loadAttemptTab` and by no other loader, so the layout's `loadTask` never reads the disk per attempt (0118 §2: only the chosen attempt is sent)"* (`apps/board/src/lib/acceptance-read.ts:25-27`). So answer both questions from the attempts' own events, which the layout already holds (`readAttempts` is a React `cache`, so the layout, the bare page and the loaders share one read per request).
 
-- **The rule.** An attempt *has results* when `lastAcceptanceRound(stream) !== null`. That function returns *"the highest round the log shows an acceptance call for, or null: the proof a directory once existed"* (`packages/domain/src/acceptance-spend.ts:21-22`). The verify action records a `RunSpent` with `for._tag: 'Acceptance'` and `round` for every acceptance call (`packages/actions/src/action.ts:1383-1392`). The ticket's *"newest attempt with a `verify/` directory"* becomes *the newest attempt whose log shows an acceptance round*. The two differ only once a directory has expired. In that case the chip stays and the view says *gone*, which is the Edges rule. A directory that has disappeared cannot make the chip vanish, and the layout never touches the disk.
-- **Where the code goes.** Write a pure `useCasesAttemptOf(attempts: {attempt: number; acceptanceRound: number | null}[]): number | null` in `acceptance-view.ts`. The caller computes `acceptanceRound` with `lastAcceptanceRound`. Do not import `@lingtai/domain` into `acceptance-view.ts`: that file is *"type-only towards `task.ts` and imports nothing server-side, so `evidence.tsx` (`'use client'`) can import its types"* (`acceptance-view.ts:2-3`), and the lightbox will import it too.
-- **What it costs later.** The seed has to append those events as well as write the directory (§6). Without them a seeded directory shows no chip.
+- **The rule.** `hasAcceptanceResults(events)` in `packages/domain/src/acceptance-spend.ts`: an attempt has results when its log shows an acceptance call (`lastAcceptanceRound(events) !== null`, the `RunSpent` with `for._tag: 'Acceptance'`, which is there while the first run's `build` has not yet ended), or when a `build` `StepEnded` carries a `verify` action that did something (its result is neither `NotReached` nor `NeverStarted`) **and did not say it ran no cases**: an `assessment.acceptance.why` of `verification-path`, `no-cases` or `no-script` completes the action without writing a directory. `red` and `blocked` do write one.
+- **Which attempt.** `resultsAttemptOf(runs)` in `tabs.ts`: the newest attempt whose `AttemptView.hasResults` is true. The chip, `/use-cases` and the bare page all name it.
+- The two differ from the disk only once a directory has expired: the chip stays and the view says *gone*, so the layout never touches the disk.
+- **What it costs later.** A seed gives a ticket the chip by logging a `verify` action on the build outcome, and the directory by writing files (§6); it appends no `RunSpent`.
 
-## 2. The view is a different kind of selection from an attempt. `defaultTabOf` stays as it is.
+## 2. The view is one more tab key. `defaultTabOf` returns it.
 
-Today `TabKey` is `{ attempt: number }` (`apps/board/src/lib/tabs.ts:9`), and `selectedOf` reads the router's segments into one (`tabs.ts:101`). Add the new selection next to it rather than inside it:
+`TabKey` is `{ attempt: number } | { useCases: number }` (`apps/board/src/lib/tabs.ts`); the number is the attempt whose results the view shows.
 
-- `type RecordView = TabKey | { useCases: number }`. The number is the attempt whose results the view shows.
-- `selectedOf(['use-cases'], …)` returns that view.
-- Add a new `defaultViewOf(standing, runs, useCasesAttempt)`:
-  - It returns `defaultTabOf(...)` (`tabs.ts:24`) while `standing.state === 'blocked' && standing.deciding !== null`, or when `useCasesAttempt` is null.
-  - Otherwise it returns `{ useCases: useCasesAttempt }`.
-  - Leave `defaultTabOf` and its tests alone. The Done-when line *"else `defaultTabOf`"* is then literally true.
-- Change `stepperOf` to treat the Use cases view as *no attempt chosen*, so `chosen`, `prev` and `next` are null. The stepper draws the *Use cases* chip first, with `aria-current`.
-- The layout passes `defaultViewOf` in both places that now pass `defaultTabOf(task.standing, task.runs)` (`apps/board/src/app/p/[project]/ticket/[n]/layout.tsx:292`, `:307`).
-- **Discussion.** It names *"the attempt the stepper shows"* (0118, *Discussion is the right column's last block*), and `DeferredStanding` takes the same `fallback` (`layout.tsx:292`). On Use cases, Discussion names the attempt whose results are shown, which is why the view carries that attempt's number. Update `discussion.tsx` to map `{ useCases: n }` to attempt `n`.
-- **Tests.** Every one of these rules is pure. Test them in `apps/board/unit/tabs.test.ts` next to the existing ones.
+- `selectedOf(['use-cases'], fallback, results)` returns `{ useCases: results }`, or null where there are no results.
+- `defaultTabOf(standing, runs)` returns the deciding attempt while the ticket is blocked, else `{ useCases }` where `resultsAttemptOf(runs)` names one, else the newest attempt.
+- `stepperOf` treats Use cases as *no attempt chosen*, so `chosen`, `prev` and `next` are null; the chip is drawn before *earlier* with `aria-current`.
+- **Discussion** names the attempt whose results are shown: `shownAttemptOf` maps `{ useCases: n }` to attempt `n`.
+- **Tests.** Every one of these rules is pure: `apps/board/unit/use-cases.test.ts`.
 
 ## 3. The loader and the view model
 
-- **One shared read.** Lift the acceptance read out of `loadAttemptTab` (`task.ts:2778-2810`) into a function both loaders call: `readAttemptAcceptance(run, attemptEvents, state)`. The new `loadUseCases(taskId)` works like this:
+- **One shared read.** Lift the acceptance read out of `loadAttemptTab` (`task.ts:2778-2810`) into a function both loaders call: `acceptanceOf(run, attemptEvents, state)`. The new `loadUseCasesTab(taskId)` works like this:
   - It calls `readAttempts` (cached), applies §1's rule, and makes that one `readAcceptance` call.
   - It never calls `loadAttemptTab`, which also expands prompts, groups history and reads recipes (`task.ts:2740-2765`), and never calls `loadTask`.
   - That meets the 1-second target in the Edges.
-  - Put it next to `loadDefaultTab` in `apps/board/src/app/tab-view.ts` and wrap it in `guarded`, so a failed read is a sentence and not an error page (`tab-view.ts:4-9`).
-- **`AcceptanceCase` gains `steps: AcceptanceStep[]`.** `parseResult` already maps every step, including its `screenshot` (`acceptance-view.ts:182-193`), and then keeps only `failed` and `looks` (`:209-210`). Keep the whole list. `casesOfEvidence` (`acceptance-read.ts:121`) sets `steps: []` because a gone directory has no steps, and the view draws the failed-step line from `failed` as the block does.
+  - Both live in `apps/board/src/lib/task.ts`; the page wraps the call in `guarded`, so a failed read is a sentence and not an error page (`tab-view.ts:4-9`).
+- **A row's steps are never cut.** A use case draws every step it has: a failure at step 41 is as reachable as one at step 1, in the row and in the lightbox.
+- **`AcceptanceCase` gains `steps: AcceptanceStep[]`.** `parseResult` already maps every step, including its `screenshot` (`acceptance-view.ts:182-193`), and then keeps only `failed` and `looks` (`:209-210`). Keep the whole list. `casesOfEvidence` (`acceptance-read.ts`) sets `steps: []` because a gone directory has no steps; `useCaseOf` then draws the one row of `failed`, with the line and what it read, as the block does.
 - **Step kind** comes from the name's prefix, `given:`/`do:`/`check:`/`look:`. `parseResult` already reads `name.startsWith('check:')` this way (`:205`). A `given:` is never drawn as an `<img>`, whatever its `screenshot` field says.
 - **Everything the page draws is pure and lives in `acceptance-view.ts`:**
   - each step as a frame or a label, and its caption;
@@ -54,31 +51,26 @@ Today `TabKey` is `{ attempt: number }` (`apps/board/src/lib/tabs.ts:9`), and `s
 
 ## 5. The build row and the lightbox
 
-- **Build row.** Only the attempt that Use cases shows gets the one-line summary with a link to `/use-cases`.
-  - Every other attempt keeps `AcceptanceBlock` (`evidence.tsx:275`) as it is today, apart from the zip label. Use cases cannot show an older attempt, and the ticket says older attempts are *"read through the stepper, as now"*.
-  - `AttemptTabDetail` therefore needs to know whether its attempt is the one Use cases shows. Compute that in `loadAttemptTab` from the streams it already has.
-  - Relabel the zip link (`acceptance-block.tsx:96-99`) to *export allure-results.zip* everywhere.
+- **Build row.** Every attempt keeps the whole `AcceptanceBlock` (`evidence.tsx`): its summary line and each failed use case with its own screenshot and observations, read from that attempt's own results, so an older attempt is read through the stepper as it always was. Only the attempt that Use cases shows (`AttemptTabDetail.resultsAttempt`, `resultsAttemptOf(runs)`) also gets *use cases →*, a link to `/use-cases`; any other attempt has no link, since the link would open another attempt's results.
 - **Lightbox.**
-  - It is one small `"use client"` island. Its props are plain data: a list of `{ src, caption }` per use case and the index that was opened.
+  - It is one small `"use client"` island (`use-case-row.tsx`). Its props are plain data: one use case's step rows.
   - Its only value imports are React and `acceptance-view.ts`.
   - Each thumbnail is an `<a href={src}><img loading="lazy"></a>` rendered on the server. The island takes over the click, so the page works without JavaScript.
-  - `apps/board/unit/client-graph.test.ts` walks every `'use client'` file's value imports and refuses `node:` and the server packages. It is the unit-level stand-in for the Next build, which only runs after the merge (#230). If that test is green and the island imports nothing else, the claim holds before the merge.
+  - `apps/board/unit/client-graph.test.ts` walks every `'use client'` file's value imports and refuses `node:` and the server packages. It is the unit-level stand-in for the Next build, which only runs after the merge (#230).
+- **Colour.** A step's note is drawn in `--held`, never `--fail`: a red step is drawn red by its frame, and a note on any other step is the environment's.
 
 ## 6. The seed (`attempt`)
 
-- Add an optional `results` param to `SEED.md`. It is threaded through `make.ts`, `taken.ts` and `attemptArgs` the same way `evidence` is, and through the `run:` and `taken-if:` lines.
-- Only with `--red build` or `--until build` (or later), the seed does two things:
-  - **Writes files.** Under `{home}/runs/<project>/<runId>/verify/0-1/` it writes `allure-results/` (three `*-result.json` files and their PNGs, copied from `e2e/seeds/attempt/fixture/`) and a `commit` file holding `HEAD` (`e2e/seeds/lib/attempt.ts:18`).
-  - **Appends events.** In the same append as the steps, it adds one `RunSpent` per use case with `for: { _tag: 'Acceptance', step: 'build', round: 0, … }`. `RunSpent` is allowed at `build` (`packages/domain/src/events.ts:3780`).
-- **Why each piece is needed:**
-  - Round `0` matches the steps the seed writes (`attempt.ts:109-110`).
-  - Without `commit` the results read as stale.
-  - Without the `RunSpent` events there is no chip (§1).
-- **Watch the homes.** `{home}` is the seed's `E2E_HOME` (`e2e/seeds/lib/seeds.ts:311-316`). The board reads `stateDir()` (`apps/board/src/lib/verify-io.ts:9`). The fixture is visible only where the two are the same directory. `taken-if:` should check the directory exists as well as the events.
-- **Fixture file names** must match `VERIFY_NAME` (`packages/domain/src/verify-files.ts:14`), or `parseResult`'s `href` returns null and every frame is *not reached*.
-- **Fixture content.** The red use case at a `check:` records a step `statusDetails.message` for the *got …* caption. The seed-failure use case has a failed `given:` step followed by skipped steps.
-- Test the new param in `e2e/unit/seeds.test.ts`. A test that writes the directory touches the filesystem, which makes it integration under 0060 §1. Give the unit half the argument parsing and the event list, and leave the directory write to the acceptance run.
+- An optional `results: yes` param in `SEED.md`, read by `e2e/seeds/attempt/results-arg.ts` and threaded through `make.ts`, `taken.ts` and the `run:` and `taken-if:` lines; the shared flag parser is as it was.
+- It needs an attempt that reaches build (`--until build` or later, or `--red`): `--until admit`, `prepared` or `implement` is refused, and `taken-if:` says no for it.
+- With it, the seed does two things:
+  - **Writes files.** Under `{home}/runs/<project>/<runId>/verify/0-1/` it writes `allure-results/` (the three results and their PNGs, copied from `e2e/seeds/attempt/fixture/`) and a `commit` file holding `HEAD`. It builds them beside the directory and renames them into place **before** it appends, so a process that dies while copying leaves neither the directory nor the events.
+  - **Logs a `verify` action** on the `build` outcome, in the one append of the attempt's events (accepted, or refused under `--red build`). That is what the log's rule (§1) reads. It appends no `RunSpent`.
+- **`taken-if:`** wants the build to have logged a `verify` action exactly when `results` is asked, and every fixture file and the `commit` file on disk, never the directory alone.
+- **Watch the homes.** `{home}` is the seed's `E2E_HOME` (`e2e/seeds/lib/seeds.ts`). The board reads `stateDir()` (`apps/board/src/lib/verify-io.ts`). The fixture is visible only where the two are the same directory.
+- **Fixture file names** must match `VERIFY_NAME` (`packages/domain/src/verify-files.ts`), or `parseResult`'s `href` returns null and every frame is *not reached*.
+- Test the event list and the argument parsing in `e2e/unit/seed-results.test.ts`. A test that writes the directory touches the filesystem, which makes it integration under 0060 §1; the acceptance run witnesses it.
 
 ## Checks
 
-Everything above has a unit-level check: `tabs.test.ts`, a new `acceptance-view` test for the view model and `useCasesAttemptOf`, the existing `acceptance-read` tests extended for `steps`, and `client-graph.test.ts`. None of it needs `pnpm test:integration`. 0118 already describes this design, so no ADR changes.
+Everything above has a unit-level check: `use-cases.test.ts` for the tab rules, the view model and the log's rule, `acceptance-block.test.tsx` for the build row, the `acceptance-read` tests, and `client-graph.test.ts`. None of it needs `pnpm test:integration`. 0118 already describes this design, so no ADR changes.

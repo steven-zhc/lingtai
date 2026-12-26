@@ -12,7 +12,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import type { StepRow } from '@/lib/acceptance-view'
 
-export function UseCaseRow({ rows, hidden }: { rows: readonly StepRow[]; hidden: number }) {
+export function UseCaseRow({ rows }: { rows: readonly StepRow[] }) {
   // The images, in step order: what the arrow keys walk.
   const images = rows.flatMap((r) =>
     r.kind === 'page' && r.href !== null ? [{ href: r.href, caption: r.caption }] : [],
@@ -77,7 +77,6 @@ export function UseCaseRow({ rows, hidden }: { rows: readonly StepRow[]; hidden:
             </li>
           )
         })}
-        {hidden > 0 ? <li className="more">{hidden} more steps not drawn</li> : null}
       </ol>
       {shown === null || shown === undefined ? null : (
         <div

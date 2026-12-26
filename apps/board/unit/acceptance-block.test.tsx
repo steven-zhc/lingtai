@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { StepRows } from '../src/app/evidence.tsx'
-import { UseCasesView } from '../src/app/use-cases-view.tsx'
 import { readAcceptance } from '../src/lib/acceptance-read.ts'
 import { acceptanceLine, currentBuildVerdicts, onThisCommit, parseResult } from '../src/lib/acceptance-view.ts'
 import type { VerifyIo } from '../src/lib/verify-files.ts'
@@ -119,20 +118,6 @@ const twelve = (): Record<string, Uint8Array> => {
   return files
 }
 
-/** The Use cases view for a read: where each use case is drawn since #1961, the build row keeping only its summary. */
-const cases = (acceptance: Parameters<typeof StepRows>[0]['acceptance']): string =>
-  renderToStaticMarkup(
-    <UseCasesView
-      detail={{
-        taskId: 'ticket-proj-1',
-        project: 'proj',
-        attempt: 1,
-        acceptance: acceptance ?? null,
-        acceptanceProblem: null,
-      }}
-    />,
-  )
-
 const progress = {
   steps: [{ step: 'build', state: 'failed', actions: [] }],
   planKnown: true,
@@ -150,24 +135,26 @@ describe('the build row with acceptance results', () => {
     })
     expect(view?.cases).toHaveLength(12)
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
-    // The build row keeps the one summary line, the link to Use cases and the zip; the refusal's own text stays.
-    expect(html).toContain(`/api/verify/${RUN}/1-1/allure-results.zip`)
-    expect(html).toContain('export allure-results.zip')
-    expect(html).not.toContain('allure-results.zip ↓')
-    expect(html).toContain('$0.75')
-    expect(html).toContain('acceptance 11 of 12 passed · UC12 fails red at line 132')
-    expect(html).toContain('the refusal text')
-    expect(html).not.toContain('<img')
-    // The use cases are the other view's: the failed one open with what it read, the eleven passed folded.
-    const view12 = cases(view)
-    expect(view12).toMatch(/<details class="uc red" open="">/)
-    expect(view12).toContain('got &quot;Open&quot;, want = &quot;Merged&quot;')
-    // The failed step's own screenshot is drawn, not the use case's first.
-    expect(view12).toContain(`/api/verify/${RUN}/1-1/second-attachment.png`)
-    expect(view12).toContain(
+    // The failed use case: open, with its line, what was read, and where.
+    expect(html).toMatch(/<details class="ucx red" open="">/)
+    expect(html).toContain('at line 132')
+    expect(html).toContain('got &quot;Open&quot;, want = &quot;Merged&quot;')
+    expect(html).toContain('heading &quot;Open&quot;')
+    // The thumbnail is the failing step's own screenshot, not the use case's first.
+    expect(html).toContain(`/api/verify/${RUN}/1-1/second-attachment.png`)
+    expect(html).not.toContain('first-attachment.png')
+    expect(html).toContain(
       `/trace/index.html?trace=${encodeURIComponent(`/api/verify/${RUN}/1-1/trace-attachment.zip`)}`,
     )
-    expect(view12.match(/<details class="uc green">/g)).toHaveLength(11)
+    expect(html).toContain(`/api/verify/${RUN}/1-1/allure-results.zip`)
+    expect(html).toContain('allure-results.zip ↓')
+    expect(html).toContain('trace ↗')
+    expect(html).toContain('$0.75')
+    // The eleven passed are one closed line, and the refusal's own text stays.
+    expect(html).toMatch(/<details class="passed"><summary>11 passed of 12<\/summary>/)
+    expect(html).not.toMatch(/<details class="passed" open/)
+    expect(html).toContain('acceptance 11 of 12 passed · UC12 fails red at line 132')
+    expect(html).toContain('the refusal text')
   })
 
   it('says the directory is gone, with no links and no thumbnail, when the log shows it existed', async () => {
@@ -269,11 +256,9 @@ describe('the build row with acceptance results', () => {
     )
     expect(view?.earlierRed.map((c) => [c.name, c.earlier])).toEqual([['UC1', '1-1']])
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
+    expect(html).toContain('red on the first run, not on the rerun at line 4')
+    expect(html).toContain(`/api/verify/${RUN}/1-1/shot-attachment.png`)
     expect(html).toContain('acceptance 1 of 1 passed · UC1 red on the first run at line 4')
-    const page = cases(view)
-    // Green on the rerun, said so, and not folded.
-    expect(page).toContain('red on the first run, not on the rerun')
-    expect(page).toMatch(/<details class="uc green" open="">/)
   })
 
   it('does not present an earlier fix round’s results as this commit’s', async () => {
@@ -333,13 +318,11 @@ describe('the build row with acceptance results', () => {
       ['UC12 fails', 132, 'got "Open"'],
     ])
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
-    expect(html).toContain('acceptance results removed after thirty days')
+    expect(html).toContain('UC12 fails')
+    expect(html).toContain('at line 132')
+    expect(html).toContain('got &quot;Open&quot;')
+    expect(html).not.toContain('<img')
     expect(html).not.toContain('allure-results.zip')
-    const gone = cases(view)
-    expect(gone).toContain('UC12 fails')
-    expect(gone).toContain('removed after thirty days')
-    expect(gone).not.toContain('<img')
-    expect(gone).not.toContain('allure-results.zip')
     // A directory without allure-results is gone too, and reads the same text.
     const bare = fake({ h: { runs: { proj: { [RUN]: { verify: { '2-1': {} } } } } } })
     const noResults = await readAcceptance(bare, {
@@ -373,11 +356,8 @@ describe('the build row with acceptance results', () => {
       evidence: null,
     })
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
-    expect(html).toContain('acceptance 1 of 1 passed')
-    // The observation is the step's caption, drawn in no state colour of its own.
-    const page = cases(view)
-    expect(page).toContain('NO: the card is blank')
-    expect(page).not.toContain('step red')
+    expect(html).toMatch(/<details class="passed">.*<details class="look"><summary>the observation<\/summary>/)
+    expect(html).toContain('NO: the card is blank')
   })
 
   it('says a broken use case with no failed step in the refusal style, never the failure colour', async () => {
@@ -400,10 +380,9 @@ describe('the build row with acceptance results', () => {
       onThisCommit: () => true,
       evidence: null,
     })
-    const page = cases(view)
-    expect(page).toContain('<p class="hold">the browser never started</p>')
-    expect(page).not.toContain('<p class="no">the browser never started</p>')
-    expect(page).toContain('could not run')
+    const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
+    expect(html).toContain('<p class="hold">the browser never started</p>')
+    expect(html).not.toContain('<p class="no">the browser never started</p>')
   })
 
   it('reads a result written before #1651, which has no line or element', async () => {
@@ -448,14 +427,11 @@ describe('the build row with acceptance results', () => {
       evidence: null,
     })
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
-    expect(html).toContain('UC1 could not run')
-    const page = cases(view)
-    expect(page).toContain('<details class="uc hold" open="">')
-    expect(page).not.toContain('uc red')
-    expect(page).toContain('could not run')
-    expect(page).toContain('NO: the card is blank')
-    // Never in the fail colour: the broken step is the environment's, and the look is an observation.
-    expect(page).not.toContain('step red')
+    expect(html).toContain('<details class="ucx hold" open="">')
+    expect(html).not.toContain('ucx red')
+    expect(html).toContain('could not run')
+    expect(html).toContain('with an observation')
+    expect(html).toContain('NO: the card is blank')
   })
 
   it('keeps the build row, and says why, when the read failed', () => {
@@ -573,9 +549,9 @@ describe('a use case is told from another by its line, never by its title', () =
     )
     expect(view?.earlierRed.map((c) => [c.line, c.earlier])).toEqual([[3, '1-1']])
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
+    expect(html).toContain('red on the first run')
+    expect(html).toContain('UC1')
     expect(html).toContain('acceptance 2 of 2 passed · Same title red on the first run at line 3')
-    // Only the first of the two namesakes is the one that was red.
-    expect(cases(view).match(/red on the first run, not on the rerun/g)).toHaveLength(1)
   })
   it('compares a failure with the same use case’s own earlier failure, not with its namesake’s', async () => {
     const red = (line: number, message: string) =>

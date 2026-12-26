@@ -2709,6 +2709,8 @@ export interface AttemptTabDetail {
   acceptance?: AcceptanceView | null
   /** Why `acceptance` could not be read: said in the build row, while the rest of the tab is drawn. */
   acceptanceProblem?: string | null
+  /** The attempt the ticket's Use cases view shows (`resultsAttemptOf`, #1961): this tab links there only when it is that one. */
+  resultsAttempt?: number | null
   /** What each fix round left (#1849), from the same events as the acceptance block. */
   fixRounds?: FixRoundHead[]
   /** What the short names of paths stand for: this process's own, which is the daemon's in the ordinary case. */
@@ -2873,6 +2875,7 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
     sandboxProblem,
     acceptance,
     acceptanceProblem,
+    resultsAttempt: resultsAttemptOf(runs),
     fixRounds: fixRoundsOf(attemptEvents),
     roots: { home: homedir(), lingtaiHome: stateDir(), project: project ?? '' },
   }

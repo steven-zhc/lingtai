@@ -15,7 +15,7 @@ function Body({ m }: { m: UseCaseModel }) {
     <>
       {m.earlierRed === null ? null : <p className="muted">{m.earlierRed}</p>}
       {m.message === null ? null : <p className={m.pill === 'red' ? 'no' : 'hold'}>{m.message}</p>}
-      <UseCaseRow rows={m.rows} hidden={m.hidden} />
+      <UseCaseRow rows={m.rows} />
       {m.trace === null ? null : <a href={`/trace/index.html?trace=${encodeURIComponent(m.trace)}`}>trace ↗</a>}
     </>
   )
