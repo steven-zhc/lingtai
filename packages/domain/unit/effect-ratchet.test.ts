@@ -250,7 +250,19 @@ export function emptyContextExports(name: string, text: string): Set<string> {
 }
 
 function emptyContextExportsOf(sf: ts.SourceFile): Set<string> {
+  // `contexts` is only ever filled from a `Context` import, so a file without the word exports none.
+  if (!sf.text.includes('Context')) return new Set()
   return emptyContextConsts(sf, importsOf(sf).contexts).exported
+}
+
+/** `count` with no shared contexts, once per file and text: a file with several faces is counted once, not once each. */
+const countedAlone = new Map<string, { text: string; counts: Counts }>()
+function countAlone(name: string, text: string): Counts {
+  const known = countedAlone.get(name)
+  if (known?.text === text) return known.counts
+  const counts = count(name, text)
+  countedAlone.set(name, { text, counts })
+  return counts
 }
 
 export function count(name: string, text: string, shared: ReadonlySet<string> = new Set()): Counts {
@@ -258,6 +270,9 @@ export function count(name: string, text: string, shared: ReadonlySet<string> = 
 }
 
 function countTree(sf: ts.SourceFile, shared: ReadonlySet<string>): Counts {
+  // A hit is an `async` modifier or a name that starts `run` and a capital (`RUN`, `RUN_WITH`): a file with
+  // neither written anywhere has none, so its tree is not walked. It was parsed, so a syntax error still fails.
+  if (!sf.text.includes('async') && !/run[A-Z]/.test(sf.text)) return { async: [], run: [] }
   const { effects, bare, bareWith, contexts, others } = importsOf(sf)
   const local = emptyContextConsts(sf, contexts).all
   const emptyArg = (e: ts.Expression | undefined): boolean => {
@@ -432,7 +447,7 @@ export function face(name: string, text: string, fn: string): { pos: number } | 
   }
 
   const pos = callee.getStart(sf)
-  const inside = count(name, text).run.filter((h) => h.pos >= span.getStart(sf) && h.pos < span.end)
+  const inside = countAlone(name, text).run.filter((h) => h.pos >= span.getStart(sf) && h.pos < span.end)
   const other = inside.find((h) => h.pos !== pos)
   if (other) return { refused: `${who} has a second \`Effect.run*\` at line ${other.line}. A face runs one Effect.` }
   if (inside.length !== 1) return { refused: `${who} has no counted run in its own span.` }
