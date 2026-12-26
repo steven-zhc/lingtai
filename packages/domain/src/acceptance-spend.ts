@@ -54,6 +54,24 @@ export function verifiedOnSha(events: readonly { type: string; data: unknown }[]
   return found
 }
 
+/**
+ * Whether an attempt's log shows that its `build` ran acceptance (#1961): a `StepEnded` of `build` whose `verify` action
+ * did something — its result is neither `NotReached` nor `NeverStarted`, the test `verifiedOnSha` applies. Here and not in the board because a reducer over event types lives in this package (#846). It is the
+ * layout's reason for the Use cases chip, decided from the log alone so no directory is read per attempt.
+ */
+export function hasAcceptanceResults(events: readonly { type: string; data: unknown }[]): boolean {
+  for (const e of events) {
+    if (e.type !== 'StepEnded') continue
+    const o = (e.data as { outcome?: { step?: unknown; actions?: unknown } } | null)?.outcome
+    if (o?.step !== 'build' || !Array.isArray(o.actions)) continue
+    for (const a of o.actions as { plugin?: unknown; result?: { _tag?: unknown } }[]) {
+      const tag = a?.result?._tag
+      if (a?.plugin === 'verify' && tag !== 'NotReached' && tag !== 'NeverStarted') return true
+    }
+  }
+  return false
+}
+
 /** What one fix round left on the branch (#1849). */
 export interface FixRoundHead {
   round: number

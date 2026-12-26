@@ -48,6 +48,7 @@ import {
   prName,
   prStreamsWaitedBehind,
   headMovedSinceBuild,
+  hasAcceptanceResults,
 } from '@lingtai/domain'
 import {
   allowedResolutions,
@@ -152,6 +153,7 @@ import {
   type Purpose,
   type SpendCurrency,
 } from './spend.ts'
+import { resultsAttemptOf } from './tabs.ts'
 import { timed, traced, tracedSync } from './timing.ts'
 import { triageHeadLine } from './triage-head.ts'
 import { realVerifyIo } from './verify-io.ts'
@@ -311,6 +313,11 @@ export interface AttemptView {
   runId: string
   /** 1-based, in the order this item's claims were made. */
   attempt: number
+  /**
+   * Whether the attempt's log shows its `build` ran acceptance (`hasAcceptanceResults`, #1961): the Use cases chip and the
+   * default tab are decided from it, so the layout reads no directory per attempt. Absent where nothing asked.
+   */
+  hasResults?: boolean
   /** When the claim landed, ISO. */
   at: string
   baseSha: string | null
@@ -2325,7 +2332,8 @@ async function readAttemptsOnce(taskId: string) {
       landed && life.status === 'landed' && r.runId === reduced[last]?.runId
         ? landingLineOf({ steps: r.steps, headSha: r.headSha, mergeCommit: life.mergeCommit })
         : null
-    return { ...r, costUsd, landing }
+    const hasResults = hasAcceptanceResults(streams[claims.findIndex((c) => c.runId === r.runId)] ?? [])
+    return { ...r, costUsd, landing, hasResults }
   })
 
   // The running panel reads the attempt with the recipe's plan folded in, so it
@@ -2723,6 +2731,80 @@ export function attemptIsOver(
 }
 
 /**
+ * One attempt's acceptance results, read from its own `allure-results/` (#1651): called by `loadAttemptTab` and by
+ * `loadUseCasesTab` and by no other loader, so the layout's `loadTask` never reads the disk per attempt (0118 §2). It is
+ * the one place that works out whether the results are stale, running or gone, so the build row and the Use cases view
+ * cannot say two things about one directory. A read that throws is a sentence, never a thrown page.
+ */
+async function acceptanceOf(
+  run: AttemptView,
+  attemptEvents: readonly Envelope[],
+  state: ReturnType<typeof reduceAttempt> | undefined,
+): Promise<{ acceptance: AcceptanceView | null; acceptanceProblem: string | null }> {
+  try {
+    const buildRunning = run.progress?.steps.find((p) => p.step === 'build')?.state === 'running'
+    // One reading of whether the build's verdicts are about the head the attempt is on, for both what is said of the
+    // results and what is read from the refusal: neither may take a verdict a later head has outdated for current.
+    const headMoved = headMovedSinceBuild(attemptEvents)
+    const acceptance = await readAcceptance(realVerifyIo(), {
+      runId: run.runId,
+      events: attemptEvents,
+      running: buildRunning,
+      head: state?.headSha ?? null,
+      // Whose commit the results are is the commit the directory recorded against the build verdicts, never a round
+      // number: a verify verdict alone proves nothing about a directory it may not have written.
+      onThisCommit: (resultsSha) =>
+        onThisCommit({
+          verdicts: Object.values(state?.steps ?? {}),
+          headSha: state?.headSha ?? null,
+          running: buildRunning,
+          headMoved,
+          resultsSha,
+        }),
+      // The refusal's text, from the build verdicts the same rule calls current (`currentBuildVerdicts`, the one
+      // `onThisCommit` reads): a head the attempt produced since, or a verdict on another commit, is not this one's. It is
+      // not `StepVerdict.stale`, which takes a clean base merge's verdicts, on a head the reducer never saw, for old.
+      evidence:
+        currentBuildVerdicts(Object.values(state?.steps ?? {}), headMoved)
+          .filter((v) => v.evidence !== null)
+          .map((v) => v.evidence)
+          .join('\n') || null,
+    })
+    return { acceptance, acceptanceProblem: null }
+  } catch (err) {
+    return {
+      acceptance: null,
+      acceptanceProblem: `The acceptance results could not be read: ${err instanceof Error ? err.message : String(err)}`,
+    }
+  }
+}
+
+/** What the Use cases view shows: the attempt the log says ran acceptance, and its results (#1961). */
+export interface UseCasesDetail {
+  taskId: string
+  project: string
+  /** The attempt whose results these are: the newest with `hasResults`. */
+  attempt: number
+  acceptance: AcceptanceView | null
+  acceptanceProblem: string | null
+}
+
+/**
+ * The ticket's Use cases view: **never `loadTask`**, like `loadAttemptTab`. The attempt is picked from the log
+ * (`resultsAttemptOf`, the same function the layout's chip is drawn by) and the disk is read once, for that attempt.
+ * Null for a ticket none of whose attempts ran acceptance: there is no such page.
+ */
+export async function loadUseCasesTab(taskId: string): Promise<UseCasesDetail | null> {
+  const { runs, streams, states } = await readAttempts(taskId)
+  const attempt = resultsAttemptOf(runs)
+  if (attempt === null) return null
+  const run = runs[attempt - 1]
+  if (run === undefined) return null
+  const { acceptance, acceptanceProblem } = await acceptanceOf(run, streams[attempt - 1] ?? [], states[attempt - 1])
+  return { taskId, project: parseTicketStream(taskId)?.project ?? '', attempt, acceptance, acceptanceProblem }
+}
+
+/**
  * One attempt's tab, and nothing above the record (#885).
  *
  * **It never calls `loadTask`**, so a soft navigation between tabs reads no
@@ -2775,42 +2857,8 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
   } catch (err) {
     sandboxProblem = `The sandbox record could not be read: ${err instanceof Error ? err.message : String(err)}`
   }
-  // The one place the disk is read for acceptance: this tab's loader, for the attempt chosen. A read that throws is
-  // said in the build row and the rest of the tab is drawn, as the sandbox's is.
-  let acceptance: AcceptanceView | null = null
-  let acceptanceProblem: string | null = null
-  try {
-    const buildRunning = run.progress?.steps.find((p) => p.step === 'build')?.state === 'running'
-    // One reading of whether the build's verdicts are about the head the attempt is on, for both what is said of the
-    // results and what is read from the refusal: neither may take a verdict a later head has outdated for current.
-    const headMoved = headMovedSinceBuild(attemptEvents)
-    acceptance = await readAcceptance(realVerifyIo(), {
-      runId: run.runId,
-      events: attemptEvents,
-      running: buildRunning,
-      head: state?.headSha ?? null,
-      // Whose commit the results are is the commit the directory recorded against the build verdicts, never a round
-      // number: a verify verdict alone proves nothing about a directory it may not have written.
-      onThisCommit: (resultsSha) =>
-        onThisCommit({
-          verdicts: Object.values(state?.steps ?? {}),
-          headSha: state?.headSha ?? null,
-          running: buildRunning,
-          headMoved,
-          resultsSha,
-        }),
-      // The refusal's text, from the build verdicts the same rule calls current (`currentBuildVerdicts`, the one
-      // `onThisCommit` reads): a head the attempt produced since, or a verdict on another commit, is not this one's. It is
-      // not `StepVerdict.stale`, which takes a clean base merge's verdicts, on a head the reducer never saw, for old.
-      evidence:
-        currentBuildVerdicts(Object.values(state?.steps ?? {}), headMoved)
-          .filter((v) => v.evidence !== null)
-          .map((v) => v.evidence)
-          .join('\n') || null,
-    })
-  } catch (err) {
-    acceptanceProblem = `The acceptance results could not be read: ${err instanceof Error ? err.message : String(err)}`
-  }
+  // The one place the disk is read for an attempt's own tab: said in the build row, and the rest of the tab is drawn.
+  const { acceptance, acceptanceProblem } = await acceptanceOf(run, attemptEvents, state)
   return {
     taskId,
     project: project ?? '',

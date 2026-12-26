@@ -1,0 +1,99 @@
+import { ticketStream } from '@lingtai/domain'
+import { createMemoryEventStore } from '@lingtai/event-store/memory'
+import { Effect } from 'effect'
+import { describe, expect, it } from 'vitest'
+
+import { attemptArgs } from '../seeds/lib/args.ts'
+import { attemptEvents, longWorktree } from '../seeds/lib/attempt.ts'
+import { project, ticket } from '../seeds/lib/seeds.ts'
+import { attemptTaken } from '../seeds/lib/taken.ts'
+
+/**
+ * `results: yes` on the `attempt` seed (#1961): what the log says of it. The files it writes under the run's `verify/`
+ * are the disk half, which is integration by 0060 §1 and is witnessed by the e2e acceptance run, not here.
+ */
+const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
+
+const seeded = async (args: { until?: 'review'; red?: 'build'; results?: 'yes' }) => {
+  const store = createMemoryEventStore()
+  const env = {
+    store,
+    recipe: () => Effect.void,
+    nextTicket: () => Effect.succeed(1),
+    openTicket: () => Effect.succeed(1),
+  }
+  await go(project({ project: 'demo' }, env))
+  await go(ticket({ project: 'demo', number: '1', title: 'Results' }, env))
+  // The events the `attempt` seed appends, without its disk half: no file is written here (0060 §1).
+  const claim = (await store.read(ticketStream('demo', '1'))).find((e) => e.type === 'TicketClaimed')!
+  const runId = (claim.data as { runId: string }).runId
+  await store.append(
+    runId,
+    0,
+    attemptEvents(runId, {
+      project: 'demo',
+      ticket: '1',
+      worktree: longWorktree('/h', 'demo', '1'),
+      evidence: 'the step went red',
+      until: args.until ?? null,
+      red: args.red ?? null,
+      results: args.results === 'yes',
+    }),
+  )
+  return store
+}
+
+const buildActions = async (store: Awaited<ReturnType<typeof seeded>>) => {
+  const claim = (await store.read(ticketStream('demo', '1'))).find((e) => e.type === 'TicketClaimed')!
+  const rows = await store.read((claim.data as { runId: string }).runId)
+  const build = rows.map((e) => (e.data as any).outcome).find((o) => o?.step === 'build')
+  return (build?.actions ?? []) as { plugin: string; onSha: string; result: any }[]
+}
+
+describe('the attempt seed with results', () => {
+  it('logs an accepted verify action on the build step, on the attempt’s head', async () => {
+    const actions = await buildActions(await seeded({ until: 'review', results: 'yes' }))
+    expect(actions.map((a) => a.plugin)).toEqual(['run', 'verify'])
+    expect(actions[1]!.onSha).toBe(actions[0]!.onSha)
+    expect(actions[1]!.result.assessment.verdict).toBe('accepted')
+  })
+
+  it('logs a refused verify action under --red build, so the use cases are red beside the red build', async () => {
+    const actions = await buildActions(await seeded({ red: 'build', results: 'yes' }))
+    expect(actions.map((a) => [a.plugin, a.result.assessment.verdict])).toEqual([
+      ['run', 'refused'],
+      ['verify', 'refused'],
+    ])
+  })
+
+  it('logs no verify action without results, so the ticket has no Use cases chip', async () => {
+    const actions = await buildActions(await seeded({ until: 'review' }))
+    expect(actions.map((a) => a.plugin)).toEqual(['run'])
+  })
+
+  it('reads --results yes as a flag, and refuses any other value', () => {
+    expect(attemptArgs(['--project', 'demo', '--ticket', '1', '--until', 'review', '--results', 'yes'])).toMatchObject({
+      results: 'yes',
+    })
+    expect(attemptArgs(['--project', 'demo', '--ticket', '1', '--until', 'review', '--results', ''])).not.toHaveProperty(
+      'results',
+    )
+    expect(attemptArgs(['--project', 'demo', '--ticket', '1', '--until', 'review', '--results', 'no'])).toHaveProperty(
+      'refused',
+    )
+  })
+
+  it('is taken only where the log and the disk both say so', async () => {
+    const store = await seeded({ until: 'review', results: 'yes' })
+    const asked = { project: 'demo', ticket: '1', until: 'review' as const, results: 'yes' as const }
+    const there = { store, hasRecipe: () => true, hasResults: () => true }
+    expect(await go(attemptTaken(asked, there))).toHaveLength(1)
+    await expect(go(attemptTaken(asked, { ...there, hasResults: () => false }))).rejects.toThrow(/allure-results/)
+    // Asked for none, the verify action in the log is not what was asked.
+    await expect(go(attemptTaken({ ...asked, results: undefined }, there))).rejects.toThrow(/logged a verify action/)
+    const plain = await seeded({ until: 'review' })
+    await expect(go(attemptTaken(asked, { store: plain, hasRecipe: () => true }))).rejects.toThrow(
+      /did not log a verify action/,
+    )
+  })
+})

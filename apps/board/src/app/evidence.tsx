@@ -209,6 +209,7 @@ export function StepRows({
   open = null,
   acceptance = null,
   acceptanceProblem = null,
+  useCasesHref = null,
   fixRounds = [],
 }: {
   verdicts: readonly StepEvidence[]
@@ -216,6 +217,8 @@ export function StepRows({
   open?: string | null
   acceptance?: AcceptanceView | null
   acceptanceProblem?: string | null
+  /** The ticket's Use cases view, which the build row's summary links to (#1961). */
+  useCasesHref?: string | null
   /** What each fix round left, drawn as one facts line under the implement row's summary. */
   fixRounds?: readonly FixRoundHead[]
 }) {
@@ -272,7 +275,9 @@ export function StepRows({
             ) : null}
             {/* The log tail for a build, the matched files for a `watch` hold, the
                 question for a human gate. Whatever the gate had to say. */}
-            {name === 'build' ? <AcceptanceBlock view={acceptance} problem={acceptanceProblem} /> : null}
+            {name === 'build' ? (
+              <AcceptanceBlock view={acceptance} problem={acceptanceProblem} useCasesHref={useCasesHref} />
+            ) : null}
             {g?.evidence ? <pre className="gevidence">{g.evidence}</pre> : null}
             {/* What the actions the latest round did not reach said last time, kept
                 apart so it is never read as the step's present state. */}

@@ -134,6 +134,7 @@ function casesOfEvidence(text: string | null): AcceptanceCase[] {
       stop: 0,
       checks: 0,
       checksPassed: 0,
+      steps: [],
       failed: own
         ? null
         : {

@@ -36,6 +36,8 @@ export interface AcceptanceCase {
   /** `check:` steps, and how many of them passed. */
   checks: number
   checksPassed: number
+  /** Every step, in the order written (#1961): the Use cases view draws one frame for each. */
+  steps: AcceptanceStep[]
   /** The step that failed or broke, the first one; null for a passed use case. */
   failed: AcceptanceStep | null
   /** The `look:` observations, in step order. */
@@ -206,6 +208,7 @@ export function parseResult(
       stop: typeof r.stop === 'number' ? r.stop : 0,
       checks: checks.length,
       checksPassed: checks.filter((s) => s.status === 'passed').length,
+      steps,
       failed: steps.find((s) => s.status === 'failed' || s.status === 'broken') ?? null,
       looks: steps.filter((s) => s.look !== null),
       trace: hrefOf(attach(r.attachments, 'trace.zip'), href),
@@ -321,4 +324,188 @@ export function onThisCommit(input: {
     return sha !== undefined && agree(sha)
   }
   return verified(input.resultsSha) && agree(input.resultsSha)
+}
+
+// ---- The Use cases view's rows (#1961) -----------------------------------------------------------------------------
+
+/** The kind a step's name begins with: `given`, `do`, `check`, `look`, else `step`. */
+export type StepKind = 'given' | 'do' | 'check' | 'look' | 'step'
+
+const KINDS = ['given', 'do', 'check', 'look'] as const
+export function stepKindOf(name: string): StepKind {
+  const k = KINDS.find((x) => name.startsWith(`${x}:`))
+  return k ?? 'step'
+}
+/** A step's sentence: its name without the kind's prefix. */
+const sentenceOf = (name: string): string => name.replace(/^(given|do|check|look):\s*/, '')
+
+/** Past this many steps a use case's row stops, and the rest is counted (*many steps*, #1961). */
+export const ROW_STEPS_SHOWN = 40
+
+/**
+ * One step as the row draws it. A `page` step is a frame (a thumbnail where it has an image); a `seed` step is a label,
+ * because a `given:` runs a seed and not the page, so the screenshot it carries is a blank one and is never drawn.
+ */
+export type StepRow =
+  | {
+      kind: 'page'
+      /** `do`, `check` or `look`. */
+      step: StepKind
+      line: number | null
+      sentence: string
+      /** The caption: kind, line number and sentence, and a `look:`'s verdict. */
+      caption: string
+      /** The screenshot as a board route; null for a step that has none. */
+      href: string | null
+      /** The frame when there is no image: *not reached*, or why none was taken. */
+      frame: 'image' | 'not-reached' | 'no-screenshot'
+      /** The failed step: a red border. Never a `look:`, whose verdict is not a failure (0132 §9). */
+      red: boolean
+      /** What the check read (*got "…"*) or the reason there is no image; null where nothing is to be said. */
+      note: string | null
+    }
+  | {
+      kind: 'seed'
+      line: number | null
+      sentence: string
+      /** Ticked, crossed, or neither: a seed that could not be declared is the environment's (the hold colour). */
+      mark: 'ok' | 'failed' | 'broken' | 'skipped'
+      /** Why it did not take. */
+      note: string | null
+    }
+
+export interface UseCaseModel {
+  key: string
+  name: string
+  line: number | null
+  pill: 'red' | 'green' | 'could not run'
+  /** A green use case is one line until opened; one that was red on the first run is not folded. */
+  folded: boolean
+  /** *red on the first run, not on the rerun*, said where the use case is green and was red earlier. */
+  earlierRed: string | null
+  /** The use case's own message where no step carries it. */
+  message: string | null
+  rows: StepRow[]
+  /** Steps past `ROW_STEPS_SHOWN`, counted and not drawn. */
+  hidden: number
+  trace: string | null
+}
+
+const gotLine = (m: string | null): string | null => (m === null || m === '' ? null : m)
+
+/** One step as a row. Pure; the kind and the status decide the frame, never the screenshot's presence alone. */
+export function rowOf(s: AcceptanceStep): StepRow {
+  const kind = stepKindOf(s.name)
+  const sentence = sentenceOf(s.name)
+  if (kind === 'given')
+    return {
+      kind: 'seed',
+      line: s.line,
+      sentence,
+      mark:
+        s.status === 'passed' ? 'ok' : s.status === 'failed' ? 'failed' : s.status === 'skipped' ? 'skipped' : 'broken',
+      note: s.status === 'passed' ? null : gotLine(s.message),
+    }
+  const notReached = s.status === 'skipped'
+  const frame = notReached ? 'not-reached' : s.screenshot === null ? 'no-screenshot' : 'image'
+  const look = s.look === null ? null : `${s.look.verdict}${s.look.reason === '' ? '' : `: ${s.look.reason}`}`
+  const where = s.line === null ? '' : ` ${s.line}`
+  return {
+    kind: 'page',
+    step: kind,
+    line: s.line,
+    sentence,
+    caption: `${kind === 'step' ? 'step' : kind}${where} · ${sentence}${look === null ? '' : ` — ${look}`}`,
+    href: notReached ? null : s.screenshot,
+    frame,
+    red: kind !== 'look' && s.status === 'failed',
+    note: notReached
+      ? 'not reached'
+      : kind === 'look'
+        ? null
+        : s.status === 'passed'
+          ? frame === 'no-screenshot'
+            ? 'no screenshot'
+            : null
+          : (gotLine(s.message) ?? (frame === 'no-screenshot' ? 'no screenshot' : null)),
+  }
+}
+
+/** One use case of the view as the page draws it. `earlier` is the earlier execution's red copy, where there is one. */
+export function useCaseOf(c: AcceptanceCase, earlier: AcceptanceCase | undefined): UseCaseModel {
+  const pill = c.status === 'passed' ? 'green' : c.status === 'failed' ? 'red' : 'could not run'
+  const all = c.steps.map(rowOf)
+  const earlierRed = pill === 'green' && earlier !== undefined ? 'red on the first run, not on the rerun' : null
+  return {
+    key: c.key,
+    name: c.name,
+    line: c.line,
+    pill,
+    folded: pill === 'green' && earlierRed === null,
+    earlierRed,
+    message: c.steps.some((s) => s.message === c.message) ? null : c.message,
+    rows: all.slice(0, ROW_STEPS_SHOWN),
+    hidden: Math.max(0, all.length - ROW_STEPS_SHOWN),
+    trace: c.trace,
+  }
+}
+
+/** Every use case of a view, in cases order; a use case that was red only in an earlier execution follows them. */
+export function useCasesOf(v: AcceptanceView): UseCaseModel[] {
+  const earlier = new Map(v.earlierRed.map((c) => [c.key, c]))
+  const now = new Set(v.cases.map((c) => c.key))
+  return [
+    ...v.cases.map((c) => useCaseOf(c, earlier.get(c.key))),
+    ...v.earlierRed.filter((c) => !now.has(c.key)).map((c) => useCaseOf(c, undefined)),
+  ]
+}
+
+/** The `<round>-<k>` directory's round, or null. */
+const roundOf = (dir: string): number | null => {
+  const n = Number(dir.split('-')[0])
+  return Number.isInteger(n) ? n : null
+}
+
+/** The view's facts line: *attempt 2 · round 5 · on 958bb34*, then what the view knows besides. */
+export function useCasesFacts(v: AcceptanceView, attempt: number): string {
+  const round = roundOf(v.round)
+  return [
+    `attempt ${attempt}`,
+    round === null ? null : `round ${round}`,
+    v.onSha.length === 0 ? null : `on ${v.onSha.join(', then ')}`,
+    v.executions > 1 ? 'after a rerun' : null,
+  ]
+    .filter((x): x is string => x !== null)
+    .join(' · ')
+}
+
+/** What the view says besides its use cases: gone, stale, still writing, unreadable. Each is one sentence. */
+export function useCasesNotes(v: AcceptanceView): { tone: 'hold' | 'no' | 'muted'; text: string }[] {
+  const notes: { tone: 'hold' | 'no' | 'muted'; text: string }[] = []
+  if (v.gone)
+    notes.push({
+      tone: 'muted',
+      text:
+        v.cases.length > 0
+          ? "The results were removed after thirty days; the use cases below are read from the refusal's text."
+          : 'The results were removed after thirty days.',
+    })
+  if (v.stale !== null)
+    notes.push({
+      tone: 'muted',
+      text: `These results are of round ${v.stale.round}${v.stale.onSha === null ? '' : `, on ${v.stale.onSha}`} — an earlier commit than this one${v.stale.now === null ? '' : ` (${v.stale.now})`}.`,
+    })
+  if (v.running && !v.gone)
+    notes.push({ tone: 'muted', text: 'The run is still writing; this is what is there so far.' })
+  for (const u of v.unreadable)
+    notes.push({
+      tone: 'no',
+      text: `${u.file} could not be read${v.running ? ' yet (the run is still writing it)' : ''}: ${u.why}`,
+    })
+  return notes
+}
+
+/** What a lightbox opens: one use case's page steps that have an image, each with its caption. */
+export function lightboxOf(m: UseCaseModel): { href: string; caption: string }[] {
+  return m.rows.flatMap((r) => (r.kind === 'page' && r.href !== null ? [{ href: r.href, caption: r.caption }] : []))
 }

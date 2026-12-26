@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 // The named seeds: each states a history by calling the functions the conductor calls where one records
 // that state, and by appending the events a real history holds where none does (0129 §3) — an attempt's
@@ -22,11 +25,13 @@ import { Effect } from 'effect'
 
 import {
   DEFAULT_RED_EVIDENCE,
+  HEAD,
   LANDING_BASE,
   MERGE_COMMIT,
   attemptEvents,
   landingEvents,
   longWorktree,
+  RESULTS_DIR,
   waitsAtProposed,
   type Step,
 } from './attempt.ts'
@@ -165,6 +170,29 @@ export const ticket = (
     })
   })
 
+/** The committed use-case results `--results yes` writes: Allure's own files, real PNGs among them. */
+export const RESULTS_FIXTURE = fileURLToPath(new URL('../attempt/fixture/', import.meta.url))
+
+/**
+ * Writes the fixture as the run's `verify/0-1/allure-results/` under `home` (the board's `stateDir()`: `E2E_HOME` is
+ * `LINGTAI_HOME` for every seed) and the `commit` file the board judges freshness by, which names `HEAD`. Not an event:
+ * it is the disk half of what the build's `verify` action logged.
+ */
+export const writeResults = (home: string, project: string, runId: string): Effect.Effect<string[], Error> =>
+  Effect.tryPromise({
+    try: () => {
+      const dir = join(home, 'runs', project, runId, RESULTS_DIR)
+      const results = join(dir, 'allure-results')
+      return mkdir(results, { recursive: true })
+        .then(() => readdir(RESULTS_FIXTURE))
+        .then((names) =>
+          Promise.all(names.map((n) => copyFile(join(RESULTS_FIXTURE, n), join(results, n)))).then(() => names),
+        )
+        .then((names) => writeFile(join(dir, 'commit'), `${HEAD}\n`).then(() => names))
+    },
+    catch: toError,
+  })
+
 /** An attempt on a ticket the `ticket` seed made: the steps it ran, in the `pass-` stream the claim names. */
 export const attempt = (
   args: {
@@ -174,6 +202,7 @@ export const attempt = (
     red?: Step
     evidence?: string
     worktree?: string
+    results?: 'yes'
     home: string
   },
   env: SeedEnv,
@@ -181,6 +210,7 @@ export const attempt = (
   Effect.gen(function* () {
     const claim = yield* claimOf(args.project, args.ticket, env.store)
     const events = attemptEvents(claim.runId, {
+      results: args.results === 'yes',
       project: args.project,
       ticket: args.ticket,
       worktree: args.worktree ? args.worktree : longWorktree(args.home, args.project, args.ticket),
@@ -190,6 +220,7 @@ export const attempt = (
     })
     // One append: a process that dies partway leaves the whole attempt or none of it.
     yield* Effect.tryPromise({ try: () => env.store.append(claim.runId, 0, events), catch: toError })
+    if (args.results === 'yes') yield* writeResults(args.home, args.project, claim.runId)
   })
 
 /**

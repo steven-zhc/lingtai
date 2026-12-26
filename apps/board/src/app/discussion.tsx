@@ -458,6 +458,7 @@ export function Discussion({
   discussionTotal = null,
   quiet = false,
   revealed = true,
+  results = null,
 }: {
   taskId: string
   /** The state the page is in; the example question follows it. */
@@ -466,6 +467,8 @@ export function Discussion({
   attemptsShown: number[]
   /** The attempt the bare page opens on; the stepper's own fallback. */
   fallback: TabKey | null
+  /** The attempt the Use cases view shows, or null where no attempt has results (#1961). */
+  results?: number | null
   reason?: WaitReason | null
   triageStatus?: TriageStatus | null
   discussions: DiscussionView[]
@@ -524,7 +527,7 @@ export function Discussion({
   const open = discussions.find((d) => d.held === null) ?? null
   // The attempt the stepper shows, read where the stepper reads it: the layout does not re-render on a soft
   // navigation, so the child segment is known only here on the client (#1656). Null outside a router.
-  const asking = shownAttemptOf(useSelectedLayoutSegments(), attemptsShown, fallback)
+  const asking = shownAttemptOf(useSelectedLayoutSegments(), attemptsShown, fallback, results)
   const echoed = echoing(discussions, echo)
   const context = discussionContext(reason, triageStatus)
   const compact = !expanded && question === '' && open === null && echoed === null && reason?._tag === 'SignoffRequired'

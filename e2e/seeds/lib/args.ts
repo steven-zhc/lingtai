@@ -100,11 +100,13 @@ export type AttemptArgs = {
   red?: Step
   evidence?: string
   worktree?: string
+  /** `yes`: the attempt's acceptance results are written from the committed fixture, and its `build` logs a `verify` action. */
+  results?: 'yes'
 }
 
 /** `--project <name> --ticket <n> (--until <step> | --red <build|review>) [--evidence <e>] [--worktree <path>]`: exactly one of `--until`/`--red`. */
 export function attemptArgs(argv: readonly string[]): Parsed<AttemptArgs> {
-  return parse(argv, ['project', 'ticket', 'until', 'red', 'evidence', 'worktree'], (v) => {
+  return parse(argv, ['project', 'ticket', 'until', 'red', 'evidence', 'worktree', 'results'], (v) => {
     if (v.project === undefined) return { refused: '--project <name> is required' }
     const ticket = needNumber('ticket', v.ticket)
     if (typeof ticket !== 'string') return ticket
@@ -117,9 +119,11 @@ export function attemptArgs(argv: readonly string[]): Parsed<AttemptArgs> {
     if (v.red !== undefined && !(RED_STEPS as readonly string[]).includes(v.red)) {
       return { refused: `--red wants one of ${RED_STEPS.join(', ')}, got "${v.red}"` }
     }
+    if (v.results !== undefined && v.results !== 'yes') return { refused: `--results wants yes, got "${v.results}"` }
     return {
       project: v.project,
       ticket,
+      ...(v.results === undefined ? {} : { results: 'yes' as const }),
       ...(v.until === undefined ? {} : { until: v.until as Step }),
       ...(v.red === undefined ? {} : { red: v.red as Step }),
       ...(v.evidence === undefined ? {} : { evidence: v.evidence }),

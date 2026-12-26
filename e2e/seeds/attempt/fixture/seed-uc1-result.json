@@ -1,0 +1,93 @@
+{
+  "uuid": "seed-uc1",
+  "historyId": "seed-uc1",
+  "name": "The list opens on the seven books",
+  "fullName": "cases/books.uc: The list opens on the seven books",
+  "status": "passed",
+  "stage": "finished",
+  "start": 300,
+  "stop": 1200,
+  "statusDetails": {},
+  "labels": [
+    {
+      "name": "suite",
+      "value": "cases/books.uc"
+    }
+  ],
+  "links": [],
+  "parameters": [
+    {
+      "name": "line",
+      "value": "3"
+    }
+  ],
+  "steps": [
+    {
+      "name": "given: seven books exist",
+      "status": "passed",
+      "stage": "finished",
+      "start": 400,
+      "stop": 450,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "given-blank-attachment.png",
+          "type": "image/png"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "4"
+        }
+      ]
+    },
+    {
+      "name": "do: open the book list",
+      "status": "passed",
+      "stage": "finished",
+      "start": 500,
+      "stop": 550,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "uc1-open-attachment.png",
+          "type": "image/png"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "5"
+        }
+      ]
+    },
+    {
+      "name": "check: the heading reads \"Book List (7)\"",
+      "status": "passed",
+      "stage": "finished",
+      "start": 600,
+      "stop": 650,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "uc1-heading-attachment.png",
+          "type": "image/png"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "6"
+        }
+      ]
+    }
+  ],
+  "attachments": []
+}

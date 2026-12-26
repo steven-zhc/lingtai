@@ -5,7 +5,7 @@ import { begin, main, seedEnv, usage } from '../lib/main.ts'
 import { attempt } from '../lib/seeds.ts'
 
 const LINE =
-  'node make.ts --project <name> --ticket <n> (--until <step> | --red <build|review>) [--evidence <e>] [--worktree <path>]'
+  'node make.ts --project <name> --ticket <n> (--until <step> | --red <build|review>) [--evidence <e>] [--worktree <path>] [--results yes]'
 begin('attempt', process.argv.slice(2))
 const args = attemptArgs(process.argv.slice(2))
 if ('refused' in args) usage(args.refused, LINE)
