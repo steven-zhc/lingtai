@@ -8,6 +8,7 @@ import { currentRecipe } from '@lingtai/conductor/projects'
 import { readProjectTicket } from '@lingtai/conductor/read-ticket'
 import { lastBeat, readControl, readStatus } from '@lingtai/daemon/control'
 import {
+  acceptanceRounds,
   agentBranchOf,
   emptyControl,
   chatStream,
@@ -112,7 +113,7 @@ import { mirrorBranchSha, mirrorPathFor, refSha } from '@lingtai/repo'
 import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { cache } from 'react'
 
-import { loggedRounds, readAcceptance, readRoundSquares, resultsExist } from './acceptance-read.ts'
+import { readAcceptance, readRoundSquares, resultsExist } from './acceptance-read.ts'
 import {
   type AcceptanceView,
   currentBuildVerdicts,
@@ -2830,7 +2831,7 @@ export async function loadUseCasesTab(taskId: string): Promise<UseCasesDetail | 
   if (run === undefined) return null
   const events = streams[attempt - 1] ?? []
   const { acceptance, acceptanceProblem } = await acceptanceOf(run, events, states[attempt - 1])
-  const rounds = acceptance === null ? [] : roundsOf(acceptance.listed, loggedRounds(events))
+  const rounds = acceptance === null ? [] : roundsOf(acceptance.listed, acceptanceRounds(events))
   const top = acceptance === null ? null : roundOf(acceptance.round)
   // Started here and never awaited: the page is sent without it (#1962). It is its own `measure`, so the `/task tab` span
   // times only the page, and it turns a throw into a sentence because a rejection would replace the page (`Deferred`).

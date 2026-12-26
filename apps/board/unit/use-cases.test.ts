@@ -1,10 +1,10 @@
-import { hasAcceptanceResults } from '@lingtai/domain'
+import { acceptanceRounds, hasAcceptanceResults } from '@lingtai/domain'
 import { describe, expect, it } from 'vitest'
 
 import uc1 from '../../../e2e/seeds/attempt/fixture/seed-uc1-result.json'
 import uc2 from '../../../e2e/seeds/attempt/fixture/seed-uc2-result.json'
 import uc3 from '../../../e2e/seeds/attempt/fixture/seed-uc3-result.json'
-import { loggedRounds, readRoundSquares, resultsExist } from '../src/lib/acceptance-read.ts'
+import { readRoundSquares, resultsExist } from '../src/lib/acceptance-read.ts'
 import {
   inCasesOrder,
   keyed,
@@ -550,6 +550,6 @@ describe('reading the lower rounds’ statuses (#1962)', () => {
         },
       },
     }
-    expect(loggedRounds([...events, ran, skipped])).toEqual([0, 3])
+    expect(acceptanceRounds([...events, ran, skipped])).toEqual([0, 3])
   })
 })
