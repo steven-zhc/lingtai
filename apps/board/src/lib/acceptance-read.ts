@@ -69,19 +69,15 @@ async function verifyDirOf(io: VerifyIo, runId: string): Promise<string | null> 
 /**
  * Whether the run's `verify/` holds a round's `allure-results/` right now (#1961): the one fact the log cannot prove, since
  * a model call, a completed `verify` action and a results directory are three different things. One walk to the run's
- * directory and one listing of it, asked of the attempts whose log shows a `build` and of no other; a read that fails is no.
+ * directory and one listing of it, asked of the attempts whose log shows a `build` and of no other; **only an absent path is no**: any other failure (EACCES, EIO) throws, so the caller says so rather than hiding results that are there.
  */
 export async function resultsExist(io: VerifyIo, runId: string): Promise<boolean> {
-  try {
-    const verify = await verifyDirOf(io, runId)
-    if (verify === null) return false
-    for (const d of (await dirNames(io, verify)) ?? []) {
-      if (!d.isDirectory() || !VERIFY_ROUND.test(d.name)) continue
-      const st = await orNull(() => io.lstat(join(/*turbopackIgnore: true*/ verify, d.name, 'allure-results')))
-      if (st !== null && st.isDirectory()) return true
-    }
-  } catch {
-    return false
+  const verify = await verifyDirOf(io, runId)
+  if (verify === null) return false
+  for (const d of (await dirNames(io, verify)) ?? []) {
+    if (!d.isDirectory() || !VERIFY_ROUND.test(d.name)) continue
+    const st = await orNull(() => io.lstat(join(/*turbopackIgnore: true*/ verify, d.name, 'allure-results')))
+    if (st !== null && st.isDirectory()) return true
   }
   return false
 }

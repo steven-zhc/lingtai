@@ -122,3 +122,19 @@ describe('a second seed for the same ticket', () => {
     ).rejects.toThrow(/already has events; nothing was written/)
   })
 })
+
+describe('writing the results directory', () => {
+  it('never deletes a directory another invocation published, though it checked first and found none', async () => {
+    const { mkdtemp, mkdir, writeFile, readFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { writeResults, RESULTS_DIR } = await import('../seeds/attempt/results.ts')
+    const home = await mkdtemp(join(tmpdir(), 'seed-results-'))
+    const dir = join(home, 'runs', 'demo', 'r1', RESULTS_DIR)
+    // A is mid-publish: B's check ran before this existed. A leftover that is not whole must also be left as found.
+    await mkdir(join(dir, 'allure-results'), { recursive: true })
+    await writeFile(join(dir, 'allure-results', 'keep.txt'), 'A')
+    await expect(go(writeResults(home, 'demo', 'r1'))).rejects.toThrow(/not whole/)
+    expect(await readFile(join(dir, 'allure-results', 'keep.txt'), 'utf8')).toBe('A')
+  })
+})

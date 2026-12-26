@@ -16,8 +16,9 @@ export function sameTab(a: TabKey, b: TabKey): boolean {
 }
 
 /**
- * The attempt the Use cases chip shows: the newest one whose log says its `build` ran acceptance (`hasResults`), or null
- * when none did (#1961). It is decided from the log and never from the disk, so the layout reads nothing per attempt.
+ * The attempt the Use cases chip shows: the newest one with `hasResults`, or null when none has
+ * (#1961). It only reads that flag, which `readAttempts` set: from the log where the log proves it, else from one listing
+ * of the run's `verify/` for an attempt that reached `build` and not for any other.
  */
 export function resultsAttemptOf(runs: readonly { attempt: number; hasResults?: boolean }[]): number | null {
   for (let i = runs.length - 1; i >= 0; i--) if (runs[i]!.hasResults === true) return runs[i]!.attempt

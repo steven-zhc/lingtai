@@ -315,8 +315,9 @@ export interface AttemptView {
   /** 1-based, in the order this item's claims were made. */
   attempt: number
   /**
-   * Whether the attempt's log shows its `build` ran acceptance (`hasAcceptanceResults`, #1961): the Use cases chip and the
-   * default tab are decided from it, so the layout reads no directory per attempt. Absent where nothing asked.
+   * Whether the attempt has acceptance results (#1961): what its log proves (`hasAcceptanceResults`), or else, for an
+   * attempt whose log shows a `build`, whether its `verify/` directory lists a round (`resultsExist`; one listing, and a
+   * listing that fails counts as yes). The Use cases chip and the default tab are decided from it. Absent where nothing asked.
    */
   hasResults?: boolean
   /** When the claim landed, ISO. */
@@ -2323,7 +2324,10 @@ async function readAttemptsOnce(taskId: string) {
     reduced.map(async (r) => {
       const log = streams[claims.findIndex((c) => c.runId === r.runId)] ?? []
       if (hasAcceptanceResults(log)) return true
-      return reachedBuild(log) && (await resultsExist(realVerifyIo(), r.runId))
+      if (!reachedBuild(log)) return false
+      // A listing that fails for any reason but absence cannot say there are no results: the chip stays, and the Use
+      // cases loader (`acceptanceOf`) says what could not be read, rather than the results being hidden silently.
+      return await resultsExist(realVerifyIo(), r.runId).catch(() => true)
     }),
   )
   const runs = (
@@ -2745,7 +2749,7 @@ export function attemptIsOver(
 
 /**
  * One attempt's acceptance results, read from its own `allure-results/` (#1651): called by `loadAttemptTab` and by
- * `loadUseCasesTab` and by no other loader, so the layout's `loadTask` never reads the disk per attempt (0118 §2). It is
+ * `loadUseCasesTab` and by no other loader, so the layout's `loadTask` never reads an attempt's results (0118 §2); `readAttempts` only lists `verify/` to say whether there are any. It is
  * the one place that works out whether the results are stale, running or gone, so the build row and the Use cases view
  * cannot say two things about one directory. A read that throws is a sentence, never a thrown page.
  */
@@ -2803,8 +2807,8 @@ export interface UseCasesDetail {
 }
 
 /**
- * The ticket's Use cases view: **never `loadTask`**, like `loadAttemptTab`. The attempt is picked from the log
- * (`resultsAttemptOf`, the same function the layout's chip is drawn by) and the disk is read once, for that attempt.
+ * The ticket's Use cases view: **never `loadTask`**, like `loadAttemptTab`. The attempt is picked from `hasResults`
+ * (`resultsAttemptOf`, the same function the layout's chip is drawn by) and its results are read once, for that attempt.
  * Null for a ticket none of whose attempts ran acceptance: there is no such page.
  */
 export async function loadUseCasesTab(taskId: string): Promise<UseCasesDetail | null> {

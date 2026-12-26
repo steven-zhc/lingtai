@@ -4,13 +4,13 @@ seeds: [attempt]
 
 # #1961 — how the change fits together
 
-## 1. The log decides whether there is a *Use cases* chip. The disk does not.
+## 1. The log, and for an attempt that reached `build`, one directory listing, decide whether there is a *Use cases* chip.
 
 The layout has to know two things before any child page renders: whether the chip exists, and whether the bare URL opens on it. A model call, a completed `verify` action and a results directory are three different facts, and only the directory says results exist, so `readAttemptsOnce` asks the disk once per attempt whose log shows a `build` (`resultsExist` in `acceptance-read.ts`: one walk to the run's directory and one listing of its `verify/`, and nothing is read for the others). `readAttempts` is a React `cache`, so the layout, the bare page and the loaders share one read per request.
 
-- **The rule.** An attempt has results when `verify/<round>-<n>/allure-results/` is on disk, or when its log proves results once existed that the retention has since removed: `hasAcceptanceResults(events)` in `packages/domain/src/acceptance-spend.ts` is an acceptance call's `RunSpent`, or a `build` `StepEnded` whose `verify` action refused with use cases (`assessment.acceptance.why` of `red` or `blocked`). A skip (`verification-path`), `no-cases`, a green or environment-failed `verify` are not proof of a directory, and a run of deterministic checks logs no `RunSpent`; so neither is read as a write.
+- **The rule.** An attempt has results when `verify/<round>-<n>/allure-results/` is on disk, or when its log proves results once existed that the retention has since removed: `hasAcceptanceResults(events)` in `packages/domain/src/acceptance-spend.ts` is an acceptance call's `RunSpent`, or a `build` `StepEnded` whose `verify` action refused with use cases (`assessment.acceptance.why` of `red` or `blocked`), or whose own text names use cases (`readEvidenceOfRed` finds a use case line, which is all a spec ticket's refusal carries). A skip (`verification-path`), `no-cases`, a green or environment-failed `verify` are not proof of a directory, and a run of deterministic checks logs no `RunSpent`; so neither is read as a write.
 - **Which attempt.** `resultsAttemptOf(runs)` in `tabs.ts`: the newest attempt whose `AttemptView.hasResults` is true. The chip, `/use-cases` and the bare page all name it.
-- The two differ from the disk only once a directory has expired: the chip stays and the view says *gone*, so the layout never touches the disk.
+- The two differ from the disk only once a directory has expired: the chip stays and the view says *gone*. The layout does touch the disk: `readAttemptsOnce` lists `verify/` for every attempt that reached `build` and whose log does not already prove results, so those attempts (including ones the page does not show) cost one walk and one listing each. A listing that fails for a reason other than absence keeps the chip, and the Use cases view says what could not be read (`acceptanceProblem`); it is never read as *no results*.
 - **What it costs later.** A seed gives a ticket the chip by logging a `verify` action on the build outcome, and the directory by writing files (§6); it appends no `RunSpent`; the chip is the files'.
 
 ## 2. The view is one more tab key. `defaultTabOf` returns it.

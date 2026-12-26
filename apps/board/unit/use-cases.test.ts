@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import uc1 from '../../../e2e/seeds/attempt/fixture/seed-uc1-result.json'
 import uc2 from '../../../e2e/seeds/attempt/fixture/seed-uc2-result.json'
 import uc3 from '../../../e2e/seeds/attempt/fixture/seed-uc3-result.json'
+import { resultsExist } from '../src/lib/acceptance-read.ts'
 import {
   inCasesOrder,
   keyed,
@@ -85,9 +86,43 @@ describe('what an attempt’s log proves of results it once wrote (#1961)', () =
     expect(hasAcceptanceResults([{ type: 'StepStarted', data: {} }])).toBe(false)
     expect(hasAcceptanceResults([])).toBe(false)
   })
+  it('is so for a spec ticket’s refusal, which has no `why` and only its text naming a use case', () => {
+    const text = ['a.feature:3  a step  — it was red', '  use case: Opens the page (line 2)'].join('\n')
+    const refused = (evidence: string) => ({
+      type: 'StepEnded',
+      data: {
+        outcome: { step: 'build', round: 0, actions: [{ plugin: 'verify', evidence, result: { _tag: 'Completed' } }] },
+      },
+    })
+    expect(hasAcceptanceResults([refused(text)])).toBe(true)
+    expect(hasAcceptanceResults([refused('no acceptance cases: none were written')])).toBe(false)
+  })
   it('is so from an acceptance call’s RunSpent, which says a directory once existed', () => {
     const spent = { type: 'RunSpent', data: { for: { _tag: 'Acceptance', round: 0 }, costUsd: 1 } }
     expect(hasAcceptanceResults([spent, { type: 'StepStarted', data: { step: 'build' } }])).toBe(true)
+  })
+})
+
+describe('whether results are on the disk (#1961)', () => {
+  const dir = { isDirectory: () => true }
+  const io = (fail: string | null) => ({
+    home: '/h',
+    readdir: async (path: string) => {
+      if (path === '/h/runs') return [{ name: 'p', ...dir }]
+      if (path.endsWith('/verify') && fail !== null) throw Object.assign(new Error(fail), { code: fail })
+      if (path.endsWith('/verify')) return [{ name: '0-1', ...dir }]
+      return []
+    },
+    lstat: async () => ({ isFile: () => false, isDirectory: () => true }),
+    readFile: async () => new Uint8Array(),
+  })
+  it('is yes where a round’s allure-results is listed', async () => {
+    expect(await resultsExist(io(null), RUN)).toBe(true)
+  })
+  it('is no only where the path is absent, and a listing that fails otherwise throws rather than reading as none', async () => {
+    expect(await resultsExist(io('ENOENT'), RUN)).toBe(false)
+    await expect(resultsExist(io('EACCES'), RUN)).rejects.toThrow(/EACCES/)
+    await expect(resultsExist(io('EIO'), RUN)).rejects.toThrow(/EIO/)
   })
 })
 

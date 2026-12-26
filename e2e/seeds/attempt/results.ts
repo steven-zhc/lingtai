@@ -68,9 +68,19 @@ export const writeResults = (home: string, project: string, runId: string): Effe
         const names = await readdir(RESULTS_FIXTURE)
         await Promise.all(names.map((n) => copyFile(join(RESULTS_FIXTURE, n), join(partial, 'allure-results', n))))
         await writeFile(join(partial, 'commit'), `${HEAD}\n`)
-        // Only a directory that is not whole is replaced: what stands here is a leftover, not a published result.
-        if (!resultsWritten(home, project, runId)) await rm(dir, { recursive: true, force: true })
-        await rename(partial, dir)
+        // Publish by rename alone, and never delete what stands at `dir`: a check that a directory is whole, followed by
+        // a delete, does not own it, since another invocation may publish between the two. A rename onto a directory
+        // that is not empty fails, and then whoever got there first owns it.
+        try {
+          await rename(partial, dir)
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code
+          if ((code === 'ENOTEMPTY' || code === 'EEXIST') && resultsWritten(home, project, runId)) return names
+          if (code === 'ENOTEMPTY' || code === 'EEXIST') {
+            throw new Error(`${dir} exists and is not whole; it was left as found, remove it by hand`)
+          }
+          throw e
+        }
         return names
       } finally {
         await rm(partial, { recursive: true, force: true })
