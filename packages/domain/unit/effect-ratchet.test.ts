@@ -270,13 +270,28 @@ export function count(name: string, text: string, shared: ReadonlySet<string> = 
   return countTree(parse(name, text), shared)
 }
 
+/** The child of `node` whose text range holds `pos`, if any. */
+function child(node: ts.Node, pos: number): ts.Node | undefined {
+  return ts.forEachChild(node, (c) => (c.pos <= pos && pos < c.end ? c : undefined))
+}
+
 function countTree(sf: ts.SourceFile, shared: ReadonlySet<string>): Counts {
   // A hit is an `async` modifier or a name that starts `run` and a capital (`RUN`, `RUN_WITH`): a file with
   // neither written anywhere has none, so its tree is not walked. It was parsed, so a syntax error still fails.
   // A name may be written with a unicode escape (`run\u0050romise`), which the tree decodes and the text does not.
-  if (!sf.text.includes('async') && !/run[A-Z]/.test(sf.text) && !sf.text.includes('\\u')) return { async: [], run: [] }
+  const escaped = sf.text.includes('\\u')
+  const wantAsync = escaped || sf.text.includes('async')
+  const mayRun = escaped || /run[A-Z]/.test(sf.text)
+  if (!wantAsync && !mayRun) return { async: [], run: [] }
   const { effects, bare, bareWith, contexts, others } = importsOf(sf)
-  const local = emptyContextConsts(sf, contexts).all
+  // Every kind of run hit starts from a name imported from Effect, so a file that imports none has no run to find.
+  const wantRun = mayRun && (effects.size > 0 || bare.size > 0 || bareWith.size > 0)
+  if (!wantAsync && !wantRun) return { async: [], run: [] }
+  const at = (n: ts.Node): Hit => ({
+    line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1,
+    pos: n.getStart(sf),
+  })
+  const local = wantRun ? emptyContextConsts(sf, contexts).all : new Set<string>()
   const emptyArg = (e: ts.Expression | undefined): boolean => {
     if (!e) return false
     if (isContextCall(e, contexts)) return true
@@ -288,21 +303,19 @@ function countTree(sf: ts.SourceFile, shared: ReadonlySet<string>): Counts {
   }
 
   const out: Counts = { async: [], run: [] }
-  const at = (n: ts.Node): Hit => ({
-    line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1,
-    pos: n.getStart(sf),
-  })
-  const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node)) return
-    if (
-      ts.isFunctionDeclaration(node) ||
-      ts.isFunctionExpression(node) ||
-      ts.isArrowFunction(node) ||
-      ts.isMethodDeclaration(node)
-    ) {
-      const mod = ts.getModifiers(node)?.find((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
-      if (mod) out.async.push(at(mod))
-    }
+  const isFunction = (
+    node: ts.Node,
+  ): node is ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration =>
+    ts.isFunctionDeclaration(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isArrowFunction(node) ||
+    ts.isMethodDeclaration(node)
+  const checkAsync = (node: ts.Node): void => {
+    if (!isFunction(node)) return
+    const mod = ts.getModifiers(node)?.find((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
+    if (mod) out.async.push(at(mod))
+  }
+  const checkRun = (node: ts.Node): void => {
     if (
       ts.isPropertyAccessExpression(node) &&
       ts.isIdentifier(node.expression) &&
@@ -333,9 +346,61 @@ function countTree(sf: ts.SourceFile, shared: ReadonlySet<string>): Counts {
     ) {
       out.run.push(at(node))
     }
-    ts.forEachChild(node, visit)
   }
-  visit(sf)
+
+  if (escaped) {
+    // A name written with an escape is not in the text as it is spelled in the tree, so the whole tree is read.
+    const visit = (node: ts.Node): void => {
+      if (ts.isImportDeclaration(node)) return
+      checkAsync(node)
+      checkRun(node)
+      ts.forEachChild(node, visit)
+    }
+    visit(sf)
+    return out
+  }
+
+  // Written plainly, a hit is a token that is in the text: each place the word `async`, a name starting `run` and
+  // a capital, or an imported run's own name appears is looked up in the tree, and the node there is asked what
+  // the walk would ask it. The same hits as a walk of the whole tree, without the walk. A place inside an import is
+  // left out, as the walk leaves it out.
+  const nodeAt = (p: number): ts.Node | undefined => {
+    let node: ts.Node = sf
+    for (let next = child(node, p); next; next = child(node, p)) {
+      if (ts.isImportDeclaration(next)) return undefined
+      node = next
+    }
+    return node
+  }
+  const seen = new Set<ts.Node>()
+  if (wantAsync) {
+    for (let p = sf.text.indexOf('async'); p !== -1; p = sf.text.indexOf('async', p + 1)) {
+      const node = nodeAt(p)
+      if (node?.kind !== ts.SyntaxKind.AsyncKeyword || seen.has(node)) continue
+      seen.add(node)
+      checkAsync(node.parent)
+    }
+  }
+  if (wantRun) {
+    const names = [...new Set([...bare.keys(), ...bareWith.keys()])]
+    const spots = new Set<number>()
+    for (const m of sf.text.matchAll(/run[A-Z]/g)) spots.add(m.index)
+    if (names.length > 0) {
+      const alone = names.map((n) => n.replace(/[$]/g, '\\$&')).join('|')
+      for (const m of sf.text.matchAll(new RegExp(`(?<![\\w$])(?:${alone})(?![\\w$])`, 'g'))) spots.add(m.index)
+    }
+    for (const p of spots) {
+      const node = nodeAt(p)
+      if (node === undefined || !ts.isIdentifier(node)) continue
+      for (const n of ts.isPropertyAccessExpression(node.parent) ? [node, node.parent] : [node]) {
+        if (seen.has(n)) continue
+        seen.add(n)
+        checkRun(n)
+      }
+    }
+  }
+  out.async.sort((x, y) => x.pos - y.pos)
+  out.run.sort((x, y) => x.pos - y.pos)
   return out
 }
 
@@ -710,6 +775,22 @@ describe('the Effect ratchet (0101 §6, #792)', () => {
       "import { \\u0043ontext as C } from 'effect'; export const empty = C.empty()",
     )
     expect([...ctx]).toEqual(['empty'])
+  })
+
+  it('counts each async function once, however many times the word is written beside it', () => {
+    const c = count(
+      'a.ts',
+      `/* async */ async function f() {}\nconst g = /* async async */ async () => {}\nconst o = { async m() {}, async: 1 }\nconst s = 'async'\n`,
+    )
+    expect(c.async.map((h) => h.line)).toEqual([1, 2, 3])
+  })
+
+  it('counts an imported run under the name it is imported as, and not inside the import', () => {
+    const c = count(
+      'a.ts',
+      `import { runPromise as go } from 'effect/Effect'\n// go runPromise\nexport const x = () => go(1)\nconst go2 = 1\n`,
+    )
+    expect(c.run.map((h) => h.line)).toEqual([3])
   })
 
   it('does not count an async in a comment or a string', () => {
