@@ -655,7 +655,10 @@ function walkRepository(): Promise<{ all: Map<string, string>; counted: Map<stri
         .split('/')
         .slice(0, -1)
         .some((n) => n === 'dist' || n.startsWith('.'))
-    const walkDir = async (rel: string): Promise<void> => {
+    // A counted package's `src` that is a symlink is followed, as the baseline always followed it, but its
+    // files join the counted set alone: the face search never walked into a link.
+    const countedRoot = (rel: string): boolean => PACKAGES.some((pkg) => rel === `${pkg}/src`)
+    const walkDir = async (rel: string, shared: boolean): Promise<void> => {
       const entries = (await readdir(`${root}${rel}`, { withFileTypes: true })).sort((x, y) =>
         x.name < y.name ? -1 : x.name > y.name ? 1 : 0,
       )
@@ -665,15 +668,21 @@ function walkRepository(): Promise<{ all: Map<string, string>; counted: Map<stri
         const hidden = entry.name === 'dist' || entry.name.startsWith('.')
         if (entry.isDirectory()) {
           if (hidden && !inCounted(`${path}/`)) continue
-          await walkDir(path)
+          await walkDir(path, shared)
+        } else if (entry.isSymbolicLink() && countedRoot(path)) {
+          await walkDir(path, false)
         } else if (/\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) {
+          // A file in neither set is not read: an unreadable one that was always left out stays left out.
+          const inAll = shared && !hidden && !hiddenAbove(path)
+          const inCount = inCounted(path)
+          if (!inAll && !inCount) continue
           const text = await readFile(`${root}${path}`, 'utf8')
-          if (!hidden && !hiddenAbove(path)) all.set(path, text)
-          if (inCounted(path)) counted.set(path, text)
+          if (inAll) all.set(path, text)
+          if (inCount) counted.set(path, text)
         }
       }
     }
-    for (const top of ['apps', 'packages']) await walkDir(top)
+    for (const top of ['apps', 'packages']) await walkDir(top, true)
     return { all, counted }
   })()
   return walked
