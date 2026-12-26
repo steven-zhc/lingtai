@@ -3,11 +3,11 @@ import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { attemptTakenWithResults as attemptTaken } from '../seeds/attempt/results-taken.ts'
 import { attemptWithResults } from '../seeds/attempt/results-arg.ts'
 import { withResults } from '../seeds/attempt/results.ts'
 import { attemptEvents, longWorktree } from '../seeds/lib/attempt.ts'
 import { project, ticket } from '../seeds/lib/seeds.ts'
-import { attemptTaken } from '../seeds/lib/taken.ts'
 
 /**
  * `results: yes` on the `attempt` seed (#1961): what the log says of it. The files it writes under the run's `verify/`

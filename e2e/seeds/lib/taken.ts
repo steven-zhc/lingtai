@@ -12,7 +12,6 @@ import { Effect } from 'effect'
 
 import type { AttemptArgs } from './args.ts'
 import { LANDING_BASE, MERGE_COMMIT, expectedSteps, type Shape } from './attempt.ts'
-import { RESULTS_DIR } from '../attempt/results.ts'
 import { NotThere } from './answer.ts'
 import { main, usage } from './main.ts'
 import { readClaim, toError } from './seeds.ts'
@@ -21,8 +20,6 @@ import { readClaim, toError } from './seeds.ts'
 export interface TakenEnv {
   readonly store: EventStore
   readonly hasRecipe: (project: string) => boolean
-  /** Whether the run's `verify/0-1/allure-results/` is on disk; left out, only what the log says is checked. */
-  readonly hasResults?: (project: string, runId: string) => boolean
 }
 
 /** The data is not there (or is not what was asked for): `taken: false`. Any other failure is `is_error`. */
@@ -59,7 +56,7 @@ export const ticketTaken = (a: { project: string; number: string; title?: string
 type Row = { type: string; data: any }
 
 /** The ticket's claim names a `pass-` stream whose `StepEnded` rows are the ones `until` or `red` implies. */
-export const attemptTaken = (a: AttemptArgs & { results?: 'yes' }, env: TakenEnv) =>
+export const attemptTaken = (a: AttemptArgs, env: TakenEnv) =>
   Effect.gen(function* () {
     yield* registered(a.project, env)
     const claim = yield* readClaim(a.project, a.ticket, env.store)
@@ -97,17 +94,6 @@ export const attemptTaken = (a: AttemptArgs & { results?: 'yes' }, env: TakenEnv
     if (a.evidence !== undefined) {
       const got = ended.find((o) => o.step === a.red)?.actions[0]?.evidence
       if (got !== a.evidence) return yield* fail(`${said}, but the red step's evidence is not the one asked for`)
-    }
-    // `--results yes` is a `verify` action on the build step's outcome and the results on disk; without it, neither.
-    const build = ended.find((o) => o.step === 'build')
-    if (build !== undefined) {
-      const logged = (build.actions as { plugin?: string }[]).some((x) => x.plugin === 'verify')
-      if (logged !== (a.results === 'yes')) {
-        return yield* fail(`${said}, but the build ${logged ? 'logged' : 'did not log'} a verify action`)
-      }
-    }
-    if (a.results === 'yes' && env.hasResults !== undefined && !env.hasResults(a.project, claim.runId)) {
-      return yield* fail(`${said}, but the run has no ${RESULTS_DIR}/allure-results on disk`)
     }
     if (a.worktree !== undefined) {
       const got = ended.find((o) => o.step === 'admit')?.actions[0]?.evidence
@@ -178,12 +164,7 @@ export async function takenBy<A>(
     return usage(String(parsed.refused), line, 'taken-if')
   }
   return main(
-    (home, store) =>
-      check(parsed as A, {
-        store,
-        hasRecipe: (p) => existsSync(join(home, p, 'recipe.yml')),
-        hasResults: (p, runId) => existsSync(join(home, 'runs', p, runId, RESULTS_DIR, 'allure-results')),
-      }),
+    (home, store) => check(parsed as A, { store, hasRecipe: (p) => existsSync(join(home, p, 'recipe.yml')) }),
     undefined,
     'taken-if',
   )
