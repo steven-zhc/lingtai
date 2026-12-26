@@ -988,6 +988,31 @@ export function pendingRedoOf(runEvents: readonly Envelope[]): {
 }
 
 /**
+ * **What a step's last ending quoted back** (#1965): the `said` tail and, where a block was found and refused, the `refused`
+ * reason an `AgentFailed` outcome recorded on the step's last `StepEnded`. A person's `RedoStep` after the automatic redos
+ * were spent has no `StepRedone` to read them from. Null where that ending was not an `AgentFailed` with a tail.
+ */
+export function unreadOutcomeOf(
+  runEvents: readonly Envelope[],
+  step: Step,
+): { readonly said: string; readonly refused?: string } | null {
+  for (let i = runEvents.length - 1; i >= 0; i--) {
+    const event = runEvents[i]!
+    if (event.type !== 'StepEnded') continue
+    const outcome = (event.data as PayloadOf<'StepEnded'>).outcome
+    if (outcome.step !== step) return null
+    for (const action of outcome.actions) {
+      if (action.result._tag !== 'Completed') continue
+      const o = 'outcome' in action.result ? action.result.outcome : undefined
+      if (o?._tag === 'AgentFailed' && o.said !== undefined)
+        return { said: o.said, ...(o.refused === undefined ? {} : { refused: o.refused }) }
+    }
+    return null
+  }
+  return null
+}
+
+/**
  * **The judge's split of the fix round whose visit began last** (#1825, 0108 §25): the `lineRound` on the latest
  * `StepStarted` of `implement`, which is the cut-off visit where a stop interrupted it. Null where that visit was not
  * a split round's, or no `implement` began.

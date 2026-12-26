@@ -420,6 +420,28 @@ describe('a block that was found and refused says what was wrong with it (#1965)
     expect(bad).toContain('not valid JSON')
     expect(bad).not.toContain('hit')
   })
+  it('tells a missing property name from a missing separator, and names the two-to-four-answers rule', () => {
+    const trailing = reasonOf(fence('{"outcome":"Implemented",}'))
+    const missing = reasonOf(fence('{"outcome":"Implemented" "extra":1}'))
+    expect(trailing).toContain('property name')
+    expect(missing).toContain("a ',' or '}' is missing")
+    expect(trailing).not.toBe(missing)
+    const one =
+      '{"outcome":"Unclear","questions":[{"id":"q","text":"t","answers":[{"id":"a","text":"x"}],"recommended":"a"}]}'
+    expect(reasonOf(fence(one))).toContain('a question needs two to four answers')
+    const five = JSON.stringify({
+      outcome: 'Unclear',
+      questions: [
+        {
+          id: 'q',
+          text: 't',
+          answers: ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, text: id })),
+          recommended: 'a',
+        },
+      ],
+    })
+    expect(reasonOf(fence(five))).toContain('`questions[0].answers` has more than')
+  })
   it('keeps today’s sentence where there is no block at all', () => {
     expect(readImplementOutcome('all done')).toBeNull()
     expect(readImplementOutcome(null)).toBeNull()

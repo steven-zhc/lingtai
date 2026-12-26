@@ -116,14 +116,57 @@ function refusalOf(json: unknown, issues: readonly z.core.$ZodIssue[]): string {
             : `\`${at}\` is not a valid value`,
         )
         break
-      case 'too_small':
-        parts.push(i.origin === 'string' || i.origin === 'array' ? `\`${at}\` is empty` : `\`${at}\` is too small`)
+      case 'too_small': {
+        const items = i.origin === 'array' ? 'items' : 'characters'
+        parts.push(
+          i.origin !== 'string' && i.origin !== 'array'
+            ? `\`${at}\` is below ${i.minimum}`
+            : Number(i.minimum) <= 1
+              ? `\`${at}\` is empty`
+              : `\`${at}\` has fewer than ${i.minimum} ${items}`,
+        )
+        break
+      }
+      case 'too_big': {
+        const items = i.origin === 'array' ? 'items' : 'characters'
+        parts.push(
+          i.origin !== 'string' && i.origin !== 'array'
+            ? `\`${at}\` is above ${i.maximum}`
+            : `\`${at}\` has more than ${i.maximum} ${items}`,
+        )
+        break
+      }
+      // A refinement's message is ours (`a question needs two to four answers`), never the agent's.
+      case 'custom':
+        parts.push(`\`${at === '' ? 'the block' : at}\`: ${i.message}`)
         break
       default:
         parts.push(`\`${at === '' ? 'the block' : at}\` is not valid`)
     }
   }
   return [...new Set(parts)].join('; ')
+}
+
+/**
+ * What the JSON parser said was wrong, in our own words and where: the parser's message quotes the input, which the agent
+ * wrote and `wallOf` classifies, so only a message of a known shape is kept, as the phrase for it, never as it came.
+ */
+const JSON_PROBLEMS: readonly (readonly [RegExp, string])[] = [
+  [/^Expected double-quoted property name/, 'a property name is missing or not double-quoted'],
+  [/^Expected ',' or '}' after property value/, "a ',' or '}' is missing after a property value"],
+  [/^Expected ',' or '\]' after array element/, "a ',' or ']' is missing after an array element"],
+  [/^Expected ':' after property name/, "a ':' is missing after a property name"],
+  [/^Unexpected non-whitespace character after JSON/, 'there is text after the JSON'],
+  [/^Unexpected end of JSON input|^Unterminated string|^Expected .* but found end/, 'the JSON ends too soon'],
+  [/^Bad control character in string literal/, 'a string holds an unescaped control character'],
+  [/^Bad escaped character|^Bad Unicode escape/, 'a string holds a bad escape'],
+  [/^Unexpected token/, 'an unexpected character'],
+]
+
+function jsonProblem(message: string): string {
+  const at = /position (\d+)/.exec(message)
+  const what = JSON_PROBLEMS.find(([re]) => re.test(message))?.[1]
+  return `${what === undefined ? '' : `: ${what}`}${at === null ? '' : ` (position ${at[1]})`}`
 }
 
 type Read = { readonly declared: Declared } | { readonly refused: string }
@@ -133,9 +176,7 @@ function blockOf(body: string): Read {
   try {
     json = JSON.parse(body)
   } catch (e) {
-    // The parser's own message quotes the input, which the agent wrote: keep only where it stopped.
-    const at = /position (\d+)/.exec(e instanceof Error ? e.message : '')
-    return { refused: `the outcome block is not valid JSON${at === null ? '' : ` (position ${at[1]})`}` }
+    return { refused: `the outcome block is not valid JSON${jsonProblem(e instanceof Error ? e.message : '')}` }
   }
   const parsed = Block.safeParse(json)
   if (!parsed.success) return { refused: refusalOf(json, parsed.error.issues) }

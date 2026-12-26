@@ -57,6 +57,7 @@ import {
   lineRoundStartedOf,
   flakyOwedOf,
   pendingRedoOf,
+  unreadOutcomeOf,
   cutOffPromptOf,
   expandPrompt,
   integrationStream,
@@ -933,6 +934,14 @@ export const continuationSpentWithTriage = (
     /** A person's fix rounds inside `rounds`: the allowance is judged without them. */
     personRounds,
   }
+}
+
+/** The `unread` and `refused` a rerun's note carries, from what `unreadOutcomeOf` read off the last ending (#1965). */
+function unreadFieldsOf(read: { readonly said: string; readonly refused?: string } | null): {
+  unread?: string
+  refused?: string
+} {
+  return read === null ? {} : { unread: read.said, ...(read.refused === undefined ? {} : { refused: read.refused }) }
 }
 
 /**
@@ -1930,6 +1939,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     accountReruns,
                     why: 'a person asked to redo it',
                     startedAt: stepStartedAtOf(runEvents, cutOffFor.step) ?? undefined,
+                    // #1965: the last ending's unreadable tail and the reason its block was refused, so the redo's brief names them.
+                    ...unreadFieldsOf(unreadOutcomeOf(runEvents, cutOffFor.step)),
                     // #1825: a split round a person's redo resumes keeps its owners, as a released one does.
                     ...lineRoundResumedAt(cutOffFor.step, runEvents, options.continuing.runId),
                   }
