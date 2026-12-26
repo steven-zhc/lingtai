@@ -576,26 +576,41 @@ export function unreferencedFaces(
   sources: ReadonlyMap<string, string>,
   tree: (file: string) => ts.SourceFile | undefined = localTree(sources),
 ): string[] {
+  // One pass over each tree, shared by every entry: the identifier names it uses as a reference, and the
+  // names it uses only as the name of a `function` or `const` declaration (a reference except in the entry's own file).
+  const indexed = new Map<string, { refs: Set<string>; decls: Set<string> } | undefined>()
+  const indexOf = (file: string): { refs: Set<string>; decls: Set<string> } | undefined => {
+    if (indexed.has(file)) return indexed.get(file)
+    const sf = tree(file)
+    let index: { refs: Set<string>; decls: Set<string> } | undefined
+    if (sf !== undefined) {
+      const found = { refs: new Set<string>(), decls: new Set<string>() }
+      const visit = (node: ts.Node): void => {
+        if (ts.isIdentifier(node)) {
+          const p = node.parent
+          const declaration =
+            (ts.isFunctionDeclaration(p) && p.name === node) || (ts.isVariableDeclaration(p) && p.name === node)
+          ;(declaration ? found.decls : found.refs).add(node.text)
+        }
+        ts.forEachChild(node, visit)
+      }
+      visit(sf)
+      index = found
+    }
+    indexed.set(file, index)
+    return index
+  }
   const refused: string[] = []
   for (const entry of entries) {
     let found = false
     for (const [file, text] of sources) {
       if (!text.includes(entry.fn)) continue
-      const sf = tree(file)
-      if (sf === undefined) continue
-      const visit = (node: ts.Node): void => {
-        if (found) return
-        if (ts.isIdentifier(node) && node.text === entry.fn) {
-          const p = node.parent
-          const declaration =
-            file === entry.file &&
-            ((ts.isFunctionDeclaration(p) && p.name === node) || (ts.isVariableDeclaration(p) && p.name === node))
-          if (!declaration) found = true
-        }
-        ts.forEachChild(node, visit)
+      const index = indexOf(file)
+      if (index === undefined) continue
+      if (index.refs.has(entry.fn) || (file !== entry.file && index.decls.has(entry.fn))) {
+        found = true
+        break
       }
-      visit(sf)
-      if (found) break
     }
     if (!found) {
       refused.push(
@@ -630,6 +645,38 @@ function sources(): Promise<Map<string, string>> {
     return found
   })()
   return allSources
+}
+
+/**
+ * Every `.ts`/`.tsx` under each counted package's `src/`, skipping only `node_modules` — a `dist` or a dot
+ * directory there is counted, as the baseline always counted it, though `walkSources` leaves them out. A file
+ * the shared read already has is not read again.
+ */
+async function walkCounted(dir: string): Promise<string[]> {
+  const found: string[] = []
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules') continue
+    const path = `${dir}/${entry.name}`
+    if (entry.isDirectory()) found.push(...(await walkCounted(path)))
+    else if (/\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) found.push(path)
+  }
+  return found.sort()
+}
+
+let allCounted: Promise<Map<string, string>> | undefined
+function countedSources(): Promise<Map<string, string>> {
+  allCounted ??= (async () => {
+    const all = await sources()
+    const found = new Map<string, string>()
+    for (const pkg of PACKAGES) {
+      for (const full of await walkCounted(`${root}${pkg}/src`)) {
+        const f = full.slice(root.length)
+        found.set(f, all.get(f) ?? (await readFile(full, 'utf8')))
+      }
+    }
+    return found
+  })()
+  return allCounted
 }
 
 describe('the Effect ratchet (0101 §6, #792)', () => {
@@ -1029,7 +1076,8 @@ describe('the Effect ratchet (0101 §6, #792)', () => {
     const notCounted: string[] = []
     const measured: Record<string, { async: number; run: number }> = {}
     const excluded = new Set([...NOT_COUNTED, ...HOST_EDGES].map((n) => n.path))
-    const counted = [...all].filter(([f]) => PACKAGES.some((pkg) => f.startsWith(`${pkg}/src/`)))
+    const countedMap = await countedSources()
+    const counted = [...countedMap]
     const shared = new Set<string>()
     for (const [f, text] of counted) for (const x of emptyContextExportsOf(parse(f, text))) shared.add(x)
     problems.push(
@@ -1038,7 +1086,7 @@ describe('the Effect ratchet (0101 §6, #792)', () => {
           { name: 'NOT_COUNTED', entries: NOT_COUNTED },
           { name: 'HOST_EDGES', entries: HOST_EDGES },
         ],
-        (f) => all.get(f),
+        (f) => countedMap.get(f) ?? all.get(f),
         shared,
       ),
     )
