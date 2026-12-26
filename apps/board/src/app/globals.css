@@ -3580,7 +3580,7 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .usecases details.uc > summary { display: flex; align-items: baseline; gap: 6px; cursor: pointer; }
 .usecases details.uc > summary::before { content: '\25B8'; color: var(--muted); }
 .usecases details.uc[open] > summary::before { content: '\25BE'; }
-.usecases .hist { margin-left: auto; font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+.usecases .hist { margin-left: auto; font-family: var(--mono); font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 .usecases .hist i { display: inline-block; width: 9px; height: 9px; margin-left: 3px; vertical-align: -1px; box-sizing: border-box; border: 1px solid transparent; }
 .usecases .hist i.g { background: var(--pass); border-color: var(--pass); }
 .usecases .hist i.r { background: var(--fail); border-color: var(--fail); }
