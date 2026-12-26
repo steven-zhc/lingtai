@@ -250,8 +250,9 @@ export function emptyContextExports(name: string, text: string): Set<string> {
 }
 
 function emptyContextExportsOf(sf: ts.SourceFile): Set<string> {
-  // `contexts` is only ever filled from a `Context` import, so a file without the word exports none.
-  if (!sf.text.includes('Context')) return new Set()
+  // `contexts` is only ever filled from a `Context` import, so a file without the word exports none. An
+  // identifier may be written with a unicode escape (`\u0043ontext`), which the tree decodes and the text does not.
+  if (!sf.text.includes('Context') && !sf.text.includes('\\u')) return new Set()
   return emptyContextConsts(sf, importsOf(sf).contexts).exported
 }
 
@@ -272,7 +273,8 @@ export function count(name: string, text: string, shared: ReadonlySet<string> = 
 function countTree(sf: ts.SourceFile, shared: ReadonlySet<string>): Counts {
   // A hit is an `async` modifier or a name that starts `run` and a capital (`RUN`, `RUN_WITH`): a file with
   // neither written anywhere has none, so its tree is not walked. It was parsed, so a syntax error still fails.
-  if (!sf.text.includes('async') && !/run[A-Z]/.test(sf.text)) return { async: [], run: [] }
+  // A name may be written with a unicode escape (`run\u0050romise`), which the tree decodes and the text does not.
+  if (!sf.text.includes('async') && !/run[A-Z]/.test(sf.text) && !sf.text.includes('\\u')) return { async: [], run: [] }
   const { effects, bare, bareWith, contexts, others } = importsOf(sf)
   const local = emptyContextConsts(sf, contexts).all
   const emptyArg = (e: ts.Expression | undefined): boolean => {
@@ -636,65 +638,71 @@ export function unreferencedFaces(
   return refused
 }
 
-async function walkSources(dir: string): Promise<string[]> {
-  const found: string[] = []
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name.startsWith('.')) continue
-    const path = `${dir}/${entry.name}`
-    if (entry.isDirectory()) found.push(...(await walkSources(path)))
-    else if (/\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) found.push(path)
-  }
-  return found.sort()
-}
-
-/** Every `.ts`/`.tsx` under `apps/` and `packages/`, read once for the repository-wide cases. */
-let allSources: Promise<Map<string, string>> | undefined
-function sources(): Promise<Map<string, string>> {
-  allSources ??= (async () => {
-    const found = new Map<string, string>()
-    for (const top of ['apps', 'packages']) {
-      for (const full of await walkSources(`${root}${top}`)) {
-        found.set(full.slice(root.length), await readFile(full, 'utf8'))
-      }
-    }
-    return found
-  })()
-  return allSources
-}
-
 /**
- * Every `.ts`/`.tsx` under each counted package's `src/`, skipping only `node_modules` — a `dist` or a dot
- * directory there is counted, as the baseline always counted it, though `walkSources` leaves them out. A file
- * the shared read already has is not read again.
+ * One walk of `apps/` and `packages/`, skipping `node_modules`. A `dist` or dot entry is left out of the
+ * shared set, as the face search always left it out, but is kept under a counted package's `src/`, where the
+ * baseline always counted it. Every file is read once.
  */
-async function walkCounted(dir: string): Promise<string[]> {
-  const found: string[] = []
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules') continue
-    const path = `${dir}/${entry.name}`
-    if (entry.isDirectory()) found.push(...(await walkCounted(path)))
-    else if (/\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) found.push(path)
-  }
-  return found.sort()
-}
-
-let allCounted: Promise<Map<string, string>> | undefined
-function countedSources(): Promise<Map<string, string>> {
-  allCounted ??= (async () => {
-    const all = await sources()
-    const found = new Map<string, string>()
-    for (const pkg of PACKAGES) {
-      for (const full of await walkCounted(`${root}${pkg}/src`)) {
-        const f = full.slice(root.length)
-        found.set(f, all.get(f) ?? (await readFile(full, 'utf8')))
+let walked: Promise<{ all: Map<string, string>; counted: Map<string, string> }> | undefined
+function walkRepository(): Promise<{ all: Map<string, string>; counted: Map<string, string> }> {
+  walked ??= (async () => {
+    const all = new Map<string, string>()
+    const counted = new Map<string, string>()
+    const inCounted = (rel: string): boolean => PACKAGES.some((pkg) => rel.startsWith(`${pkg}/src/`))
+    // A hidden directory above a file leaves it out of the shared set; only a counted `src/` is walked into one.
+    const hiddenAbove = (path: string): boolean =>
+      path
+        .split('/')
+        .slice(0, -1)
+        .some((n) => n === 'dist' || n.startsWith('.'))
+    const walkDir = async (rel: string): Promise<void> => {
+      const entries = (await readdir(`${root}${rel}`, { withFileTypes: true })).sort((x, y) =>
+        x.name < y.name ? -1 : x.name > y.name ? 1 : 0,
+      )
+      for (const entry of entries) {
+        if (entry.name === 'node_modules') continue
+        const path = `${rel}/${entry.name}`
+        const hidden = entry.name === 'dist' || entry.name.startsWith('.')
+        if (entry.isDirectory()) {
+          if (hidden && !inCounted(`${path}/`)) continue
+          await walkDir(path)
+        } else if (/\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) {
+          const text = await readFile(`${root}${path}`, 'utf8')
+          if (!hidden && !hiddenAbove(path)) all.set(path, text)
+          if (inCounted(path)) counted.set(path, text)
+        }
       }
     }
-    return found
+    for (const top of ['apps', 'packages']) await walkDir(top)
+    return { all, counted }
   })()
-  return allCounted
+  return walked
+}
+
+/** Every `.ts`/`.tsx` under `apps/` and `packages/` the face search reads. */
+async function sources(): Promise<Map<string, string>> {
+  return (await walkRepository()).all
+}
+
+/** Every `.ts`/`.tsx` under each counted package's `src/`, `dist` and dot directories included. */
+async function countedSources(): Promise<Map<string, string>> {
+  return (await walkRepository()).counted
 }
 
 describe('the Effect ratchet (0101 §6, #792)', () => {
+  it('counts a name written with a unicode escape, as the tree decodes it', () => {
+    const run = count(
+      'a.ts',
+      "import { Effect } from 'effect'; export const result = Effect.run\\u0050romise(Effect.void)",
+    )
+    expect(run.run).toHaveLength(1)
+    const ctx = emptyContextExports(
+      'b.ts',
+      "import { \\u0043ontext as C } from 'effect'; export const empty = C.empty()",
+    )
+    expect([...ctx]).toEqual(['empty'])
+  })
+
   it('does not count an async in a comment or a string', () => {
     const c = count('a.ts', `// async function f() {}\nconst s = "async () => 1"\n/* async */\n`)
     expect(c.async).toEqual([])
