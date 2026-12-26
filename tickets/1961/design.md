@@ -47,7 +47,7 @@ The layout has to know two things before any child page renders: whether the chi
 
 - Add a `use-cases/page.tsx` under `ticket/[n]/`.
 - Add a `use-cases/page.tsx` in `@whole` and in `@events` that re-exports the slot's own `page.tsx`, as `@whole/attempt/[k]/page.tsx` does (*"so a soft navigation to an attempt leaves no stale slot (#1653)"*). Do not rely on `default.tsx`. It `return null`s (`@whole/default.tsx`), which would drop the `?whole=1` panel on a hard load of `/use-cases`.
-- The bare `page.tsx` switches on `defaultViewOf`. On Use cases it draws the same component as `/use-cases`, in place: *"Not a redirect"* (`ticket/[n]/page.tsx` doc comment).
+- The bare `page.tsx` switches on `defaultTabOf`. On Use cases it draws the same component as `/use-cases`, in place: *"Not a redirect"* (`ticket/[n]/page.tsx` doc comment).
 
 ## 5. The build row and the lightbox
 
