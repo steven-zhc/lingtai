@@ -49,6 +49,7 @@ import {
   prStreamsWaitedBehind,
   headMovedSinceBuild,
   hasAcceptanceResults,
+  reachedBuild,
 } from '@lingtai/domain'
 import {
   allowedResolutions,
@@ -2322,13 +2323,7 @@ async function readAttemptsOnce(taskId: string) {
     reduced.map(async (r) => {
       const log = streams[claims.findIndex((c) => c.runId === r.runId)] ?? []
       if (hasAcceptanceResults(log)) return true
-      const built = log.some((e) => {
-        const d = e.data as { step?: unknown; outcome?: { step?: unknown } } | null
-        return (
-          (e.type === 'StepStarted' && d?.step === 'build') || (e.type === 'StepEnded' && d?.outcome?.step === 'build')
-        )
-      })
-      return built && (await resultsExist(realVerifyIo(), r.runId))
+      return reachedBuild(log) && (await resultsExist(realVerifyIo(), r.runId))
     }),
   )
   const runs = (

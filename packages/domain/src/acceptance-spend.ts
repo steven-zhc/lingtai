@@ -77,6 +77,14 @@ export function hasAcceptanceResults(events: readonly { type: string; data: unkn
   return false
 }
 
+/** Whether the attempt's log shows its `build` started or ended: acceptance runs there and nowhere else, so an attempt without one has no results to look for. */
+export function reachedBuild(events: readonly { type: string; data: unknown }[]): boolean {
+  return events.some((e) => {
+    if (e.type === 'StepStarted') return (e.data as { step?: unknown } | null)?.step === 'build'
+    return outcomeOf(e)?.step === 'build'
+  })
+}
+
 /** What one fix round left on the branch (#1849). */
 export interface FixRoundHead {
   round: number
