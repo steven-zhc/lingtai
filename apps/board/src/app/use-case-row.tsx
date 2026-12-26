@@ -73,7 +73,7 @@ export function UseCaseRow({ rows, hidden }: { rows: readonly StepRow[]; hidden:
                 </a>
               )}
               <span className="cap">{r.caption}</span>
-              {r.href !== null && r.note !== null ? <span className="note">{r.note}</span> : null}
+              {r.href !== null && r.note !== null && !r.red ? <span className="note">{r.note}</span> : null}
             </li>
           )
         })}

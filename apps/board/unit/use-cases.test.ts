@@ -192,11 +192,11 @@ describe('the committed fixture, through the view model', () => {
       [false, 'not-reached', 'not reached'],
     ])
     expect(pages.filter((r) => r.frame === 'not-reached').every((r) => r.href === null)).toBe(true)
-    expect(pages[1]!.caption).toBe('check 15 · the heading reads "Book List (8)"')
+    expect(pages[1]!.caption).toBe('check 15 · the heading reads "Book List (8)" — got "Book List (7)"')
     // Not reached steps are not in the lightbox: the arrows walk the images only.
     expect(lightboxOf(red).map((x) => x.caption)).toEqual([
       'do 14 · click add a book',
-      'check 15 · the heading reads "Book List (8)"',
+      'check 15 · the heading reads "Book List (8)" — got "Book List (7)"',
     ])
   })
 

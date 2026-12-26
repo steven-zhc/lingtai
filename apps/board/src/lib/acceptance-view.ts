@@ -410,12 +410,14 @@ export function rowOf(s: AcceptanceStep): StepRow {
   const frame = notReached ? 'not-reached' : s.screenshot === null ? 'no-screenshot' : 'image'
   const look = s.look === null ? null : `${s.look.verdict}${s.look.reason === '' ? '' : `: ${s.look.reason}`}`
   const where = s.line === null ? '' : ` ${s.line}`
+  // A red step's caption carries what the check read, so the lightbox says it too.
+  const read = kind !== 'look' && s.status === 'failed' ? gotLine(s.message) : null
   return {
     kind: 'page',
     step: kind,
     line: s.line,
     sentence,
-    caption: `${kind === 'step' ? 'step' : kind}${where} · ${sentence}${look === null ? '' : ` — ${look}`}`,
+    caption: `${kind === 'step' ? 'step' : kind}${where} · ${sentence}${look === null ? '' : ` — ${look}`}${read === null ? '' : ` — ${read}`}`,
     href: notReached ? null : s.screenshot,
     frame,
     red: kind !== 'look' && s.status === 'failed',
