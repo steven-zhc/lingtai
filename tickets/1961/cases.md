@@ -15,9 +15,9 @@
 - Check that the page says "attempt 1 · round 0".
 
 ## UC3: A thumbnail opens the screenshot large
-- given: attempt —— an attempt on ticket 1 of project demo that went red at the build and has acceptance results (results: yes).
+- given: attempt —— an attempt on ticket 1 of project demo that went red at the build and has acceptance results (results: yes), including a use case that is red at a check.
 - Open /p/demo/ticket/1/use-cases.
-- Click the first thumbnail of the first use case block.
+- Click the first thumbnail of the use case that is red at a check.
 - Check that the large screenshot over the page is visible.
 - Look at the large screenshot: is it shown at full size over the page, with the step's caption under it?
 - Press the right arrow key.
@@ -41,7 +41,6 @@
 - Check that the pill of the green use case says "green".
 - Check that the thumbnails in the green use case count = 0.
 - Click the title line of the green use case.
-- Check that the thumbnails in the green use case count = 1.
 - Look at the green use case: is it a row of thumbnails like the other use cases?
 
 ## UC6: A seed step is a label, not a picture

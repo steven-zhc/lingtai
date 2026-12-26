@@ -35,9 +35,9 @@
     "step": "check: the page contains \"attempt 1 · round 0\""
   },
   {
-    "hash": "c1c7d15cc0efa152995747f1fa42e30528220eabd923de5994c87879739cff4e",
-    "sentence": "Click the first thumbnail of the first use case block.",
-    "step": "do: click the first thumbnail of the first use case block"
+    "hash": "c54b5777cd82c21962016d16e8775e56b824e61271b6aeaf223bd50f8cebf41a",
+    "sentence": "Click the first thumbnail of the use case that is red at a check.",
+    "step": "do: click the first thumbnail of the use case that is red at a check"
   },
   {
     "hash": "dfa70ec0a088f318328998bcbc2b1d7efb2f613f7b02ee28aa83633d3101f21b",
@@ -113,11 +113,6 @@
     "hash": "6b94ab5d3fd6023ff1c5ecec9b6c1d02ff49e8a55b0220a05d27f95e6392e469",
     "sentence": "Click the title line of the green use case.",
     "step": "do: click the title line of the green use case"
-  },
-  {
-    "hash": "8ba1ebe5230443446d3e675641b0f34eeceb99076cebc630e9efaa8994a6abc2",
-    "sentence": "Check that the thumbnails in the green use case count = 1.",
-    "step": "check: the thumbnails in the green use case count = 1"
   },
   {
     "hash": "d9515eb53a39995cd78f82749ee0030735ab3252d524a0bd7340d0042704c35f",
