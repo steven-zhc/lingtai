@@ -111,7 +111,7 @@ import { mirrorBranchSha, mirrorPathFor, refSha } from '@lingtai/repo'
 import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { cache } from 'react'
 
-import { readAcceptance } from './acceptance-read.ts'
+import { readAcceptance, resultsExist } from './acceptance-read.ts'
 import { type AcceptanceView, currentBuildVerdicts, onThisCommit } from './acceptance-view.ts'
 import { previousOf, type PreviousAttempt } from './attempt-why.ts'
 import {
