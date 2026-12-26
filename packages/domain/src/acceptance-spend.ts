@@ -1,3 +1,5 @@
+import { readEvidenceOfRed } from './verify-evidence.ts'
+
 /**
  * What an attempt's own log says of its acceptance calls (#1651): the task page's cost and the proof a results directory
  * once existed. In `@lingtai/domain` because a reducer over event types lives here and nowhere else (#846).
@@ -52,6 +54,45 @@ export function verifiedOnSha(events: readonly { type: string; data: unknown }[]
     }
   }
   return found
+}
+
+/**
+ * Whether an attempt's log proves that acceptance ran and **wrote a results directory** (#1961), for the results the
+ * disk no longer holds (a directory is kept only so long): an acceptance call's `RunSpent` (`lastAcceptanceRound`), or a
+ * `StepEnded` of `build` whose `verify` action refused with use cases (`assessment.acceptance.why` of `red` or
+ * `blocked`, which write a directory), or whose `verify` action's own text names use cases (`readEvidenceOfRed`, what a
+ * spec ticket's refusal carries instead of a `why`). **It is not the test of whether results exist now**: a `RunSpent` is a model
+ * call and not a write, a run of deterministic checks logs none, and a `verify` that completed green, failed on its
+ * environment or skipped (`verification-path`, `no-cases`) says nothing a directory can be inferred from. The board asks
+ * the disk for that (`resultsExist`), and this only keeps an attempt whose results were since deleted in view.
+ */
+export function hasAcceptanceResults(events: readonly { type: string; data: unknown }[]): boolean {
+  if (lastAcceptanceRound(events) !== null) return true
+  for (const e of events) {
+    if (e.type !== 'StepEnded') continue
+    const o = (e.data as { outcome?: { step?: unknown; actions?: unknown } } | null)?.outcome
+    if (o?.step !== 'build' || !Array.isArray(o.actions)) continue
+    for (const a of o.actions as {
+      plugin?: unknown
+      evidence?: unknown
+      result?: { assessment?: { acceptance?: { why?: unknown } } }
+    }[]) {
+      if (a?.plugin !== 'verify') continue
+      const why = a.result?.assessment?.acceptance?.why
+      if (why === 'red' || why === 'blocked') return true
+      // A refusal of a spec ticket's own cases carries no `why`, only its text: a use case line there is a case that ran.
+      if (typeof a.evidence === 'string' && readEvidenceOfRed(a.evidence).length > 0) return true
+    }
+  }
+  return false
+}
+
+/** Whether the attempt's log shows its `build` started or ended: acceptance runs there and nowhere else, so an attempt without one has no results to look for. */
+export function reachedBuild(events: readonly { type: string; data: unknown }[]): boolean {
+  return events.some((e) => {
+    if (e.type === 'StepStarted') return (e.data as { step?: unknown } | null)?.step === 'build'
+    return outcomeOf(e)?.step === 'build'
+  })
 }
 
 /** What one fix round left on the branch (#1849). */

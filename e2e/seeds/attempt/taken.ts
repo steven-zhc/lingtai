@@ -1,9 +1,26 @@
 #!/usr/bin/env node
-import { attemptArgs } from '../lib/args.ts'
-import { attemptTaken, takenBy } from '../lib/taken.ts'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 
-await takenBy(
-  attemptArgs(process.argv.slice(2)),
-  'node taken.ts --project <name> --ticket <n> (--until <step> | --red <step>) [--evidence <e>] [--worktree <path>]',
-  attemptTaken,
-)
+import { main, usage } from '../lib/main.ts'
+import { attemptWithResults } from './results-arg.ts'
+import { resultsWritten } from './results.ts'
+import { attemptTakenWithResults } from './results-taken.ts'
+
+const LINE =
+  'node taken.ts --project <name> --ticket <n> (--until <step> | --red <step>) [--evidence <e>] [--worktree <path>] [--results yes]'
+
+const parsed = attemptWithResults(process.argv.slice(2))
+if ('refused' in parsed) usage(parsed.refused, LINE, 'taken-if')
+else {
+  await main(
+    (home, store) =>
+      attemptTakenWithResults(parsed, {
+        store,
+        hasRecipe: (p) => existsSync(join(home, p, 'recipe.yml')),
+        hasResults: (p, runId) => resultsWritten(home, p, runId),
+      }),
+    undefined,
+    'taken-if',
+  )
+}

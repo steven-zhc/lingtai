@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { StepRows } from '../src/app/evidence.tsx'
-import { readAcceptance } from '../src/lib/acceptance-read.ts'
+import { readAcceptance, resultsExist } from '../src/lib/acceptance-read.ts'
 import { acceptanceLine, currentBuildVerdicts, onThisCommit, parseResult } from '../src/lib/acceptance-view.ts'
 import type { VerifyIo } from '../src/lib/verify-files.ts'
 
@@ -147,7 +147,7 @@ describe('the build row with acceptance results', () => {
       `/trace/index.html?trace=${encodeURIComponent(`/api/verify/${RUN}/1-1/trace-attachment.zip`)}`,
     )
     expect(html).toContain(`/api/verify/${RUN}/1-1/allure-results.zip`)
-    expect(html).toContain('allure-results.zip ↓')
+    expect(html).toContain('export allure-results.zip')
     expect(html).toContain('trace ↗')
     expect(html).toContain('$0.75')
     // The eleven passed are one closed line, and the refusal's own text stays.
@@ -155,6 +155,35 @@ describe('the build row with acceptance results', () => {
     expect(html).not.toMatch(/<details class="passed" open/)
     expect(html).toContain('acceptance 11 of 12 passed · UC12 fails red at line 132')
     expect(html).toContain('the refusal text')
+  })
+
+  it('never draws the screenshot of a failed given: step, which is a blank page and not the use case', async () => {
+    const view = await readAcceptance(
+      fake(
+        tree({
+          '0-1': {
+            'g-result.json': result('UC3 seeds', 30, 'broken', [
+              step('given: a ticket', 31, 'broken', {
+                statusDetails: { message: 'the seed failed' },
+                attachments: [{ name: 'screenshot', source: 'given-blank-attachment.png' }],
+              }),
+            ]),
+            'given-blank-attachment.png': new Uint8Array([3]),
+          },
+        }),
+      ),
+      { runId: RUN, events: [ev(0, 1)], running: false, onThisCommit: () => true, evidence: null },
+    )
+    const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
+    expect(html).toContain('the seed failed')
+    expect(html).not.toContain('given-blank-attachment.png')
+    expect(html).not.toContain('<img')
+  })
+
+  it('knows whether the run has a results directory from the disk alone, not from any spend', async () => {
+    expect(await resultsExist(fake(tree({ '0-1': { 'p-result.json': result('UC1', 1, 'passed') } })), RUN)).toBe(true)
+    expect(await resultsExist(fake({ h: { runs: { proj: { [RUN]: { verify: {} } } } } }), RUN)).toBe(false)
+    expect(await resultsExist(fake({ h: { runs: {} } }), RUN)).toBe(false)
   })
 
   it('says the directory is gone, with no links and no thumbnail, when the log shows it existed', async () => {

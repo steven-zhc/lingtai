@@ -3566,6 +3566,42 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .acc > .muted { color: var(--muted); margin: 2px 0; }
 .acc .thumb { display: inline-block; margin: 4px 10px 0 0; border: 1px solid var(--muted); }
 .acc .thumb img { display: block; }
+/* The ticket's Use cases view (#1961): one block per use case, a row of steps, thumbnails that open large. */
+.chip.usecases { border-color: var(--accent); color: var(--accent-ink); }
+.chip.usecases[aria-current='page'] { background: var(--accent); }
+.usecases { font-size: var(--fs-sm); margin: 6px 0 10px; }
+.usecases .facts { color: var(--muted); margin: 0 0 8px; }
+.usecases .muted { color: var(--muted); margin: 2px 0; }
+.usecases .no { color: var(--fail); margin: 2px 0; }
+.usecases .hold { color: var(--held); margin: 2px 0; }
+.usecases details.uc { border-left: 2px solid var(--pass); padding: 2px 0 2px 10px; margin: 8px 0; }
+.usecases details.uc.red { border-left-color: var(--fail); }
+.usecases details.uc.hold { border-left-color: var(--held); }
+.usecases .title { font-weight: 600; }
+.usecases .line { color: var(--muted); }
+.usecases .pill { border: 1px solid; border-radius: 999px; padding: 0 8px; font-size: var(--fs-xs); }
+.usecases .pill.red { color: var(--fail); border-color: var(--fail); }
+.usecases .pill.green { color: var(--pass); border-color: var(--pass); }
+.usecases .pill.hold { color: var(--held); border-color: var(--held); }
+.ucrow { display: flex; gap: 10px; overflow-x: auto; list-style: none; margin: 6px 0; padding: 0 0 4px; align-items: flex-start; }
+.ucrow > li { flex: 0 0 auto; max-width: 180px; display: flex; flex-direction: column; gap: 3px; }
+.ucrow .thumb, .ucrow .frame { display: block; width: 160px; height: 100px; border: 1px solid var(--muted); overflow: hidden; }
+.ucrow .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
+.ucrow .frame { background: var(--surface-2, transparent); color: var(--muted); display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px; box-sizing: border-box; }
+.ucrow .step.red .thumb, .ucrow .step.red .frame { border: 2px solid var(--fail); }
+.ucrow .step.not-reached { opacity: 0.55; }
+.ucrow .cap { color: var(--muted); }
+.ucrow .note { color: var(--held); }
+.ucrow .seed { max-width: 220px; flex-direction: row; gap: 4px; border: 1px dashed var(--muted); padding: 2px 6px; align-self: center; }
+.ucrow .seed.ok .mark { color: var(--pass); }
+.ucrow .seed.failed .mark, .ucrow .seed.failed .why { color: var(--fail); }
+.ucrow .seed.broken, .ucrow .seed.skipped { color: var(--held); border-color: var(--held); }
+.lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.78); display: flex; align-items: center; justify-content: center; }
+.lightbox figure { margin: 0; max-width: 92vw; max-height: 92vh; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.lightbox img { max-width: 92vw; max-height: 82vh; object-fit: contain; background: var(--surface); }
+.lightbox figcaption { color: #fff; }
+.lightbox .close { position: absolute; top: 12px; right: 18px; font-size: var(--fs-xl); background: none; border: 0; color: #fff; cursor: pointer; }
+
 .acc .passed > summary { color: var(--pass); cursor: pointer; }
 .acc .passed p { margin: 2px 0; color: var(--muted); }
 .acc > .no { color: var(--fail); margin: 2px 0; }

@@ -1,0 +1,133 @@
+{
+  "uuid": "seed-uc2",
+  "historyId": "seed-uc2",
+  "name": "Adding a book raises the count",
+  "fullName": "cases/books.uc: Adding a book raises the count",
+  "status": "failed",
+  "stage": "finished",
+  "start": 1200,
+  "stop": 2100,
+  "statusDetails": {
+    "message": "got \"Book List (7)\""
+  },
+  "labels": [
+    {
+      "name": "suite",
+      "value": "cases/books.uc"
+    }
+  ],
+  "links": [],
+  "parameters": [
+    {
+      "name": "line",
+      "value": "12"
+    }
+  ],
+  "steps": [
+    {
+      "name": "given: seven books exist",
+      "status": "passed",
+      "stage": "finished",
+      "start": 1300,
+      "stop": 1350,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "given-blank-attachment.png",
+          "type": "image/png"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "13"
+        }
+      ]
+    },
+    {
+      "name": "do: click add a book",
+      "status": "passed",
+      "stage": "finished",
+      "start": 1400,
+      "stop": 1450,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "uc2-click-attachment.png",
+          "type": "image/png"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "14"
+        }
+      ]
+    },
+    {
+      "name": "check: the heading reads \"Book List (8)\"",
+      "status": "failed",
+      "stage": "finished",
+      "start": 1500,
+      "stop": 1550,
+      "statusDetails": {
+        "message": "got \"Book List (7)\""
+      },
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "uc2-heading-attachment.png",
+          "type": "image/png"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "15"
+        },
+        {
+          "name": "read from",
+          "value": "heading \"Book List (7)\" [level=1]"
+        }
+      ]
+    },
+    {
+      "name": "do: open the first book",
+      "status": "skipped",
+      "stage": "finished",
+      "start": 1600,
+      "stop": 1650,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "16"
+        }
+      ]
+    },
+    {
+      "name": "check: the title reads \"A new book\"",
+      "status": "skipped",
+      "stage": "finished",
+      "start": 1700,
+      "stop": 1750,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "17"
+        }
+      ]
+    }
+  ],
+  "attachments": []
+}

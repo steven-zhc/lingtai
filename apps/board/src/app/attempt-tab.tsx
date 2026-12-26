@@ -5,6 +5,7 @@ import { selectionOf } from '@lingtai/recipe/settings'
 
 import { stoppedAtOf, whyOf } from '@/lib/attempt-why'
 import { leadOf } from '@/lib/markdown'
+import { useCasesPath } from '@/lib/paths'
 import { elapsed } from '@/lib/progress'
 import { describeAction, readRecipe, type FromHead } from '@/lib/recipe'
 import { markOfAction } from '@/lib/sandbox-view'
@@ -257,9 +258,12 @@ export function AttemptTab({
       <StepRows
         verdicts={run.steps}
         progress={run.progress}
-        open={stoppedAt}
+        open={stoppedAt ?? (detail.acceptance == null ? null : 'build')}
         acceptance={detail.acceptance ?? null}
         acceptanceProblem={detail.acceptanceProblem ?? null}
+        useCasesHref={
+          detail.acceptance == null || detail.resultsAttempt !== run.attempt ? null : useCasesPath(detail.taskId)
+        }
         fixRounds={detail.fixRounds ?? []}
       />
 

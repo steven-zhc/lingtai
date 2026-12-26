@@ -15,7 +15,7 @@ import { elapsed } from '@/lib/progress'
 import { placeViewsOf } from '@/lib/prs.ts'
 import { sandboxStates, type SandboxState } from '@/lib/sandbox-state.ts'
 import { billText, billTitle, spendChip } from '@/lib/spend'
-import { defaultTabOf } from '@/lib/tabs'
+import { defaultTabOf, resultsAttemptOf } from '@/lib/tabs'
 import { knowable, loadTask, loadTaskAnswer, type TaskAnswer, type TaskDetail } from '@/lib/task'
 import { measure } from '@/lib/timing'
 import { TimingMeta } from '@/lib/timing-meta'
@@ -290,6 +290,7 @@ export function TaskBody({
             eventCount={task.events}
             attemptsShown={task.runs.map((r) => r.attempt)}
             fallback={defaultTabOf(task.standing, task.runs)}
+            results={resultsAttemptOf(task.runs)}
             record={
               task.runs.length === 0 ? null : (
                 <section className="record" data-rank="record">
@@ -305,6 +306,7 @@ export function TaskBody({
                         .join('\n'),
                     }))}
                     fallback={defaultTabOf(task.standing, task.runs)}
+                    results={resultsAttemptOf(task.runs)}
                   />
                   <div className="rbody">{children}</div>
                 </section>

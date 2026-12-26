@@ -1,5 +1,5 @@
 import { defaultTabOf } from '@/lib/tabs'
-import { loadAttemptTab, readAttempts, type AttemptTabDetail } from '@/lib/task'
+import { loadAttemptTab, loadUseCasesTab, readAttempts, type AttemptTabDetail, type UseCasesDetail } from '@/lib/task'
 
 /**
  * How a child page's read ended. A failed read is a sentence in the tab and
@@ -18,8 +18,11 @@ export async function guarded<T>(load: () => Promise<T | null>): Promise<TabRead
   }
 }
 
-/** What `/p/<project>/ticket/<n>` shows in place: the default attempt's tab, or nothing for a ticket with no attempt. */
-export type DefaultTab = { kind: 'attempt'; detail: AttemptTabDetail } | { kind: 'none' }
+/** What `/p/<project>/ticket/<n>` shows in place: the default attempt's tab, the Use cases view, or nothing for a ticket with no attempt. */
+export type DefaultTab =
+  | { kind: 'attempt'; detail: AttemptTabDetail }
+  | { kind: 'use-cases'; detail: UseCasesDetail }
+  | { kind: 'none' }
 
 /** The default tab's content, not a redirect. A ticket with no attempt has no record, and nothing is loaded for it. */
 export function loadDefaultTab(taskId: string): Promise<TabRead<DefaultTab>> {
@@ -27,6 +30,10 @@ export function loadDefaultTab(taskId: string): Promise<TabRead<DefaultTab>> {
     const { standing, runs } = await readAttempts(taskId)
     const key = defaultTabOf(standing, runs)
     if (key === null) return { kind: 'none' }
+    if ('useCases' in key) {
+      const detail = await loadUseCasesTab(taskId)
+      return detail === null ? null : { kind: 'use-cases', detail }
+    }
     const detail = await loadAttemptTab(taskId, key.attempt)
     return detail === null ? null : { kind: 'attempt', detail }
   })
