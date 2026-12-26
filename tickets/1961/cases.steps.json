@@ -1,0 +1,177 @@
+[
+  {
+    "hash": "7d578932209d7ecc02280fedb4e293cd03848fd84068e2992b816a36baabe0ac",
+    "sentence": "Open /p/demo/ticket/1.",
+    "step": "do: open /p/demo/ticket/1"
+  },
+  {
+    "hash": "0e20768166605e95fd0e3d8486f7949222ff4ef05e8efbb6f4c1a0ca0468631c",
+    "sentence": "Check that the first chip of the attempt stepper says \"Use cases\".",
+    "step": "check: the first chip of the attempt stepper = \"Use cases\""
+  },
+  {
+    "hash": "3baa9c75b69fb32901fb6c06c6fdf3d8d464f580678e02319992988695bb5751",
+    "sentence": "Check that the first chip of the attempt stepper is selected.",
+    "step": "check: the first chip of the attempt stepper = selected"
+  },
+  {
+    "hash": "34b9b6ca85f5f177234e26f0057c92b4c3d777b5b6205aaa49a60f33abce82a0",
+    "sentence": "Check that the use case blocks on the page count = 3.",
+    "step": "check: the use case blocks on the page count = 3"
+  },
+  {
+    "hash": "e3aed7120b381dbdaaa0ef5a39f69bad7b11b62f4e59513cd2c3595af684e4f1",
+    "sentence": "Look at the left column: is each use case a block with a title, a pill and a row of thumbnails, each thumbnail captioned with the step's kind, its line number and its sentence?",
+    "step": "look: In the left column, is each use case a block with a title, a pill and a row of thumbnails, each thumbnail captioned with the step's kind, its line number and its sentence?"
+  },
+  {
+    "hash": "e0b902c3b051950d7d72328d2c74d6b7736a411f8ae842b8ec3b26366afb2ee1",
+    "sentence": "Open /p/demo/ticket/1/use-cases.",
+    "step": "do: open /p/demo/ticket/1/use-cases"
+  },
+  {
+    "hash": "a8a23063681f63c8235b1cb3124c0bbe22147be85f1f53dcd8ee69c4d890e987",
+    "sentence": "Check that the page says \"attempt 1 · round 0\".",
+    "step": "check: the page contains \"attempt 1 · round 0\""
+  },
+  {
+    "hash": "c1c7d15cc0efa152995747f1fa42e30528220eabd923de5994c87879739cff4e",
+    "sentence": "Click the first thumbnail of the first use case block.",
+    "step": "do: click the first thumbnail of the first use case block"
+  },
+  {
+    "hash": "dfa70ec0a088f318328998bcbc2b1d7efb2f613f7b02ee28aa83633d3101f21b",
+    "sentence": "Check that the large screenshot over the page is visible.",
+    "step": "look: Is the large screenshot visible over the page?"
+  },
+  {
+    "hash": "c68c366200c1ee124aa7b75611e4bd7c6dd6bc91a9666c6eced0ece886a65887",
+    "sentence": "Look at the large screenshot: is it shown at full size over the page, with the step's caption under it?",
+    "step": "look: Is the large screenshot shown at full size over the page, with the step's caption under it?"
+  },
+  {
+    "hash": "47f448c04d5124f30f9aca5399a0084d82250066da94e2cad48145fce897f82d",
+    "sentence": "Press the right arrow key.",
+    "step": "do: press ArrowRight"
+  },
+  {
+    "hash": "e92d1ed02c8d20f552bbe2558292c02fa5430ff1c4d4f55fde6cd135901cc00a",
+    "sentence": "Look at the large screenshot: is it now the next step of the same use case, with that step's caption under it?",
+    "step": "look: Is the large screenshot now the next step of the same use case, with that step's caption under it?"
+  },
+  {
+    "hash": "513434b4f83a9782ba153dd822dee02ae424146770cc0778f46e4f48f0689a54",
+    "sentence": "Press the left arrow key.",
+    "step": "do: press ArrowLeft"
+  },
+  {
+    "hash": "443d36595d760adcd7015746b4287ba9945ef092ab2ea7931f2c8ccacb240f18",
+    "sentence": "Look at the large screenshot: is it back on the first step of the same use case, with that step's caption under it?",
+    "step": "look: Is the large screenshot back on the first step of the same use case, with that step's caption under it?"
+  },
+  {
+    "hash": "53939dfd3ba963fc13e554976c12bf73a9e5c90ce645e6db32561d375be9db7a",
+    "sentence": "Press Escape.",
+    "step": "do: press Escape"
+  },
+  {
+    "hash": "465acf4af385653df04a7c941e875e80d3b68d24726ebd45b26ce32fb413adb0",
+    "sentence": "Check that the large screenshot over the page is not visible.",
+    "step": "look: Is the large screenshot not visible over the page?"
+  },
+  {
+    "hash": "3f94bbc347f689873b49e16ea723c6548236df90ec7ec1dc023a88020be095ef",
+    "sentence": "Check that the pill of the use case that is red at a check says \"red\".",
+    "step": "check: the pill of the use case that is red at a check = \"red\""
+  },
+  {
+    "hash": "e0323ec1daa405a4a05c2018b7659f775e69aa066486e7e9a693abac4d7997c3",
+    "sentence": "Check that the caption of the failed step in that use case says \"got\".",
+    "step": "check: the caption of the failed step in that use case = \"got\""
+  },
+  {
+    "hash": "bcce83993c7462989d7136a65b140d20030f3dc3d43e515c45f7060ae8542cec",
+    "sentence": "Look at that use case's row: is the failed step's thumbnail red-bordered, with its caption saying what the check read?",
+    "step": "look: In that use case's row, is the failed step's thumbnail red-bordered, with its caption saying what the check read?"
+  },
+  {
+    "hash": "c489e59b0ceea80f2c98f0a5bb02f4feff6229794bc0c45b22f70a2eb3c213fe",
+    "sentence": "Look at that use case's row: are the steps after the failed step greyed as \"not reached\", with no image?",
+    "step": "look: In that use case's row, are the steps after the failed step greyed as \"not reached\", with no image?"
+  },
+  {
+    "hash": "4e61656f6607f051ea97a732a261ec341deccf3664eaf7f3c4c2dec12e65601d",
+    "sentence": "Check that the pill of the green use case says \"green\".",
+    "step": "check: the pill of the green use case = \"green\""
+  },
+  {
+    "hash": "383aefb6a64e9f4a54f799f216c57b5b573881dbed05943373b55c71459bdb61",
+    "sentence": "Check that the thumbnails in the green use case count = 0.",
+    "step": "check: the thumbnails in the green use case count = 0"
+  },
+  {
+    "hash": "6b94ab5d3fd6023ff1c5ecec9b6c1d02ff49e8a55b0220a05d27f95e6392e469",
+    "sentence": "Click the title line of the green use case.",
+    "step": "do: click the title line of the green use case"
+  },
+  {
+    "hash": "8ba1ebe5230443446d3e675641b0f34eeceb99076cebc630e9efaa8994a6abc2",
+    "sentence": "Check that the thumbnails in the green use case count = 1.",
+    "step": "check: the thumbnails in the green use case count = 1"
+  },
+  {
+    "hash": "d9515eb53a39995cd78f82749ee0030735ab3252d524a0bd7340d0042704c35f",
+    "sentence": "Look at the green use case: is it a row of thumbnails like the other use cases?",
+    "step": "look: Is the green use case a row of thumbnails like the other use cases?"
+  },
+  {
+    "hash": "3935396abcb42fbb0ce5883c19af1d4a3426240888fb21b513c90aa30d4b02d6",
+    "sentence": "Check that the pill of the use case whose seed step failed says \"red\".",
+    "step": "check: the pill of the use case whose seed step failed = \"red\""
+  },
+  {
+    "hash": "83a70671b65f4e1e9c1b6f68b068b86701a97412b4d88277367751201b61a271",
+    "sentence": "Check that the seed labels in that use case count = 1.",
+    "step": "check: the seed labels in that use case count = 1"
+  },
+  {
+    "hash": "044480a4acc4e4055f66b770e519aff5409dcbd5c1666a71261e4bdc13c43c56",
+    "sentence": "Check that the images in the seed label count = 0.",
+    "step": "check: the images in the seed label count = 0"
+  },
+  {
+    "hash": "21a62f85ff25baf5fbff1e4f1b26083065815d3dabdecba95cbb3d7f2c83cbae",
+    "sentence": "Look at that use case's row: is the seed step a small crossed label with the seed's sentence and the reason the seed did not take, in place in the row, with no picture?",
+    "step": "look: In that use case's row, is the seed step a small crossed label with the seed's sentence and the reason the seed did not take, in place in the row, with no picture?"
+  },
+  {
+    "hash": "60c7ca4ff913a1d63372ecd33d2e734c94e5d9bb355bc6d80786fca3fc0a337e",
+    "sentence": "Click the chip of attempt 1 in the stepper.",
+    "step": "do: click the chip of attempt 1 in the stepper"
+  },
+  {
+    "hash": "7de8f663fd3c17d8f70524ea64bd1e276de17afd9b49957cf05a22865aee5096",
+    "sentence": "Check that the chip of attempt 1 in the stepper is selected.",
+    "step": "check: the chip of attempt 1 in the stepper = selected"
+  },
+  {
+    "hash": "80c40ee4021357ea44ef3c1883a95a5ddf02bab7ee660b7d53ebb5fbe92f2157",
+    "sentence": "Click the chip \"Use cases\" in the stepper.",
+    "step": "do: click the chip \"Use cases\" in the stepper"
+  },
+  {
+    "hash": "ae9e9dddf8e7796d25f963c09794f2626c26c586ac566a3a5442779ea17ca5c3",
+    "sentence": "Check that the chip \"Use cases\" in the stepper is selected.",
+    "step": "check: the chip \"Use cases\" in the stepper = selected"
+  },
+  {
+    "hash": "d413aaa13652ba76e6eb1852fdd7ca8e2403f1bded4d6d62a3a7d06d55c85eb4",
+    "sentence": "Check that the chips in the stepper named \"Use cases\" count = 0.",
+    "step": "check: the chips in the stepper named \"Use cases\" count = 0"
+  },
+  {
+    "hash": "5f24f4cefc3ad1b7145f7039f8e3a7dc6356676cd55b707383d7285a68702f17",
+    "sentence": "Check that the chip \"Use cases\" in the stepper is present.",
+    "step": "check: the chips in the stepper named \"Use cases\" count = 1"
+  }
+]
