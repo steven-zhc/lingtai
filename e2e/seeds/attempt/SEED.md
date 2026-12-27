@@ -11,8 +11,9 @@ params:
   evidence?: the red step's evidence, exactly as written
   worktree?: the path on the admit row; left out, a long path under the environment's home
   results?: yes, to give the attempt acceptance results to open (three use cases, one green, one red at a check, one red at a seed step); left out, none
-run: node make.ts --project "$project" --ticket "$ticket" --until "$until" --red "$red" --evidence "$evidence" --worktree "$worktree" --results "$results"
-taken-if: node taken.ts --project "$project" --ticket "$ticket" --until "$until" --red "$red" --evidence "$evidence" --worktree "$worktree" --results "$results"
+  rounds?: yes, beside results, to give the attempt three acceptance rounds (verify/0-1, 1-1 and 2-1) rather than one; refused without results
+run: node make.ts --project "$project" --ticket "$ticket" --until "$until" --red "$red" --evidence "$evidence" --worktree "$worktree" --results "$results" --rounds "$rounds"
+taken-if: node taken.ts --project "$project" --ticket "$ticket" --until "$until" --red "$red" --evidence "$evidence" --worktree "$worktree" --results "$results" --rounds "$rounds"
 ---
 
 `run:` is `node make.ts --project "$project" --ticket "$ticket" --until "$until" --red "$red" --evidence "$evidence"
@@ -35,6 +36,13 @@ both, the disk by every fixture file and the `commit` file. `results: yes` needs
 blocked, so it opens on the attempt and Use cases is one click away. Without `results` there is no chip. The fixture's three use
 cases: one green; one red at a `check:` (the step's message is what it read, and two steps after it are not reached); one red
 at a `given:` that failed, which carries a screenshot that is blank and that the page never draws.
+
+`rounds: yes` (beside `results: yes`) writes `verify/0-1/`, `1-1/` and `2-1/`, each with a `commit` holding the attempt's head, built under
+one partial directory and published by one rename of `verify/`. `2-1` is the `results` fixture. `0-1` holds `*-result.json` only: the
+first use case red, the second green, the third not written yet. `1-1` holds the third use case written above the others, so the first
+two sit on later lines, the first green and the second broken (could not run). So the use cases read: the first red, green, green;
+the second green, hollow, red; the third hollow, green, red. Rounds 0 and 1 have no `verify` action in the log, so they are drawn
+solid, never dashed. Without `rounds`, `results: yes` writes `0-1` alone, as before. `taken-if:` checks all three directories.
 
 Lingtai calls `run:` and `taken-if:` with the params as environment variables and reads the last line each prints to
 stdout, one JSON object: `run:` answers `{"made": true, "message": …}`, `taken-if:` answers `{"taken": true|false,

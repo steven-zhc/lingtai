@@ -57,6 +57,28 @@ export function verifiedOnSha(events: readonly { type: string; data: unknown }[]
 }
 
 /**
+ * The rounds the log says ran acceptance in (#1962): a `build` outcome whose `verify` action ran on a commit
+ * (`verifiedOnSha`), or an acceptance call's `RunSpent`. A round whose `verify` was not reached or never started is none.
+ */
+export function acceptanceRounds(events: readonly { type: string; data: unknown }[]): number[] {
+  const candidates = new Set<number>()
+  const spent = new Set<number>()
+  for (const e of events) {
+    const d = e.data as {
+      for?: { _tag?: unknown; round?: unknown }
+      outcome?: { step?: unknown; round?: unknown }
+    } | null
+    if (e.type === 'RunSpent' && d?.for?._tag === 'Acceptance' && typeof d.for.round === 'number')
+      spent.add(d.for.round)
+    if (e.type === 'StepEnded' && d?.outcome?.step === 'build' && typeof d.outcome.round === 'number')
+      candidates.add(d.outcome.round)
+  }
+  return [...new Set([...spent, ...[...candidates].filter((r) => verifiedOnSha(events, r) !== null)])].sort(
+    (a, b) => a - b,
+  )
+}
+
+/**
  * Whether an attempt's log proves that acceptance ran and **wrote a results directory** (#1961), for the results the
  * disk no longer holds (a directory is kept only so long): an acceptance call's `RunSpent` (`lastAcceptanceRound`), or a
  * `StepEnded` of `build` whose `verify` action refused with use cases (`assessment.acceptance.why` of `red` or

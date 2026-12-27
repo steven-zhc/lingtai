@@ -1,0 +1,25 @@
+{
+  "uuid": "seed-uc1",
+  "historyId": "seed-uc1",
+  "name": "The list opens on the seven books",
+  "fullName": "cases/books.uc: The list opens on the seven books",
+  "status": "failed",
+  "stage": "finished",
+  "start": 300,
+  "stop": 1200,
+  "statusDetails": {},
+  "labels": [
+    {
+      "name": "suite",
+      "value": "cases/books.uc"
+    }
+  ],
+  "links": [],
+  "parameters": [
+    {
+      "name": "line",
+      "value": "3"
+    }
+  ],
+  "steps": []
+}

@@ -48,6 +48,18 @@ export const withResults = (events: Events): Events =>
 /** The committed use-case results `--results yes` writes: Allure's own files, real PNGs among them. */
 export const RESULTS_FIXTURE = fileURLToPath(new URL('./fixture/', import.meta.url))
 
+/** The earlier rounds `--rounds yes` adds (#1962): one directory per round, holding only `*-result.json` (the squares read nothing else). */
+export const ROUNDS_FIXTURE = fileURLToPath(new URL('./fixture-rounds/', import.meta.url))
+
+/** The execution directories `--rounds yes` writes, oldest first; `2-1` is the `results` fixture itself. */
+export const ROUND_DIRS = ['0-1', '1-1', '2-1'] as const
+
+/** Where a round's files come from: the earlier rounds' own fixture, and for the last the one `results` writes. */
+const sourceOf = (name: string): string => (name === '2-1' ? RESULTS_FIXTURE : join(ROUNDS_FIXTURE, name))
+
+/** What a directory must hold for a round to be whole: the fixture's file names, and for the last round the attachments too. */
+const filesOf = (name: string): string[] => readdirSync(sourceOf(name))
+
 /**
  * Writes the fixture as the run's `verify/0-1/allure-results/` under `home` (the board's `stateDir()`: `E2E_HOME` is
  * `LINGTAI_HOME` for every seed) and the `commit` file the board judges freshness by, which names `HEAD`. Not an event:
@@ -55,33 +67,48 @@ export const RESULTS_FIXTURE = fileURLToPath(new URL('./fixture/', import.meta.u
  * process uses, and renamed into place, so a process that dies while copying leaves no `verify/0-1` for a taken-if to
  * mistake for the whole. **A directory that is already whole is never touched**: it is some invocation's published
  * result, and a second seed for the same ticket must leave it as it found it.
+ *
+ * With `rounds` (#1962) the three rounds `0-1`, `1-1` and `2-1` are built under one partial directory and published by one
+ * rename of `verify/` itself, so no death part-way leaves a round for a taken-if to mistake for the whole.
  */
-export const writeResults = (home: string, project: string, runId: string): Effect.Effect<string[], Error> =>
+export const writeResults = (
+  home: string,
+  project: string,
+  runId: string,
+  rounds = false,
+): Effect.Effect<string[], Error> =>
   Effect.tryPromise({
     try: async () => {
-      const dir = join(home, 'runs', project, runId, RESULTS_DIR)
-      if (resultsWritten(home, project, runId)) return await readdir(RESULTS_FIXTURE)
-      const partial = `${dir}.partial-${process.pid}`
+      const run = join(home, 'runs', project, runId)
+      const names = rounds ? [...ROUND_DIRS] : ['0-1']
+      const target = rounds ? join(run, 'verify') : join(run, RESULTS_DIR)
+      const here = await readdir(RESULTS_FIXTURE)
+      if (resultsWritten(home, project, runId, rounds)) return here
+      const partial = `${target}.partial-${process.pid}`
       try {
         await rm(partial, { recursive: true, force: true })
-        await mkdir(join(partial, 'allure-results'), { recursive: true })
-        const names = await readdir(RESULTS_FIXTURE)
-        await Promise.all(names.map((n) => copyFile(join(RESULTS_FIXTURE, n), join(partial, 'allure-results', n))))
-        await writeFile(join(partial, 'commit'), `${HEAD}\n`)
-        // Publish by rename alone, and never delete what stands at `dir`: a check that a directory is whole, followed by
+        for (const name of names) {
+          const into = rounds ? join(partial, name) : partial
+          const from = rounds ? sourceOf(name) : RESULTS_FIXTURE
+          await mkdir(join(into, 'allure-results'), { recursive: true })
+          const files = await readdir(from)
+          await Promise.all(files.map((n) => copyFile(join(from, n), join(into, 'allure-results', n))))
+          await writeFile(join(into, 'commit'), `${HEAD}\n`)
+        }
+        // Publish by rename alone, and never delete what stands at `target`: a check that a directory is whole, followed by
         // a delete, does not own it, since another invocation may publish between the two. A rename onto a directory
         // that is not empty fails, and then whoever got there first owns it.
         try {
-          await rename(partial, dir)
+          await rename(partial, target)
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code
-          if ((code === 'ENOTEMPTY' || code === 'EEXIST') && resultsWritten(home, project, runId)) return names
+          if ((code === 'ENOTEMPTY' || code === 'EEXIST') && resultsWritten(home, project, runId, rounds)) return here
           if (code === 'ENOTEMPTY' || code === 'EEXIST') {
-            throw new Error(`${dir} exists and is not whole; it was left as found, remove it by hand`)
+            throw new Error(`${target} exists and is not whole; it was left as found, remove it by hand`)
           }
           throw e
         }
-        return names
+        return here
       } finally {
         await rm(partial, { recursive: true, force: true })
       }
@@ -89,9 +116,8 @@ export const writeResults = (home: string, project: string, runId: string): Effe
     catch: toError,
   })
 
-/** Whether the run's `verify/0-1/` holds every fixture file and the `commit` file: what `writeResults` leaves, whole or not at all. */
-export const resultsWritten = (home: string, project: string, runId: string): boolean => {
-  const dir = join(home, 'runs', project, runId, RESULTS_DIR)
+/** Whether the run's `verify/0-1/` (with `rounds`, `0-1`, `1-1` and `2-1`) holds every fixture file and the `commit` file: what `writeResults` leaves, whole or not at all. */
+export const resultsWritten = (home: string, project: string, runId: string, rounds = false): boolean => {
   const there = (path: string): string[] => {
     try {
       return readdirSync(path)
@@ -99,8 +125,13 @@ export const resultsWritten = (home: string, project: string, runId: string): bo
       return []
     }
   }
-  const have = new Set(there(join(dir, 'allure-results')))
-  return readdirSync(RESULTS_FIXTURE).every((n) => have.has(n)) && existsSync(join(dir, 'commit'))
+  const names = rounds ? [...ROUND_DIRS] : ['0-1']
+  return names.every((name) => {
+    const dir = join(home, 'runs', project, runId, 'verify', name)
+    const have = new Set(there(join(dir, 'allure-results')))
+    const want = rounds ? filesOf(name) : readdirSync(RESULTS_FIXTURE)
+    return want.every((n) => have.has(n)) && existsSync(join(dir, 'commit'))
+  })
 }
 
 /** The `attempt` seed with `--results yes`: the lib's `attempt`, with the verify action and the files (#1961). */
@@ -113,6 +144,7 @@ export const attemptWithResultsSeed = (
     evidence?: string
     worktree?: string
     results?: 'yes'
+    rounds?: 'yes'
     home: string
   },
   env: SeedEnv,
@@ -150,6 +182,6 @@ export const attemptWithResultsSeed = (
     }
     // The files first, whole or not there: the events are the claim that they exist, so they are appended last, in one
     // append, and a process that dies partway leaves no events for files that are not on disk.
-    if (args.results === 'yes') yield* writeResults(args.home, args.project, claim.runId)
+    if (args.results === 'yes') yield* writeResults(args.home, args.project, claim.runId, args.rounds === 'yes')
     yield* Effect.tryPromise({ try: () => env.store.append(claim.runId, 0, events), catch: toError })
   })

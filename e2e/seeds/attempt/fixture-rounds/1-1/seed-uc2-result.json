@@ -1,0 +1,25 @@
+{
+  "uuid": "seed-uc2",
+  "historyId": "seed-uc2",
+  "name": "Adding a book raises the count",
+  "fullName": "cases/books.uc: Adding a book raises the count",
+  "status": "broken",
+  "stage": "finished",
+  "start": 300,
+  "stop": 1200,
+  "statusDetails": {},
+  "labels": [
+    {
+      "name": "suite",
+      "value": "cases/books.uc"
+    }
+  ],
+  "links": [],
+  "parameters": [
+    {
+      "name": "line",
+      "value": "19"
+    }
+  ],
+  "steps": []
+}

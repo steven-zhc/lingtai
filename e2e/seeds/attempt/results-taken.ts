@@ -8,7 +8,7 @@ import { RESULTS_DIR } from './results.ts'
 
 export type ResultsTakenEnv = TakenEnv & {
   /** Whether the run's `verify/0-1/allure-results/` is on disk; left out, only what the log says is checked. */
-  readonly hasResults?: (project: string, runId: string) => boolean
+  readonly hasResults?: (project: string, runId: string, rounds: boolean) => boolean
 }
 
 /** `attemptTaken`, and then what `--results` adds: the build logged a `verify` action exactly when asked, and the files are there. */
@@ -32,8 +32,8 @@ export const attemptTakenWithResults = (a: AttemptWithResults, env: ResultsTaken
         return yield* Effect.fail(new NotThere(`${said}, but the build ${logged ? 'logged' : 'did not log'} a verify action`))
       }
     }
-    if (a.results === 'yes' && env.hasResults !== undefined && !env.hasResults(a.project, claim.runId)) {
-      return yield* Effect.fail(new NotThere(`${said}, but the run has no whole ${RESULTS_DIR}/allure-results and commit on disk`))
+    if (a.results === 'yes' && env.hasResults !== undefined && !env.hasResults(a.project, claim.runId, a.rounds === 'yes')) {
+      return yield* Effect.fail(new NotThere(`${said}, but the run has no whole ${a.rounds === 'yes' ? 'verify/0-1, 1-1 and 2-1' : `${RESULTS_DIR}/allure-results`} and commit on disk`))
     }
     return lines
   })

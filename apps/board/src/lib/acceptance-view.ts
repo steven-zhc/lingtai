@@ -84,6 +84,8 @@ export interface AcceptanceView {
    * is the commit they ran on and `now` the attempt's head, each null where unknown.
    */
   stale: { round: number; onSha: string | null; now: string | null } | null
+  /** The `<round>-<k>` directories `verify/` listed, as read once for this view; the squares' round list starts here (#1962). */
+  listed: string[]
 }
 
 /** The 7-character short form of a commit, or null where it is unknown: `''`, null and undefined all are. */
@@ -459,7 +461,7 @@ export function useCasesOf(v: AcceptanceView): UseCaseModel[] {
 }
 
 /** The `<round>-<k>` directory's round, or null. */
-const roundOf = (dir: string): number | null => {
+export const roundOf = (dir: string): number | null => {
   const n = Number(dir.split('-')[0])
   return Number.isInteger(n) ? n : null
 }
@@ -506,4 +508,135 @@ export function useCasesNotes(v: AcceptanceView): { tone: 'hold' | 'no' | 'muted
 /** What a lightbox opens: one use case's page steps that have an image, each with its caption. */
 export function lightboxOf(m: UseCaseModel): { href: string; caption: string }[] {
   return m.rows.flatMap((r) => (r.kind === 'page' && r.href !== null ? [{ href: r.href, caption: r.caption }] : []))
+}
+
+/**
+ * One square per acceptance round on a use case's title line (#1962). Everything it says is decided here, from what the
+ * disk and the log gave: colour, title and dashed outline, never a pixel.
+ */
+export interface Square {
+  round: number
+  /** `hollow` is a use case that did not run, did not exist, or whose round could not be read: never red. */
+  state: 'green' | 'red' | 'hollow'
+  /** Results written on an earlier commit than the round's own `verify` ran on. */
+  dashed: boolean
+  title: string
+}
+
+/** What one lower round's newest execution gave, statuses only; `read` is null where nothing could be read, and `why` says so. */
+export interface RoundRead {
+  round: number
+  read: { cases: { name: string; status: string }[]; unreadable: number } | null
+  why: string
+  dashed: boolean
+}
+
+/** What the page streams in: the lower rounds' reads, or a sentence where the read itself failed. */
+export type RoundSquares = { rounds: RoundRead[] } | { problem: string }
+
+/** A `<round>-<k>` directory name's round and execution, or null for any other name (`VERIFY_ROUND`). */
+const roundDir = (name: string): { round: number; k: number } | null => {
+  const m = /^(\d+)-(\d+)$/.exec(name)
+  return m === null ? null : { round: Number(m[1]), k: Number(m[2]) }
+}
+
+/**
+ * The rounds an attempt ran acceptance in, oldest first: a listed directory, or a round the log says acceptance ran in
+ * (`logged`). A round whose directory expired is still there, so the count stays true.
+ */
+export function roundsOf(listed: readonly string[], logged: readonly number[]): number[] {
+  const all = new Set(logged)
+  for (const name of listed) {
+    const d = roundDir(name)
+    if (d !== null) all.add(d.round)
+  }
+  return [...all].sort((a, b) => a - b)
+}
+
+/** The newest execution's directory name of `round` among `listed` (the highest `k`, as `readAcceptance` picks), or null. */
+export function newestExecutionOf(listed: readonly string[], round: number): string | null {
+  let best: { name: string; k: number } | null = null
+  for (const name of listed) {
+    const d = roundDir(name)
+    if (d !== null && d.round === round && (best === null || d.k > best.k)) best = { name, k: d.k }
+  }
+  return best === null ? null : best.name
+}
+
+/**
+ * Whether a lower round's results are of an earlier commit: its newest execution recorded `recorded`, and the log says
+ * `logged` is what its `verify` ran on. Where the log says nothing it is not dashed (empty is unknown, never a guess);
+ * where the directory recorded no commit it never was this round's.
+ */
+export const staleRound = (recorded: string | null, logged: string | null): boolean =>
+  sha7(logged) === null ? false : sha7(recorded) !== sha7(logged)
+
+/** Each use case's name and which occurrence of that name it is, in order: `a#1`, `b#1`, `a#2`. Never the name alone. */
+export const nameKeys = (cases: readonly { name: string }[]): string[] => {
+  const seen = new Map<string, number>()
+  return cases.map((c) => {
+    const n = (seen.get(c.name) ?? 0) + 1
+    seen.set(c.name, n)
+    return `${c.name}#${n}`
+  })
+}
+
+const stateOf = (status: string): Square['state'] =>
+  status === 'passed' ? 'green' : status === 'failed' ? 'red' : 'hollow'
+const saysOf = (status: string): string =>
+  status === 'passed'
+    ? 'passed'
+    : status === 'failed'
+      ? 'failed'
+      : status === 'broken'
+        ? 'could not run'
+        : 'did not run'
+
+/**
+ * One use case's squares over `rounds`, oldest first. `key` is its `name#n` (`nameKeys`); `top` is the round the page
+ * already read, whose colour comes from the view and whose dashed outline is `view.stale`. A use case absent from a lower
+ * round's newest execution is hollow, *did not exist yet*, or *could not be read* where an unreadable file may have held it.
+ */
+export function squaresOf(input: {
+  key: string
+  rounds: readonly number[]
+  top: { round: number; status: string | null; dashed: boolean }
+  lower: readonly RoundRead[]
+}): Square[] {
+  const lowerOf = new Map(input.lower.map((r) => [r.round, r]))
+  return input.rounds.map((round): Square => {
+    const label = `round ${round}`
+    if (round === input.top.round) {
+      const { status, dashed } = input.top
+      const note = dashed ? ' (on an earlier commit)' : ''
+      if (status === null) return { round, state: 'hollow', dashed, title: `${label}: no result${note}` }
+      return { round, state: stateOf(status), dashed, title: `${label}: ${saysOf(status)}${note}` }
+    }
+    const r = lowerOf.get(round)
+    if (r === undefined) return { round, state: 'hollow', dashed: false, title: `${label}: results removed` }
+    if (r.read === null) return { round, state: 'hollow', dashed: false, title: `${label}: ${r.why}` }
+    const note = r.dashed ? ' (on an earlier commit)' : ''
+    const keys = nameKeys(r.read.cases)
+    const at = keys.indexOf(input.key)
+    if (at < 0) {
+      const why = r.read.unreadable > 0 ? 'could not be read' : 'did not exist yet'
+      return { round, state: 'hollow', dashed: r.dashed, title: `${label}: ${why}${note}` }
+    }
+    const status = r.read.cases[at]!.status
+    return { round, state: stateOf(status), dashed: r.dashed, title: `${label}: ${saysOf(status)}${note}` }
+  })
+}
+
+/**
+ * What the squares need of each use case the view lists, in `useCasesOf`'s order: its `name#n` and its status in the top
+ * round, which the view itself read. A use case that was red only in an earlier execution of the round has none in the newest.
+ */
+export function squareSlotsOf(v: AcceptanceView): { key: string; status: string | null }[] {
+  const now = new Set(v.cases.map((c) => c.key))
+  const all = [
+    ...v.cases.map((c) => ({ name: c.name, status: c.status as string | null })),
+    ...v.earlierRed.filter((c) => !now.has(c.key)).map((c) => ({ name: c.name, status: null as string | null })),
+  ]
+  const keys = nameKeys(all)
+  return all.map((c, i) => ({ key: keys[i]!, status: c.status }))
 }

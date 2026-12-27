@@ -1,0 +1,25 @@
+{
+  "uuid": "seed-uc3",
+  "historyId": "seed-uc3",
+  "name": "A removed book leaves the list",
+  "fullName": "cases/books.uc: A removed book leaves the list",
+  "status": "passed",
+  "stage": "finished",
+  "start": 300,
+  "stop": 1200,
+  "statusDetails": {},
+  "labels": [
+    {
+      "name": "suite",
+      "value": "cases/books.uc"
+    }
+  ],
+  "links": [],
+  "parameters": [
+    {
+      "name": "line",
+      "value": "3"
+    }
+  ],
+  "steps": []
+}
