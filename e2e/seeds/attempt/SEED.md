@@ -42,7 +42,7 @@ one partial directory and published by one rename of `verify/`. `2-1` is the `re
 first use case red, the second green, the third not written yet. `1-1` holds the third use case written above the others, so the first
 two sit on later lines, the first green and the second broken (could not run). So the use cases read: the first red, green, green;
 the second green, hollow, red; the third hollow, green, red. Rounds 0 and 1 have no `verify` action in the log, so they are drawn
-solid, never dashed. Without `rounds`, `results: yes` writes `0-1` alone, as before. `taken-if:` checks all three directories.
+solid, never dashed. The use cases are titled "Red then green" (the first), "Broken once" (the second) and "Added later" (the third); a case quotes these, and checks the squares on `/p/<project>/ticket/<ticket>/use-cases`, for example `/p/demo/ticket/1/use-cases`. Without `rounds`, `results: yes` writes `0-1` alone, as before. `taken-if:` checks all three directories.
 
 Lingtai calls `run:` and `taken-if:` with the params as environment variables and reads the last line each prints to
 stdout, one JSON object: `run:` answers `{"made": true, "message": …}`, `taken-if:` answers `{"taken": true|false,

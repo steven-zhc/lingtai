@@ -210,9 +210,9 @@ describe('the committed fixture, through the view model', () => {
 
   it('is three use cases in cases order: green, red at a check, red at a seed step', () => {
     expect(models.map((m) => [m.name, m.pill])).toEqual([
-      ['The list opens on the seven books', 'green'],
-      ['Adding a book raises the count', 'red'],
-      ['A removed book leaves the list', 'red'],
+      ['Red then green', 'green'],
+      ['Broken once', 'red'],
+      ['Added later', 'red'],
     ])
   })
 
