@@ -1,6 +1,6 @@
 # 0133 — A prompt is measured by an eval: its own builder, labelled cases, a grader, and a committed summary
 
-**Status** proposed · 2026-12-21, the code in `apps/cli` and Codex for the reviewer 2026-12-21 · not built (0.18). The discussion was a
+**Status** proposed · 2026-12-21, the code in `apps/cli` and Codex for the reviewer 2026-12-21, acceptance first 2026-12-29 · not built (0.18). The discussion was a
 session with the operator on 2026-12-21.
 
 Every model call Lingtai makes is a prompt built in code, and its tests pin the
@@ -74,14 +74,21 @@ that way.
    grades only what code cannot, and then against a written rubric. An answer
    the parser cannot read scores as a failure, and its rate is reported.
 
-5. **The first four evals.**
+5. **Acceptance is measured first, one ability at a time.** What each eval must
+   show, and what passes, is [0134](0134-cases-are-built-from-a-list-of-abilities.md) §7.
 
-   | Eval                   | Cases                                                                                                  | Grader                                                                                                                                                                    | Reported                                             |
-   | ---------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-   | `judge-acceptance-red` | real red acceptance runs, each failed line labelled `code` / `cases` / `tooling` / `flaky` by a person | code, line by line                                                                                                                                                        | per-line accuracy, confusion matrix, unreadable rate |
-   | `cases-translation`    | cases files and the lines to translate, including lines that must be refused                           | code                                                                                                                                                                      | form rate, correct-step rate, correct-refusal rate   |
-   | `seed-params`          | a seed chain and a sentence                                                                            | code: required params set, an absent optional is `""`, at most one of each one-of group, and the one the sentence names, a param naming a parent takes the parent's value | violation rate per rule                              |
-   | `review-findings`      | a ticket and a diff, half with a planted defect, half clean                                            | `parseFindings`, then a model against a rubric                                                                                                                            | recall of planted defects, false blocking rate       |
+   | Order | Eval | Cases | Grader | Reported |
+   | --- | --- | --- | --- | --- |
+   | 1 | `layout` | saved and made pages with a step, labelled pass or fail | code | misses, false alarms, elements not found, cases whose three runs differ |
+   | 2 | `seed-params` | a seed chain and a sentence | code: required params set, an absent optional is `""`, at most one of each one-of group, and the one the sentence names, a param naming a parent takes the parent's value | violation rate per rule |
+   | 3 | one for the actions, then one for each other ability that asks a model | the same | code | the same |
+   | 4 | `case-writing` | tickets, clear and unclear, labelled with their claims, abilities, slots and questions | code where the label can be compared; a claim's wording by a model against a rubric | claims missed, wrong ability, wrong slot, questions missed and questions not needed |
+   | 5 | `judge-acceptance-red` | real red acceptance runs, each failed line labelled `code` / `cases` / `tooling` / `flaky` by a person | code, line by line | per-line accuracy, confusion matrix, unreadable rate |
+
+   An ability's eval runs the whole ability, as `build` does: the page in a real
+   browser, the production prompt, then the code that decides. An eval of the cold
+   reviewer (planted defects found, clean changes blocked) is put off until after
+   0.18. There is none of the small model's translation, which 0134 removes.
 
 6. **Cases come from the log, through Lingtai, never from the database directly.**
    A real run's prompt input and what a person later decided about it is the best
@@ -94,7 +101,7 @@ that way.
    is judged.
 
 8. **A run stops at $5.** The runner adds each call's cost and stops before the
-   next call once the total would pass $5 for one run of all four. A run that
+   next call once the total would pass $5 for one run, whichever evals it was given. A run that
    stopped says so in its summary, and its scores cover only the cases it reached.
 
 9. **Out of the suites.** Evals call a model and cost money, so they are in
@@ -106,6 +113,6 @@ that way.
 ## Consequences
 
 - A prompt change can be argued with a number: the summary before and after.
-- The four evals cost a person's labelling time once; the cases are kept.
-- The other prompts (implement, fix, design, triage, discuss, verify's act, look
-  and extract, …) are not covered until each gets a folder of its own.
+- Each eval costs a person's labelling time once; the cases are kept.
+- The other prompts (implement, fix, design, triage, discuss, the cold
+  reviewer, …) are not covered until each gets a folder of its own.

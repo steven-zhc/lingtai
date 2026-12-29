@@ -1,0 +1,223 @@
+# 0134 — A case is built only from a list of abilities, each measured on its own; a model answers small questions and code decides
+
+**Status** proposed · 2026-12-29 · not built (0.18). The discussion was a session
+with the operator on 2026-12-29. Until a part of this is built, what runs is
+[0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) as it stands.
+
+| Problem | Answer |
+|---|---|
+| Cases are written unevenly and some cannot run | they are written in steps, and may use only an ability on the list |
+| A check's result cannot be trusted | each ability has its own eval cases and its own score |
+| A command line or a phone is to be tested later | the way an application is reached is named, a *surface* |
+
+This ADR says what can be verified and how cases are written.
+[0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) says how they are
+run and what a red one does. [0133](0133-a-prompt-is-measured-by-evals.md) says
+how an eval is run, recorded and paid for.
+
+## Context
+
+The cases agent writes sentences and is told *You do not choose how a step is
+run* (`packages/actions/src/acceptance-action.ts:305`). A small model then guesses
+which step each sentence means. The agent that writes a case does not know what
+can be checked.
+
+On 2026-12-29 the twelve committed `cases.steps.json` files held 244 steps, and 86
+of them (35%) were `look:`, which is recorded and never fails. The acceptance
+tooling had filed 44 bugs of its own: 29 named the runner, 9 the translation, 5 a
+seed, and 1 had no label. Some are duplicates, and not all are a prompt's fault.
+Nothing says whether a change makes the checks more accurate or less.
+
+## The flow
+
+    ticket
+      │
+    design ───── 1 list the claims → 2 choose an ability for each, and name the elements
+      │          → the design note, where the recipe declares an agent for it
+      │          a doubt that changes a result: asked here, all at once
+      │
+    implement ── the implementer  │  the cases agent: 3 fill the slots → 4 check by code
+      │
+    build ────── start the application → make the data → match the elements → run → code decides
+      │
+    result ───── passed, failed, or cannot be tested (on the ticket's page and the PR)
+
+## Decision
+
+1. **Three layers: a surface, its tools, and abilities.**
+
+   | Layer | What it is | Pages | A command line (on paper only) |
+   |---|---|---|---|
+   | Surface | how the application is reached | a browser | a terminal |
+   | Tool | one basic act, which judges nothing | open, screenshot, read text, find an element, measure, click, type | run a command, read its output and exit code, read a file, list and search a directory |
+   | Ability | a check made of tools, with a right answer and eval cases | a count, a state, an alignment | the output contains a phrase, a file was made, the exit code is right |
+
+   - It is not called an environment. That word is the recipe's, for starting the
+     application (0132 §6).
+   - Code calls the tools in a fixed order. A model does not choose the next act,
+     because then one case could take a different path on each run.
+   - Only pages are built. No code is written ahead for another surface.
+
+2. **There is one list of abilities.** An entry says what the ability can check,
+   what it cannot, the slots to fill, how it is run, and examples that are right
+   and wrong. The cases agent, the runner and the evals read the same entry. The
+   list belongs to `@lingtai/verify`, which does not know Lingtai (0132 §5).
+
+   | Ability | Finds | Decides |
+   |---|---|---|
+   | text on the page | code | code |
+   | an element's value | a model | code |
+   | a count | a model | code |
+   | a state (selected, pressed, expanded) | a model | code |
+   | a style (a colour, a size) | a model | code |
+   | layout (an alignment, equal space) | a model | code |
+   | appearance, from a screenshot | a model | a model, recorded only (§8) |
+
+   Opening a page, clicking, typing and making data are **actions**. They check
+   nothing, and they are measured too.
+
+   **An ability or an action is off until it has passed, and what is off is never
+   offered to the cases agent.** That includes every one in use on 2026-12-29: they
+   all go off first and come back one at a time. One that asks a model passes its
+   eval. One that is code alone passes its unit tests. A claim that only an ability
+   still off could check is marked *cannot be tested*, naming it.
+
+   One that passed and later fails its eval stays on until a person turns it off or
+   makes it record-only. **Nothing lowers it by itself.**
+
+   Until the list has what an ordinary case needs (open a page, make its data, click
+   and type, read the page's text), this repository's recipe declares no acceptance.
+   No case is written, none runs, and a person looks at a page that changed.
+
+3. **Cases are written in four steps.**
+   1. *List the claims.* Each thing the ticket asks to be true, with the ticket's
+      own words quoted. A claim with no quotation is not one.
+   2. *Choose an ability for each.* One that code decides comes first.
+      *Appearance* says why no other fits. A claim no ability fits is marked
+      *cannot be tested*, with the reason.
+   3. *Fill the slots*, given only the short rules of the abilities chosen. Code
+      builds the step. The sentence a person reads is kept beside it.
+   4. *Check by code.* Only an item that fails goes back, once. A second failure
+      ends as 0132 §7 says.
+
+   Steps 1 and 2 run at `design`, before any code is written. Steps 3 and 4 run at
+   `implement`, beside the implementer. Each step that asks a model asks once for
+   the whole ticket, not once for each case.
+
+   **`design` runs steps 1 and 2 for every ticket, whether or not the recipe
+   declares an agent that writes a design note.** The path is the same each time.
+   A ticket with nothing to check on a page ends step 1 with an empty list and the
+   reason.
+
+   **Steps 1 and 2 are a plugin of their own, `claims: <runtime>`, at `design`.**
+   Acceptance is then three plugins, one for each step of the pipeline it takes part
+   in:
+
+   | Plugin | Step | What it does |
+   |---|---|---|
+   | `claims` (new) | `design` | lists the claims, chooses the abilities, names the elements |
+   | `acceptance` | `implement` | writes the cases, from the claims |
+   | `verify` | `build` | runs the cases |
+
+   A recipe declares all three or none. One without the others is refused by name
+   when the recipe resolves, since each needs what the one before it made. `claims`
+   is written before the `agent:` at `design`, which reads the names it chose. A
+   recipe that declares none has no acceptance, and nothing is listed.
+
+   **The small model's translation is removed when this lands, with no old path
+   kept.** A sentence a person writes by hand, or one the cases agent says was
+   built wrongly, goes through steps 2 to 4.
+
+   A claim marked *cannot be tested* is shown on the ticket's page and in the PR.
+   It is never dropped in silence.
+
+4. **A doubt is asked about before any code is written.**
+   - Only a doubt that changes an expected result is asked: two readings, two
+     results.
+   - All questions are asked at once, those from listing the claims and those from
+     the design note together.
+   - Each has options and a recommended answer.
+   - Any other doubt the model settles itself. Its assumption is shown on the
+     ticket's page and in the PR, where a person can overrule it.
+
+   The wait is the one `design` already has (`askPerson(unclear)`, 0108). A
+   question belongs earlier still, while the ticket is being written. Once the
+   board has a page for that (0.19), this stays as the last place to ask.
+
+5. **Element names are agreed first and matched on the page later.** The cases
+   agent still never sees the new page: a case written from the page would say
+   what the page does, not what the ticket asks.
+   - *Agreed:* step 2 writes a table of the elements the ticket touches, with each
+     one's name, what it is, and where it is. The agent that writes the design note,
+     the implementer and the cases agent all work from it.
+   - *Matched:* at `build`, a step that needs one element first asks how many on
+     the page fit.
+
+   | How many fit | What happens |
+   |---|---|
+   | one | the step goes on |
+   | several | the description is unclear: it alone goes back, and the expected result may not change |
+   | none, and the name is in the table | evidence for `code` |
+   | none, and the name is not in the table | evidence for `cases` |
+
+   The last two are evidence for the judge of a red line and never its answer
+   (0108 §25), since the model may have missed the element. A count is outside
+   this table: none or several is its answer.
+
+6. **The implementer sees neither the claims nor the cases.** It is given the table
+   of names and the design note. The claims and the abilities chosen are in neither.
+   The implementer builds to the ticket, not to its exam.
+
+7. **Checking and writing are measured apart.**
+   - *Checking:* given a page and a step, is the answer right?
+   - *Writing:* given a ticket, are all the claims there, is the ability right, are
+     the slots right, and was a question asked where one was needed and only there?
+
+   **What passes.** Each eval case runs three times, and is right only if all three
+   are. A *miss* (a fault not found) and a *false alarm* (a fault that is not there)
+   are counted apart. No miss is allowed. Each ability sets its own limit for false
+   alarms; for layout it is one case. *Element not found* is reported on its own.
+
+   **The eval cases.** Some should pass and some should fail. Some are small pages
+   made for the purpose, and some are real pages that were saved. About a third are
+   held out: not looked at while a prompt is being changed, and run at the end. Every
+   miss found in real use is added.
+
+   **Layout is first**, with about 20 cases: aligned, 2 px off, a heading with
+   padding, two elements that look alike, a hidden element, a missing one. It is to
+   show that a faulty page fails, that three runs agree, and that a changed prompt
+   can be seen to be better or worse.
+
+8. **Appearance is recorded only, until a person decides otherwise.** People judge a
+   set of screenshots first, and the model's answers are compared with theirs. This
+   replaces waiting for twenty tickets with a `look:` (0132 §9).
+
+## Consequences
+
+- `design` takes longer and makes two more model calls. Each element a step needs is
+  matched once more at `build`. Neither has been measured.
+- Writing in steps makes fewer cases that are written wrongly. A ticket that is
+  understood wrongly is helped only by a question.
+- Twenty right answers show no obvious fault. They do not show that nothing will
+  ever be missed. The operator accepts that.
+
+## Not in this decision
+
+A command line or a phone; showing the cases agent the page as it was before the
+change, which would start the old application once more for each ticket and is
+looked at again if agreed names are not enough; appearance that can fail a ticket;
+writing tickets on the board (0.19).
+
+## Order of work
+
+1. Acceptance is taken out of this repository's recipe.
+2. The list of abilities, with every entry off.
+3. The eval runner, and the layout eval.
+4. What an ordinary case needs: actions, the seed's params, text on the page.
+5. The table of names, writing in four steps, asking early, and their evals.
+6. Acceptance goes back into the recipe, with the abilities that have passed.
+7. The rest, one at a time: values, counts, states, styles. Each is used by the next
+   ticket once it passes.
+8. Appearance compared with people.
+
+Tickets are opened for 2 and 3 only. The rest wait for the first score.

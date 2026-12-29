@@ -717,6 +717,10 @@ fixes the actions, their bounds and the endings that router works inside.
       went wrong: the seed's refusal in its own words, or the step the runner
       or the translation got wrong, with what it read and what it should have.
       An answer of `tooling` without that is refused as unreadable (§6).
+    - **A missing element is evidence, not a cause.** Decided and not built: where
+      nothing on the page fits an element, the judge is told whether the table
+      of names agreed at `design` has it. Named points to `code`, not named to `cases`, and the
+      judge still answers ([0134](0134-cases-are-built-from-a-list-of-abilities.md) §5).
     - **A `tooling` line is blocked from the judge's answer, and the attempt
       goes on.** Lingtai opens no ticket and writes no comment for it, in any
       project. The line is recorded as *blocked by tooling* from what the judge

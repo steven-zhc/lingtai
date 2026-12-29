@@ -54,6 +54,9 @@ event should carry, and the log is replayed on every projection rebuild.
    not yet built: `acceptance` at `design` (an agent writes the ticket's
    acceptance script; `replay: 'safe'`, since `design` is redone whole) and
    `verify` at `build` (runs that script in a declared environment).
+   [0134](0134-cases-are-built-from-a-list-of-abilities.md) adds one more, not yet
+   built: `claims` at `design` (lists what the ticket asks for and chooses how each
+   is checked).
 
    [doc/plugins/index.md](../plugins/index.md) has a page per plugin, and
    `packages/recipe/unit/plugin-pages.test.ts` fails when that table and `at`

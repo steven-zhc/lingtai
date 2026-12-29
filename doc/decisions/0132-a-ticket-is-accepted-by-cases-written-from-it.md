@@ -1,6 +1,6 @@
 # 0132 — A ticket is accepted by cases written from it at `implement` by an agent beside the implementer, run in a real browser at `build`, and judged by code
 
-**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13, optional params 2026-12-16, a seed the design names is the implementer's to change 2026-12-16, a red acceptance judged line by line 2026-12-20 · partly built (0.17.0; `name?:` and `one-of:` built 2026-12-17, the design's `seeds:` list built 2026-12-16). The discussion is
+**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13, optional params 2026-12-16, a seed the design names is the implementer's to change 2026-12-16, a red acceptance judged line by line 2026-12-20, how cases are written decided by [0134](0134-cases-are-built-from-a-list-of-abilities.md) 2026-12-29 and not built · partly built (0.17.0; `name?:` and `one-of:` built 2026-12-17, the design's `seeds:` list built 2026-12-16). The discussion is
 [design/zh/e2e-acceptance.md](../design/zh/e2e-acceptance.md), §十二 and §十三
 for the environment, the seeds and one ticket end to end; the measurements are
 [experiment 018](../experiments/018-would-an-acceptance-agent-have-caught-it.md)
@@ -53,7 +53,9 @@ supplies it as **seeds** (§12).
 
 2. **Each kind of step has one owner, and the model never decides a result.**
    The table is what the translation (§7) produces; a person or the cases agent
-   writes sentences, never these forms.
+   writes sentences, never these forms. Once [0134](0134-cases-are-built-from-a-list-of-abilities.md) is built, these
+   forms are its list of abilities and actions, and that list is where a new one is
+   added.
 
    | Step | Who | Red when |
    |---|---|---|
@@ -163,7 +165,11 @@ supplies it as **seeds** (§12).
      a `ready` not answering, or the cases not parsing. It goes
      to a person and buys no fix round (0108 §18).
 
-7. **In the attempt.**
+7. **In the attempt.** This is what runs today. [0134](0134-cases-are-built-from-a-list-of-abilities.md)
+   changes how the cases are written: the claims and their abilities are chosen at
+   `design`, a doubt is asked about there, code builds each step in place of the
+   small model's translation, and `build` matches the element names agreed at
+   `design` before a step runs. When it is built, this section is edited to say so.
    - **`implement`: two agents start together.** The `acceptance: <runtime>`
      plugin (0105 §2) is declared at `implement:` beside the implementer's
      `agent:`; at `design` it is refused by name, the refusal saying it moved.
@@ -306,10 +312,10 @@ supplies it as **seeds** (§12).
 9. **`look:` is observed before it decides.** A `look:` is what the
    translation (§7) makes of a sentence only a screenshot can answer. Each one appends
    `AcceptanceLooked` to the pass's stream — the cases, the use case, the step,
-   the verdict, the reason, the screenshot's path and `mode: observe`. After
-   twenty tickets with a `look:`, its NO answers are compared with what people
-   decided about those tickets, and this section is edited to make it a gate, or
-   not. Making it one changes `mode`, not the event.
+   the verdict, the reason, the screenshot's path and `mode: observe`. The
+   model's answers are compared with people's on a set of screenshots
+   ([0134](0134-cases-are-built-from-a-list-of-abilities.md) §8), and a person then
+   decides whether it becomes a gate. Making it one changes `mode`, not the event.
 
 10. **A run's result is written in Allure's format, and Lingtai has none of its
     own.** Each run writes `allure-results/` under
