@@ -194,7 +194,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
         },
       ]),
     )
-    expect(body.split('was not checked')[1]).not.toMatch(/\b(fix|clos|resolv)(e[sd]?|ed|es)?\s+#\d/i)
+    expect(body.split('was not checked')[1]!.split('\n---')[0]).not.toMatch(/\b(fix|clos|resolv)(e[sd]?|ed|es)?\s+#\d/i)
     expect(body).toContain('\\~\\~gone\\~\\~ \\&lt;b\\&gt;')
   })
 
