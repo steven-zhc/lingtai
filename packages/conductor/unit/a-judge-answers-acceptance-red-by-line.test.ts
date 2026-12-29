@@ -288,12 +288,9 @@ describe('each cause goes to its owner (#1825)', () => {
     expect(route(lines)).toMatchObject({ _tag: 'Selected', candidate: 'fix-lines', judged: true, lines })
   })
 
-  it('a tooling line anywhere goes to a person with every line, whatever the others say', () => {
+  it("a tooling line beside a code line is the code line's fix round, and never a person (#1989)", () => {
     const lines = [line(12, 'code'), line(15, 'tooling')]
-    const reply = route(lines)
-    expect(reply).toMatchObject({ _tag: 'Selected', candidate: 'hand-to-person', lines })
-    expect((reply as { why: string }).why).toContain('why 12')
-    expect((reply as { why: string }).why).toContain('why 15')
+    expect(route(lines)).toMatchObject({ _tag: 'Selected', candidate: 'fix-lines', lines })
   })
 
   const filed = (n: number): BlockedLine => ({
@@ -347,9 +344,9 @@ describe('each cause goes to its owner (#1825)', () => {
     expect(route(lines, spentWith({ stepRedos: 1, casesReruns: 1 }))).toMatchObject({ candidate: 'hand-to-person' })
   })
 
-  it('a tooling line that could not be filed is a person, with every line, even where the others are blocked (#1826)', () => {
+  it('a tooling line with no record is never a person for want of a filing (#1989)', () => {
     const lines = [blockedLine(12), line(15, 'tooling')]
-    expect(route(lines)).toMatchObject({ _tag: 'Selected', candidate: 'hand-to-person', lines })
+    expect(route(lines)).toMatchObject({ _tag: 'Selected', candidate: 'rerun-blocked', lines })
   })
 
   it('every line flaky runs the cases again', () => {
@@ -546,9 +543,9 @@ describe('a brief ticket lands where only a person was left for the lines (#1859
     expect(route(false, lines, spentWith({ rounds: 3 }))).toMatchObject({ candidate: 'hand-to-person' })
   })
 
-  it('a tooling line that could not be filed still stops a brief ticket for a person', () => {
+  it('a tooling line with no record is not a person for want of a filing (#1989)', () => {
     const lines = [tooling(12), tooling(15, false)]
-    expect(route(true, lines)).toMatchObject({ candidate: 'hand-to-person' })
+    expect(route(true, lines)).not.toMatchObject({ candidate: 'hand-to-person' })
   })
 
   it('a judge is never offered the landing, and a fix round on offer still goes first', () => {

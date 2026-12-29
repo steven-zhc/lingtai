@@ -1,6 +1,6 @@
 # 0108 — Failure and recovery: a rule answers first, a judge or triage names the cause and the system acts on it, and a person is the floor
 
-**Status** accepted · 2026-10-01 · amended 2026-11-13 · amended 2026-12-06: a flaky red need not have failed on the base before (§17) · amended 2026-11-18: a red base is the project's, lifted by a commit and fixed by one ticket Lingtai opens · rewritten 2026-11-17: nine named actions with one bound each, committed work kept on the branch, a step redone whole from its head, implement's five outcomes, a judge or triage answers a cause and the system acts on it, and a person only for a spent bound, an unclear requirement or a broken environment · amended 2026-11-30: Lingtai's own IO is retried by its port, by the kind of failure, within a bound (§24) · amended 2026-12-16: a red acceptance is judged line by line, as the code's, the cases', the tooling's or a flake (§25); a seed the ticket's design names may be changed by the implementer (§21)
+**Status** accepted · 2026-10-01 · amended 2026-12-29: a tooling line is blocked and files no ticket (§25) · amended 2026-11-13 · amended 2026-12-06: a flaky red need not have failed on the base before (§17) · amended 2026-11-18: a red base is the project's, lifted by a commit and fixed by one ticket Lingtai opens · rewritten 2026-11-17: nine named actions with one bound each, committed work kept on the branch, a step redone whole from its head, implement's five outcomes, a judge or triage answers a cause and the system acts on it, and a person only for a spent bound, an unclear requirement or a broken environment · amended 2026-11-30: Lingtai's own IO is retried by its port, by the kind of failure, within a bound (§24) · amended 2026-12-16: a red acceptance is judged line by line, as the code's, the cases', the tooling's or a flake (§25); a seed the ticket's design names may be changed by the implementer (§21)
 
 A failure is answered in three layers. A **rule** answers what is mechanical or
 transient, costs nothing and runs no agent. What a rule cannot answer is a
@@ -717,19 +717,21 @@ fixes the actions, their bounds and the endings that router works inside.
       went wrong: the seed's refusal in its own words, or the step the runner
       or the translation got wrong, with what it read and what it should have.
       An answer of `tooling` without that is refused as unreadable (§6).
-    - **A `tooling` line is filed, and the attempt goes on.** Lingtai looks for
-      an open `bug` ticket about the same failure first; it adds this line's
-      evidence to that one, or opens one, held (`lingtai:hold`), with the
-      evidence in its body. The line is recorded as *blocked by tooling*, with
-      the ticket's number, and counts as neither passed nor failed. Where the
-      tooling at fault is Lingtai's own (the translation, the runner) and the
-      project is not Lingtai, Lingtai opens nothing in the project: the task
-      page and the PR say plainly that it is Lingtai's issue. A seed is the
-      project's, and its ticket is opened in the project.
+    - **A `tooling` line is blocked from the judge's answer, and the attempt
+      goes on.** Lingtai opens no ticket and writes no comment for it, in any
+      project. The line is recorded as *blocked by tooling* from what the judge
+      was shown and what it quoted, and counts as neither passed nor failed.
+      The task page and the PR say which line was not checked and whose fault
+      it is: *line 12 was not checked. This is a fault in Lingtai, not in your
+      code: "<quote>"* for the translation and the runner, and *line 12 was not
+      checked: the project's seed `loan` failed: "<quote>"* for a seed (*a seed
+      of the project's* where no name is found), the same in every project,
+      Lingtai's own included. A record written before 2026-12-29 may carry a
+      ticket number, and still shows it.
     - **A ticket with blocked lines lands.** A `spec` ticket whose other lines
       are green lands as if they were all green, and the PR's body lists each
-      blocked line beside its ticket. Running a blocked line again once its
-      ticket is fixed is not decided.
+      blocked line, with whose fault it is and the tooling's own words. Running a blocked line again once its
+      fault is repaired is not decided.
     - **An agent may dispute its line.** The implementer or the cases agent
       given a line it holds is not its own declares `Disputed`, naming the line
       and why; the reason is `implementer-disagrees` or `cases-disagrees`,
@@ -821,15 +823,7 @@ What changes:
   read, expected }`, and `linesIn` refuses one whose quote is not in the output of
   the part it blames — the seed's log for a `seed`, the translated step for the
   `translation`, the failure message for the `runner` — or whose line it was not
-  shown. Each is filed (`tooling-filing.ts`): every open `bug` ticket is read, and
-  one about the same failure (this implementation's body marker, or a body that holds the same quote,
-  whitespace collapsed, and whose `Tooling part:` row — failing that, whose sentence about the quote, failing that the one part
-  the body names — is the same part; whoever filed it and however old) is commented on, otherwise one held `bug` is opened, assigned as
-  `source.assignee` says. The GitHub port repeats reads and nothing else, so the
-  filing tries the whole of search-then-write three times itself: a create that
-  landed and lost its answer is found by its marker and commented on, never opened
-  twice. Where the project is not Lingtai and the part is the translation or the
-  runner, nothing is opened and the record says *a Lingtai issue*. The line is
+  shown. The record is made from the answer and the material the judge was shown (`blockedOf`), and nothing is filed or commented (2026-12-29). The line is
   *blocked*: a `BlockedLine` names its environment, use case, the case itself (`caseKey`, a
   hash of the title and every step's sentence) and sentence, and every
   `build` after passes a red step that is exactly that (`ActionContext.blocked`;
@@ -839,11 +833,10 @@ What changes:
   `verify` passes a red whose every failing step is blocked, with an `acceptance` of
   `why: 'blocked'` that the PR lists. Every line blocked is `rerun-blocked`: the build
   once more, owed by progress and not by a count — a rerun is on offer while the lines held are at
-  least the blocked reruns taken, so each was bought by a line newly filed and any number of
-  `verify` environments can be filed — apart from `stepRedos`, and never spending the attempt's one flaky run
-  (`rerun-cases`), which blocked and `flaky` lines together still take. A filing
-  that fails after its tries leaves the line unblocked and the answer goes to a
-  person. The blocked set is the attempt's: it is folded off the routes and the split
+  least the blocked reruns taken, so each was bought by a line newly blocked and any number of
+  `verify` environments can be blocked — apart from `stepRedos`, and never spending the attempt's one flaky run
+  (`rerun-cases`), which blocked and `flaky` lines together still take. A `tooling` line
+  always carries its record, so no route sends a line to a person for want of one. The blocked set is the attempt's: it is folded off the routes and the split
   round's own visit (`AttemptState.blockedLines`), so a continuation after a stop
   passes them in its first build. A blocked rerun is spent on its own `StepRedone` (`blocked`, its ordinal), which is on the log
   before the wait, and not only on the route that is appended after the pass. Not built: the task page's own drawing of blocked
