@@ -707,3 +707,38 @@ describe('unanchoredNegatives (#1880)', () => {
     ).toEqual([])
   })
 })
+
+describe('a position is never read as text (#1985)', () => {
+  const lines = new Set([2])
+  const read = (step: string) => readTranslation({ refused: [], steps: [{ line: 2, step }] }, lines, [2])
+  it.each([
+    "check: the left edge of the ticket's title = the left edge of the logo in the bar",
+    'check: the content sits 16 pixels from the left edge and 16 pixels from the right edge of the window = "yes"',
+    'check: the horizontal rules under the ticket title and its facts (computed bottom borders) count = 1',
+    'check: the title is 16px from the logo = "x"',
+    'check: the margin of the title = "x"',
+  ])('refuses %s', (step) => {
+    const r = read(step)
+    expect(r?.steps).toEqual([])
+    expect(r?.refused[0]?.why).toMatch(/check: align/)
+  })
+  it('accepts a line of text and the two place forms', () => {
+    for (const step of [
+      'check: the line of "Upcoming Copy" does not contain "Overdue"',
+      'check: the line of "Left edge" contains "x"',
+      "check: align left of the ticket's title and the logo in the bar",
+      'check: same space left and right of the content in the window',
+    ]) {
+      expect(read(step)?.steps).toEqual([{ line: 2, step }])
+    }
+  })
+  it('refuses a look: that asks for a pixel amount', () => {
+    expect(read('look: is the content 16 pixels from the edge?')?.steps).toEqual([])
+    expect(read('look: does one line run under the title?')?.steps).toHaveLength(1)
+  })
+  it('says it in the prompts', () => {
+    expect(CASE_WRITING_RULES).toMatch(/never a number of pixels/)
+    expect(RULES).toMatch(/check: align left/)
+    expect(RULES).not.toMatch(/colour, layout/)
+  })
+})
