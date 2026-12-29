@@ -653,7 +653,7 @@ export function squareSlotsOf(v: AcceptanceView): { key: string; status: string 
  * Whether the very step a blocked line names still fails in these results (#1991): the use case by its title and, where
  * the line carries one, by its `caseKey` (a same-titled case with other words is another case); and in it the step at
  * `stepIndex` that failed or broke and whose sentence is the blocked one. Where the results have no step at that place
- * (fewer steps, or no index), any step of the case is looked at. A case whose steps are gone (results expired, rebuilt
+ * (fewer steps, or no index) in a case of the same key, any step of the case is looked at. A case whose steps are gone (results expired, rebuilt
  * from the refusal's text) is held to the failed step that text kept. A case's own status is not asked: another step of
  * it may be the one that is red now.
  */
@@ -668,8 +668,8 @@ export const stillBlocked = (
     if (c.name !== b.useCase) return false
     const wanted = b.caseKey ?? ''
     const inRange = b.stepIndex >= 0 && b.stepIndex < c.steps.length
-    // Shortened results (the index is past their steps) hash to another key by construction, so the key is not asked.
-    if (wanted !== '' && (c.steps.length === 0 || inRange)) {
+    // A case with steps is always held to the key: a shorter same-titled case is another case, not the shortened one.
+    if (wanted !== '') {
       const own = c.steps.length > 0 ? caseKeyOf(c) : (c.caseKey ?? null)
       if (own !== null && own !== wanted) return false
     }

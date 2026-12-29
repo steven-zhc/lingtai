@@ -897,9 +897,19 @@ describe('a blocked line is said only while its own step still fails (#1991)', (
     expect(stillBlocked({ useCase: 'UC', sentence: 'check: c', stepIndex: 2, caseKey: 'k1' }, rebuilt)).toBe(true)
   })
 
-  it('shortened results still fall back with the original caseKey', () => {
-    const short = [{ name: 'UC', steps: [step('check: b', 'failed')] }] as never
-    expect(stillBlocked({ useCase: 'UC', sentence: 'check: b', stepIndex: 2, caseKey: 'orig' }, short)).toBe(true)
+  it('a shorter same-titled case with another key is not the original, though the index is past its steps', () => {
+    const orig = [step('check: a', 'passed'), step('check: b', 'passed'), step('check: c', 'passed')]
+    const short = [step('check: x', 'passed'), step('check: c', 'failed')]
+    const caseKey = caseKeyOf({ name: 'UC', steps: orig as never })
+    const line = { useCase: 'UC', sentence: 'check: c', stepIndex: 2, caseKey }
+    expect(stillBlocked(line, [{ name: 'UC', steps: orig }] as never)).toBe(false)
+    expect(stillBlocked(line, [{ name: 'UC', steps: short }] as never)).toBe(false)
+    expect(
+      stillBlocked(line, [
+        { name: 'UC', steps: orig },
+        { name: 'UC', steps: short },
+      ] as never),
+    ).toBe(false)
   })
 
   it('where the results have fewer steps than the index, any step of the case is looked at', () => {
