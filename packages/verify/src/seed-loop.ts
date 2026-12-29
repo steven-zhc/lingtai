@@ -22,6 +22,7 @@ import { parseCookies } from './cookies.ts'
 import { expand } from './placeholders.ts'
 import {
   INVOCATION,
+  type GivenRan,
   type Cookie,
   type JsonSchema,
   type Model,
@@ -181,7 +182,12 @@ const asParams = (
  * The params call's whole prompt. `refused` is why the last answer was refused, when this is the ask-again: the text is
  * then the first prompt and one more paragraph, and what an eval grades is the first (no `refused`).
  */
-export const paramsPrompt = (chain: readonly SeedEntry[], sentence: string, refused?: string): string =>
+export const paramsPrompt = (
+  chain: readonly SeedEntry[],
+  sentence: string,
+  refused?: string,
+  before: readonly GivenRan[] = [],
+): string =>
   [
     `You choose the params for a chain of seeds, from one sentence. A seed is instructions for making one kind of state; the seeds are listed parents first and each is run in that order with the params you choose here.`,
     `Answer with an object keyed by seed name, each an object of the params that seed declares, every value a string.`,
@@ -197,6 +203,20 @@ export const paramsPrompt = (chain: readonly SeedEntry[], sentence: string, refu
       const groups = s.oneOf.map((g) => `  One of: ${g.join(', ')}`)
       return `Seed: ${s.name} — ${s.description}\n${params.length === 0 ? '  (no params)' : `  Params:\n${[...params, ...groups].join('\n')}`}`
     }),
+    ...(before.length === 0
+      ? []
+      : [
+          [
+            `These given lines of the same use case ran before this one:`,
+            ...before.map(
+              (b) =>
+                `- ${b.seed} — ${b.sentence}\n${Object.entries(b.params)
+                  .map(([seed, p]) => `  ${seed}: ${paramsText(p)}`)
+                  .join('\n')}`,
+            ),
+            `A seed of this chain that one of them made keeps the params it was made with, unless the sentence asks for another one.`,
+          ].join('\n'),
+        ]),
     `The sentence: ${sentence}`,
     ...(refused === undefined
       ? []
@@ -230,7 +250,7 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
     return loaded
   })
 
-  return (name: string, sentence: string) =>
+  return (name: string, sentence: string, before: readonly GivenRan[] = []) =>
     Effect.gen(function* () {
       const n = (lines += 1)
       const invocation = `${portId}-${n}`
@@ -263,6 +283,7 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
       const read = yield* load
       deps.log(`\n=== given: ${name} ${expand(sentence, deps.vars)}\n${INVOCATION}${invocation}\n`)
       if (deps.tcp) deps.log(`${TCP_SENTENCE}\n`)
+      for (const b of before) deps.log(`before: ${b.seed} (${Object.keys(b.params).join(', ')})\n`)
       if ('failed' in read) return yield* refuse(`the seeds could not be read: ${read.failed}`)
       const named = read.seeds.find((s) => s.name === name)
       if (named === undefined) {
@@ -290,7 +311,7 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
       for (let attempt = 1; ; attempt++) {
         const t0 = now()
         const chosen = yield* deps.model.ask({
-          prompt: paramsPrompt(chain, expanded, refused),
+          prompt: paramsPrompt(chain, expanded, refused, before),
           schema: paramsSchema(chain),
           model: deps.seedModel,
           signal: deps.signal,
@@ -455,6 +476,11 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
         deps.report?.({ kind: 'took', seed: lowest.name })
       }
       return {
+        ran: {
+          seed: name,
+          sentence: expanded,
+          params: Object.fromEntries(chain.map((s) => [s.name, paramsOf(s)])),
+        },
         note: deps.tcp ? TCP_SENTENCE : null,
         cookies,
         takenWhen:

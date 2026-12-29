@@ -15,6 +15,7 @@ import {
   type ModelAnswer,
   type Page,
   type PageAction,
+  type GivenRan,
   type Rect,
   type Seed,
   type Spent,
@@ -480,13 +481,15 @@ function runSteps(
         }
       })
 
+    // The `given:` lines of this use case that took, for the next line's params call.
+    const ran: GivenRan[] = []
     const doStep = (step: Step): Effect.Effect<Done> =>
       Effect.gen(function* () {
         switch (step.kind) {
           case 'given': {
             if (deps.seed === undefined) return broken('no seed declared')
             // Only a seed that was tried and did not take is red; a seed that was not tried is broken (#1699).
-            const seeded = yield* deps.seed(step.seed, step.sentence).pipe(Effect.result)
+            const seeded = yield* deps.seed(step.seed, step.sentence, [...ran]).pipe(Effect.result)
             if (seeded._tag === 'Failure') {
               return seeded.failure._tag === 'SeedNotTaken'
                 ? fail(seeded.failure.message)
@@ -535,6 +538,7 @@ function runSteps(
               }
               takenWhen.took?.()
             }
+            if (seeded.success.ran !== undefined) ran.push(seeded.success.ran)
             return note === null ? ok : { status: 'passed', message: note }
           }
           case 'open': {

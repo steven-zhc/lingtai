@@ -62,4 +62,19 @@ describe('paramsPrompt', () => {
       `${first}\n\nYour last answer was refused: two set. Answer again, setting at most one param of each one-of group.`,
     )
   })
+  it('with earlier given: lines, one paragraph sits after the seed blocks and before the sentence', () => {
+    const first = paramsPrompt(chain, 'a thing')
+    const before = [{ seed: 'b', sentence: 'the first thing', params: { a: { x: '1' }, b: {} } }]
+    const withBefore = paramsPrompt(chain, 'a thing', undefined, before)
+    expect(paramsPrompt(chain, 'a thing', undefined, [])).toBe(first)
+    expect(withBefore).toBe(
+      first.replace(
+        '\n\nThe sentence: a thing',
+        `\n\nThese given lines of the same use case ran before this one:\n- b — the first thing\n  a: x="1"\n  b: (none)\nA seed of this chain that one of them made keeps the params it was made with, unless the sentence asks for another one.\n\nThe sentence: a thing`,
+      ),
+    )
+    expect(paramsPrompt(chain, 'a thing', 'two set', before)).toBe(
+      `${withBefore}\n\nYour last answer was refused: two set. Answer again, setting at most one param of each one-of group.`,
+    )
+  })
 })
