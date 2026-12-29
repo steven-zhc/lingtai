@@ -12,7 +12,7 @@ import { stateDir } from '@lingtai/env'
 import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
-import { type Browser, type Page, PageError } from './ports.ts'
+import { type AriaState, type Browser, type Page, PageError } from './ports.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
 
 type Pw = typeof import('playwright-core')
@@ -36,6 +36,18 @@ export interface ElementFacts {
   /** What each selected option of a `<select>` shows: its `label` attribute if it has one, else its text. */
   readonly selected: readonly string[]
   readonly text: string
+  /**
+   * The raw ARIA state attributes of the element itself, then its ancestors inside the same control (nearest first, up to
+   * and including the first control), then its descendants that are not inside a nested control, in document order; each value null when absent.
+   */
+  readonly aria: readonly AriaAttrs[]
+}
+
+export interface AriaAttrs {
+  readonly current: string | null
+  readonly selected: string | null
+  readonly pressed: string | null
+  readonly expanded: string | null
 }
 
 const TEXT_INPUTS = new Set(['text', 'search', 'email', 'number', 'url', 'tel', 'password'])
@@ -51,6 +63,31 @@ const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts>
         checked?: unknown
         selectedOptions?: ArrayLike<{ label: string }>
       }
+      const read = (n: typeof el): Record<string, string | null> => ({
+        current: n.getAttribute('aria-current'),
+        selected: n.getAttribute('aria-selected'),
+        pressed: n.getAttribute('aria-pressed'),
+        expanded: n.getAttribute('aria-expanded'),
+      })
+      // A role that only strips or leaves semantics (presentation, none, generic) does not make a control.
+      const isControl = (n: typeof el) => {
+        if (['button', 'a', 'input', 'select', 'textarea', 'summary'].includes(n.tagName.toLowerCase())) return true
+        const role = (n.getAttribute('role') ?? '').trim().split(/\s+/)[0] ?? ''
+        return role !== '' && !['presentation', 'none', 'generic'].includes(role)
+      }
+      const aria = [read(el)]
+      if (!isControl(el)) {
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          aria.push(read(p))
+          if (isControl(p)) break
+        }
+      }
+      // A descendant counts only when no control (itself included) stands between it and the element.
+      const sameControl = (d: typeof el) => {
+        for (let n: typeof el | null = d; n && n !== el; n = n.parentElement) if (isControl(n)) return false
+        return true
+      }
+      for (const d of Array.from(el.querySelectorAll('*')).filter(sameControl)) aria.push(read(d))
       return {
         tag: el.tagName.toLowerCase(),
         type: typeof e.type === 'string' ? e.type : '',
@@ -58,6 +95,7 @@ const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts>
         checked: e.checked === true,
         selected: el.tagName === 'SELECT' ? Array.from(e.selectedOptions ?? []).map((o) => o.label) : [],
         text: el.textContent ?? '',
+        aria: aria as unknown as ElementFacts['aria'],
       }
     },
     undefined,
@@ -65,12 +103,36 @@ const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts>
   )
 
 /** What an element shows, by its kind; `state` says the text is a state, to be matched whole. */
-export function shownOf(f: ElementFacts): { text: string; state: boolean } {
-  if (f.tag === 'textarea' || (f.tag === 'input' && TEXT_INPUTS.has(f.type))) return { text: f.value, state: false }
-  if (f.tag === 'select') return { text: f.selected.join(', '), state: false }
+export function shownOf(f: ElementFacts): { text: string; state: boolean; aria: AriaState | null } {
+  if (f.tag === 'textarea' || (f.tag === 'input' && TEXT_INPUTS.has(f.type)))
+    return { text: f.value, state: false, aria: null }
+  if (f.tag === 'select') return { text: f.selected.join(', '), state: false, aria: null }
   if (f.tag === 'input' && (f.type === 'checkbox' || f.type === 'radio'))
-    return { text: f.checked ? 'checked' : 'not checked', state: true }
-  return { text: f.text, state: false }
+    return { text: f.checked ? 'checked' : 'not checked', state: true, aria: null }
+  return { text: f.text, state: false, aria: ariaStateOf(f.aria) }
+}
+
+/**
+ * The state the page declares. Each family is answered by the nearest record (the element, its ancestors inside the control,
+ * then its descendants) that declares that family, so an attribute of another family never hides it. `aria-current` other
+ * than `false` or empty, and `aria-selected="true"`, are selected; an empty `aria-current` is false (WAI-ARIA: an empty
+ * value takes the default). An absent attribute is never a negative.
+ */
+export function ariaStateOf(records: readonly AriaAttrs[]): AriaState {
+  const out: AriaState = {}
+  const sel = records.find((a) => a.current !== null || a.selected !== null)
+  if (sel) {
+    const cur = sel.current !== null && sel.current !== '' && sel.current !== 'false'
+    out.selected = cur || sel.selected === 'true' ? 'selected' : 'not selected'
+  }
+  const pressed = records.find((a) => a.pressed !== null)?.pressed
+  if (pressed === 'true') out.pressed = 'pressed'
+  else if (pressed === 'false') out.pressed = 'not pressed'
+  else if (pressed === 'mixed') out.pressed = 'mixed'
+  const expanded = records.find((a) => a.expanded !== null)?.expanded
+  if (expanded === 'true') out.expanded = 'expanded'
+  else if (expanded === 'false') out.expanded = 'collapsed'
+  return out
 }
 
 type Ref = { getByRef(ref: string): ReturnType<PwPage['locator']> }
@@ -249,8 +311,8 @@ function adapt(first: PwPage): Page {
         const loc = locate(ref)
         const facts = yield* pw(() => elementFacts(loc))
         const href = yield* pw(() => loc.getAttribute('href', { timeout: 2000 })).pipe(Effect.orElseSucceed(() => null))
-        const { text, state } = shownOf(facts)
-        return { text: norm(text), href: href ?? '', state }
+        const { text, state, aria } = shownOf(facts)
+        return { text: norm(text), href: href ?? '', state, aria }
       }),
     act: (ref, action, value) =>
       Effect.gen(function* () {

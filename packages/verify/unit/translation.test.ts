@@ -232,7 +232,7 @@ function runResolved(cases: string, entries: StepEntry[], answers: ModelAnswer[]
     snapshot: () => Effect.succeed(SNAP),
     url: () => 'http://x/b',
     text: () => Effect.succeed(''),
-    shown: () => Effect.succeed({ text: 'Due next week', href: '', state: false }),
+    shown: () => Effect.succeed({ text: 'Due next week', href: '', state: false, aria: {} }),
     act: () => Effect.succeed(null),
     screenshot: () => Effect.succeed(new Uint8Array([1])),
     addCookies: () => Effect.void,
@@ -418,6 +418,16 @@ describe('the translation rules', () => {
   it('say a checkbox or radio button is read as checked or not checked', () => {
     expect(RULES).toContain('`checked` or `not checked`')
   })
+  it('name the state words, and the form check accepts them quoted or not (#1984)', () => {
+    for (const w of ['selected', 'not selected', 'pressed', 'not pressed', 'expanded', 'collapsed']) {
+      expect(RULES).toContain(`\`${w}\``)
+      expect(parseStep(1, 'check', `the chip = ${w}`)).toMatchObject({ step: { expected: w } })
+    }
+    expect(parseStep(1, 'check', 'the chip = "Selected"')).toMatchObject({
+      step: { expected: 'Selected', quoted: true },
+    })
+    expect(parseStep(1, 'check', 'the chip = selected')).not.toHaveProperty('step.quoted')
+  })
 })
 
 describe('a sentence that says several things (#1834)', () => {
@@ -584,7 +594,7 @@ describe('!= (#1834)', () => {
 
   it('a check and a style check parse with !=, and an expected value holding = is the value', () => {
     expect(parseStep(1, 'check', 'the badge != "Overdue"')).toEqual({
-      step: { kind: 'check', line: 1, description: 'the badge', op: '!=', expected: 'Overdue' },
+      step: { kind: 'check', line: 1, description: 'the badge', op: '!=', expected: 'Overdue', quoted: true },
     })
     expect(parseStep(1, 'check', 'the field != "a = b"')).toMatchObject({
       step: { op: '!=', expected: 'a = b' },

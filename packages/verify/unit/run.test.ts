@@ -21,12 +21,13 @@ import {
   parseCases,
   runCases,
 } from '../src/index.ts'
+import type { AriaState } from '../src/ports.ts'
 import { ACT_SYSTEM, EXTRACT_SYSTEM, resolveOpen } from '../src/run.ts'
 
 const SNAP = '- heading "Merged" [ref=e1]\n- link "PR 2" [ref=e2]\n- link "PR 1" [ref=e3]'
 
 interface PageOpts {
-  elements?: Record<string, { text: string; href?: string; state?: boolean }>
+  elements?: Record<string, { text: string; href?: string; state?: boolean; aria?: AriaState | null }>
   url?: string
   gotoFails?: string
   gotoUnsettled?: boolean
@@ -74,7 +75,12 @@ function fakePage(opts: PageOpts = {}) {
       const el = opts.elements?.[ref]
       return el === undefined
         ? Effect.fail(new PageError({ message: 'no such element' }))
-        : Effect.succeed({ text: el.text, href: el.href ?? '', state: el.state ?? false })
+        : Effect.succeed({
+            text: el.text,
+            href: el.href ?? '',
+            state: el.state ?? false,
+            aria: el.aria === undefined ? {} : el.aria,
+          })
     },
     act: (ref, action, value) => {
       log.push(`act ${action} ${ref} ${value}`)
@@ -1163,6 +1169,50 @@ describe('check: on a form field', () => {
     expect(bad.summary.results[0]!.steps[1]!.message).toMatch(/^provenance:/)
     const good = await run(eq('not checked'), { page: { elements: el }, answers: read('not checked') })
     expect(good.summary.results[0]!.status).toBe('passed')
+  })
+  describe('a state the page declares (#1984)', () => {
+    const state = (word: string, quoted = false) =>
+      `## a\n- do: open /x\n- check: the chip = ${quoted ? `"${word}"` : word}`
+    const chip = (aria: AriaState, text = 'Use cases') => ({ page: { elements: { e1: { text, aria } } } })
+    const status = async (md: string, aria: AriaState, text?: string) =>
+      (await run(md, { ...chip(aria, text), answers: read(text ?? 'Use cases') })).summary.results[0]!.steps[1]!
+    it('= selected passes on a selected element and fails on an unselected one, whatever label the model read', async () => {
+      expect((await status(state('selected'), { selected: 'selected' })).status).toBe('passed')
+      expect((await status(state('selected'), { selected: 'not selected' })).status).toBe('failed')
+    })
+    it('= not selected is the reverse, and each fails against the other state', async () => {
+      expect((await status(state('not selected'), { selected: 'not selected' })).status).toBe('passed')
+      const s = await status(state('not selected'), { selected: 'selected' })
+      expect(s.status).toBe('failed')
+      expect(s.message).toMatch(/got "selected"/)
+    })
+    it('pressed and expanded are read the same way', async () => {
+      expect((await status(state('pressed'), { pressed: 'pressed' })).status).toBe('passed')
+      expect((await status(state('collapsed'), { expanded: 'expanded' })).status).toBe('failed')
+      expect((await status(state('expanded'), { expanded: 'expanded' })).status).toBe('passed')
+    })
+    it('an element declaring none fails by name and is not read as not selected', async () => {
+      const s = await status(state('not selected'), {})
+      expect(s.status).toBe('failed')
+      expect(s.message).toMatch(/declares no selected state/)
+    })
+    it('a native element (aria null) and an inherited key stay text checks', async () => {
+      const md = (w: string) => `## a\n- do: open /x\n- check: the box = ${w}`
+      const r = async (w: string, text: string) =>
+        (
+          await run(md(w), {
+            page: { elements: { e1: { text, aria: null } } },
+            answers: read(text),
+          })
+        ).summary.results[0]!.steps[1]!
+      expect((await r('Selected', 'Selected')).status).toBe('passed')
+      const c = await status(md('constructor').replace('the box', 'the chip'), {}, 'constructor')
+      expect(c.status).toBe('passed')
+      expect((await status(md('__proto__').replace('the box', 'the chip'), {}, '__proto__')).status).toBe('passed')
+    })
+    it('a quoted state word is page text', async () => {
+      expect((await status(state('Selected', true), {}, 'Selected')).status).toBe('passed')
+    })
   })
   it('the extract prompt names a checkbox or radio button as checked or not checked', () => {
     expect(EXTRACT_SYSTEM).toContain('`checked` or `not checked` for a checkbox or radio button')
