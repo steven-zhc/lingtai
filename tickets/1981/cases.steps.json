@@ -1,0 +1,107 @@
+[
+  {
+    "hash": "e0b902c3b051950d7d72328d2c74d6b7736a411f8ae842b8ec3b26366afb2ee1",
+    "sentence": "Open /p/demo/ticket/1/use-cases.",
+    "step": "do: open /p/demo/ticket/1/use-cases"
+  },
+  {
+    "hash": "3d3899f9e4178f021541e1259a466655e957f9f137ea0672a34821d242e10512",
+    "sentence": "Click the first step screenshot thumbnail.",
+    "step": "do: click the first step screenshot thumbnail"
+  },
+  {
+    "hash": "9f6d812312077fe26152443ada3641076084dfd4146e19b548383370e1dcaca8",
+    "sentence": "Check that the number of screenshot overlays shown over the \"Use cases\" view is 1.",
+    "step": "check: the screenshot overlays shown over the \"Use cases\" view count = 1"
+  },
+  {
+    "hash": "a75827d0d1c5a64341da521032b355aa26d79c43e9d4100e83ad400bcf2e3c2b",
+    "sentence": "Check that the number of buttons named \"close\" in the screenshot overlay is 1.",
+    "step": "check: the buttons named \"close\" in the screenshot overlay count = 1"
+  },
+  {
+    "hash": "ae6302d67742f744cb401bc012f6db4475c4da17a4be64be02d1c9f9b8f67678",
+    "sentence": "Look at the button named \"close\": does it look like an obvious button, with its own solid background and border rather than a bare × glyph?",
+    "step": "look: Does the button named \"close\" look like an obvious button, with its own solid background and border rather than a bare × glyph?"
+  },
+  {
+    "hash": "d9a8ca410cdb4da11493ea8f17c14623071aef19be5efecaf2fe6fdb49126269",
+    "sentence": "Look at where the button named \"close\" sits: is it at the top right of the screenshot, rather than in the far corner of the window?",
+    "step": "look: Is the button named \"close\" at the top right of the screenshot, rather than in the far corner of the window?"
+  },
+  {
+    "hash": "51f23710909137a95fc4438699d41cbe4af3b8876bf2c30ec38b122eebd9644b",
+    "sentence": "Click the button named \"close\" in the screenshot overlay.",
+    "step": "do: click the button named \"close\" in the screenshot overlay"
+  },
+  {
+    "hash": "50adbc5008dc920c71b30b4c3af61f8f99ba11f6031e2eff2bd70e2b504a1dcb",
+    "sentence": "Check that the number of screenshot overlays shown is 0.",
+    "step": "check: the screenshot overlays shown count = 0"
+  },
+  {
+    "hash": "7eacf812ce76c9b169a1d8ea21a0345c40efbe98f437996dff2d4f4b8bc09d3f",
+    "sentence": "Check that the number of screenshot overlays shown is 1.",
+    "step": "check: the screenshot overlays shown count = 1"
+  },
+  {
+    "hash": "526de4849282c3f81c0b91b00d3fc6c257a4e7cb7e085931da71d2cfe8a0da2e",
+    "sentence": "Press the Escape key.",
+    "step": "do: Escape"
+  },
+  {
+    "hash": "b7104dc6571b514557e36793d732c70449a8b1d5aa019df1a1c920fcdc8eeb3e",
+    "sentence": "Click the dark backdrop near the bottom left corner of the window.",
+    "step": "do: click the dark backdrop near the bottom left corner of the window"
+  },
+  {
+    "hash": "82c814683d3ba01b5f88227936ee62ab843eb14a14de3f20ba56b7d9c2ac9eb8",
+    "sentence": "Press the Enter key.",
+    "step": "do: Enter"
+  },
+  {
+    "hash": "47f448c04d5124f30f9aca5399a0084d82250066da94e2cad48145fce897f82d",
+    "sentence": "Press the right arrow key.",
+    "step": "do: ArrowRight"
+  },
+  {
+    "hash": "204ae28a138edff1b57cf154078e5586126ca399e74b8db3d5ae200b38242adf",
+    "sentence": "Look at the screenshot overlay: does its image or caption show a screenshot other than the first one?",
+    "step": "look: Does the screenshot overlay's image or caption show a screenshot other than the first one?"
+  },
+  {
+    "hash": "513434b4f83a9782ba153dd822dee02ae424146770cc0778f46e4f48f0689a54",
+    "sentence": "Press the left arrow key.",
+    "step": "do: ArrowLeft"
+  },
+  {
+    "hash": "72861a81b0af3912296a5a8952e730a8865605d8c4e56a744ca53d121217123a",
+    "sentence": "Look at the screenshot overlay: does its image or caption show the first screenshot again?",
+    "step": "look: Does the screenshot overlay's image or caption show the first screenshot again?"
+  },
+  {
+    "hash": "7763e717874c62832bd37beabad7e6b8a6f416dea9ee109b9c67efabcfe8a588",
+    "sentence": "Open /p/demo/ticket/1/use-cases in a window 800×500.",
+    "step": "do: open /p/demo/ticket/1/use-cases at 800×500"
+  },
+  {
+    "hash": "6f5b6956806ad120b70c05a9291999a7d7ddf36cf5a7962174f4466e87674329",
+    "sentence": "Look at the button named \"close\": is it wholly on screen at the screenshot's top right?",
+    "step": "look: Is the button named \"close\" wholly on screen at the screenshot's top right?"
+  },
+  {
+    "hash": "c02777543b633e955ec01e5a2247efb1beaa35aa290fa33cfd503a3a2103c8b9",
+    "sentence": "Look at the caption of the screenshot overlay: is it fully clear of the button named \"close\"?",
+    "step": "look: Is the caption of the screenshot overlay fully clear of the button named \"close\"?"
+  },
+  {
+    "hash": "1aebec6ef6e4a51cd9da75fa1cc35cf0c6f3e3cadf57cd9faafc9b58e3f2290d",
+    "sentence": "Look at the button named \"close\" against what is behind it: is it readable and distinct, including over any white or light part of the screenshot?",
+    "step": "look: Is the button named \"close\" readable and distinct against what is behind it, including over any white or light part of the screenshot?"
+  },
+  {
+    "hash": "3b93662df3667f32570943f06795377333cae3abc3a71c8feb4f1846ba10c41e",
+    "sentence": "Open /p/demo/ticket/1/use-cases in a window 400×800.",
+    "step": "do: open /p/demo/ticket/1/use-cases at 400×800"
+  }
+]
