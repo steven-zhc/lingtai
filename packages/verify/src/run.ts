@@ -133,6 +133,24 @@ export interface RunSummary {
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim()
 
+const STATE_FAMILY: Record<string, 'selected' | 'pressed' | 'expanded'> = {
+  selected: 'selected',
+  'not selected': 'selected',
+  pressed: 'pressed',
+  'not pressed': 'pressed',
+  expanded: 'expanded',
+  collapsed: 'expanded',
+}
+
+/**
+ * Which ARIA state a check reads (#1984): `=` or `!=` against one of the state words, written unquoted. A quoted word is
+ * the text on the page, and stays text.
+ */
+export function stateFamily(step: Extract<Step, { kind: 'check' }>): 'selected' | 'pressed' | 'expanded' | null {
+  if ((step.op !== '=' && step.op !== '!=') || step.quoted) return null
+  return STATE_FAMILY[step.expected.trim().replace(/\s+/g, ' ').toLowerCase()] ?? null
+}
+
 export function compare(op: CheckOp, actual: string, expected: string): boolean {
   const a = norm(actual)
   switch (op) {
@@ -659,6 +677,24 @@ function runSteps(
             const el = yield* page.shown(read.ref).pipe(Effect.result)
             if (el._tag === 'Failure') {
               last = fail(`ref ${read.ref}: ${el.failure.message}`)
+              continue
+            }
+            const family = stateFamily(step)
+            if (family !== null && !el.success.state) {
+              // The model only named the element: code reads the state the page declares and compares that.
+              const declared = el.success.aria[family]
+              if (declared === undefined) {
+                last = failReading(
+                  `ref ${read.ref} declares no ${family} state`,
+                  snapshotLine(snapshot.success, read.ref),
+                )
+                continue
+              }
+              if (compare(step.op, declared, norm(step.expected).toLowerCase())) return ok
+              last = failReading(
+                `got "${declared}", want ${step.op} "${step.expected}"`,
+                snapshotLine(snapshot.success, read.ref),
+              )
               continue
             }
             const text = norm(el.success.text)

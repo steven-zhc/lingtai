@@ -506,6 +506,9 @@ Rules:
   \`matches\` or \`count =\` name a thing on the page instead. The address is a subject only when the sentence names it (the address, the URL).
 - A ticked or unticked checkbox or radio button is read as \`checked\` or \`not checked\`: "the remember-me box is ticked" is
   \`check: the remember-me box = checked\`.
+- A tab, chip, button or option that is selected, pressed or expanded is read from the page's own state, as one of
+  \`selected\`, \`not selected\`, \`pressed\`, \`not pressed\`, \`expanded\` or \`collapsed\`: "the first chip is selected" is
+  \`check: the first chip = selected\`. A state word the sentence quotes is text on the page and is written quoted.
 - A sentence about how the page LOOKS (colour, layout, whether something is muted) is a \`look:\`. A use case made only of
   \`look:\` steps is fine.
 - A sentence that says several things joined by "and" is split into one step per assertion, and each part may be any form:
