@@ -18,7 +18,7 @@
 - Check that the number of screenshot overlays shown is 0.
 - Click the first step screenshot thumbnail.
 - Check that the number of screenshot overlays shown is 1.
-- Click the dark backdrop near the bottom left corner of the window.
+- Click the screenshot overlay dialog near its bottom left corner, on its empty area outside the image and the caption.
 - Check that the number of screenshot overlays shown is 0.
 
 ## UC3: The close button is used with the keyboard alone

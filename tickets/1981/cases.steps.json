@@ -50,9 +50,9 @@
     "step": "do: Escape"
   },
   {
-    "hash": "b7104dc6571b514557e36793d732c70449a8b1d5aa019df1a1c920fcdc8eeb3e",
-    "sentence": "Click the dark backdrop near the bottom left corner of the window.",
-    "step": "do: click the dark backdrop near the bottom left corner of the window"
+    "hash": "709cfff306352f7e4be35ed6b84d2a854a8c3c5028c90a18e11f637dc5b76279",
+    "sentence": "Click the screenshot overlay dialog near its bottom left corner, on its empty area outside the image and the caption.",
+    "step": "do: click the screenshot overlay dialog near its bottom left corner, on its empty area outside the image and the caption"
   },
   {
     "hash": "82c814683d3ba01b5f88227936ee62ab843eb14a14de3f20ba56b7d9c2ac9eb8",
