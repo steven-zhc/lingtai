@@ -153,6 +153,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
       ]),
     )
     expect(body).toContain('"bad \\`tick\\` and \\*star\\* second"')
+    expect(body).toContain('[Report it to Lingtai](https://github.com/steven-zhc/lingtai/issues/new?template=bug.yml&')
   })
 
   it('a quote cannot close an issue, strike text through or decode an entity (#1989)', () => {

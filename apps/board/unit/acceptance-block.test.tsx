@@ -1,10 +1,17 @@
 import { evidenceOfRed, headMovedSinceBuild } from '@lingtai/domain'
+import { caseKeyOf } from '@lingtai/domain'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { StepRows } from '../src/app/evidence.tsx'
 import { readAcceptance, resultsExist } from '../src/lib/acceptance-read.ts'
-import { acceptanceLine, currentBuildVerdicts, onThisCommit, parseResult } from '../src/lib/acceptance-view.ts'
+import {
+  acceptanceLine,
+  currentBuildVerdicts,
+  onThisCommit,
+  parseResult,
+  stillBlocked,
+} from '../src/lib/acceptance-view.ts'
 import type { VerifyIo } from '../src/lib/verify-files.ts'
 
 const RUN = 'pass-0123abcd-0123-4abc-8def-0123456789ab'
@@ -806,5 +813,108 @@ describe('the two about-an-earlier-commit lines (#1849)', () => {
       <StepRows verdicts={[fresh, stale('review:old', FULL, 'old text')]} progress={null} />,
     )
     expect(out).toContain('review:old, about an earlier commit, e92ea5d:')
+  })
+})
+
+describe("the build row says the lines read as the tooling's, with a way to report them (#1991)", () => {
+  const progress = { steps: [{ step: 'build', state: 'failed' }] } as never
+  it("opens the bug form in a new tab for Lingtai's fault and has no anchor for a seed", () => {
+    const html = renderToStaticMarkup(
+      <StepRows
+        verdicts={[]}
+        progress={progress}
+        acceptanceProblem="x"
+        blocked={[
+          {
+            words: 'line 3 was not checked. This is a fault in Lingtai',
+            link: 'https://github.com/steven-zhc/lingtai/issues/new?template=bug.yml&title=t',
+          },
+          { words: "line 4 was not checked: a seed of the project's failed", link: null },
+        ]}
+      />,
+    )
+    expect(html).toContain('line 3 was not checked')
+    expect(html).toMatch(
+      /<a href="https:\/\/github\.com\/steven-zhc\/lingtai\/issues\/new\?template=bug\.yml&amp;title=t" target="_blank" rel="noreferrer">Report it to Lingtai<\/a>/,
+    )
+    expect(html.match(/Report it to Lingtai/g)).toHaveLength(1)
+  })
+})
+
+describe('a blocked line is said only while its own step still fails (#1991)', () => {
+  const step = (name: string, status: string) => ({ name, status }) as never
+  const cases = [
+    {
+      name: 'UC',
+      steps: [step('check: a', 'passed'), step('check: b', 'failed'), step('check: c', 'failed')],
+    },
+  ] as never
+  it('line 12 now passes while line 14 still fails: only 14 stays, though the case is failed', () => {
+    expect(stillBlocked({ useCase: 'UC', sentence: 'check: b', stepIndex: 1 }, cases)).toBe(true)
+    expect(stillBlocked({ useCase: 'UC', sentence: 'check: a', stepIndex: 0 }, cases)).toBe(false)
+    expect(stillBlocked({ useCase: 'Other', sentence: 'check: b', stepIndex: 1 }, cases)).toBe(false)
+  })
+
+  it('a same-titled, same-worded case of other steps is not this case, though its step at the index fails', () => {
+    const mine = [step('check: a', 'passed'), step('check: b', 'failed')]
+    const twin = [step('check: a', 'failed'), step('check: b', 'failed'), step('check: c', 'passed')]
+    const caseKey = caseKeyOf({ name: 'UC', steps: mine as never })
+    const line = { useCase: 'UC', sentence: 'check: b', stepIndex: 1, caseKey }
+    expect(stillBlocked(line, [{ name: 'UC', steps: twin }] as never)).toBe(false)
+    expect(
+      stillBlocked(line, [
+        { name: 'UC', steps: twin },
+        { name: 'UC', steps: mine },
+      ] as never),
+    ).toBe(true)
+    const passed = { ...line, sentence: 'check: a', stepIndex: 0, caseKey }
+    expect(
+      stillBlocked(passed, [
+        { name: 'UC', steps: twin },
+        { name: 'UC', steps: mine },
+      ] as never),
+    ).toBe(false)
+  })
+
+  it('a case rebuilt from the refusal (no steps) is still blocked by the failed step it kept', () => {
+    const rebuilt = [{ name: 'UC', steps: [], failed: step('check: b', 'failed'), caseKey: 'k1' }] as never
+    const line = { useCase: 'UC', sentence: 'check: b', stepIndex: 1, caseKey: 'k1' }
+    expect(stillBlocked(line, rebuilt)).toBe(true)
+    expect(stillBlocked({ ...line, caseKey: 'other' }, rebuilt)).toBe(false)
+    expect(stillBlocked({ ...line, sentence: 'check: a' }, rebuilt)).toBe(false)
+  })
+
+  it('a rebuilt case keeps every failed step: a later one still links', () => {
+    const rebuilt = [
+      {
+        name: 'UC',
+        steps: [],
+        failed: step('check: b', 'failed'),
+        failedAll: [step('check: b', 'failed'), step('check: c', 'failed')],
+        caseKey: 'k1',
+      },
+    ] as never
+    expect(stillBlocked({ useCase: 'UC', sentence: 'check: c', stepIndex: 2, caseKey: 'k1' }, rebuilt)).toBe(true)
+  })
+
+  it('a shorter same-titled case with another key is not the original, though the index is past its steps', () => {
+    const orig = [step('check: a', 'passed'), step('check: b', 'passed'), step('check: c', 'passed')]
+    const short = [step('check: x', 'passed'), step('check: c', 'failed')]
+    const caseKey = caseKeyOf({ name: 'UC', steps: orig as never })
+    const line = { useCase: 'UC', sentence: 'check: c', stepIndex: 2, caseKey }
+    expect(stillBlocked(line, [{ name: 'UC', steps: orig }] as never)).toBe(false)
+    expect(stillBlocked(line, [{ name: 'UC', steps: short }] as never)).toBe(false)
+    expect(
+      stillBlocked(line, [
+        { name: 'UC', steps: orig },
+        { name: 'UC', steps: short },
+      ] as never),
+    ).toBe(false)
+  })
+
+  it('where the results have fewer steps than the index, any step of the case is looked at', () => {
+    const short = [{ name: 'UC', steps: [step('check: b', 'failed')] }] as never
+    expect(stillBlocked({ useCase: 'UC', sentence: 'check: b', stepIndex: 2 }, short)).toBe(true)
+    expect(stillBlocked({ useCase: 'UC', sentence: 'check: z', stepIndex: 2 }, short)).toBe(false)
   })
 })

@@ -51,6 +51,9 @@ import {
   headMovedSinceBuild,
   hasAcceptanceResults,
   reachedBuild,
+  blockedWords,
+  reportLink,
+  LINGTAI_VERSION,
 } from '@lingtai/domain'
 import {
   allowedResolutions,
@@ -403,6 +406,16 @@ export interface AttemptView {
    * apart.
    */
   progress: AttemptProgress | null
+  /** The failed lines a judge read as the tooling's (#1826), which the build row says with a link to report them (#1991). */
+  blockedLines?: {
+    useCase: string
+    sentence: string
+    stepIndex: number
+    caseKey: string
+    environment: string
+    words: string
+    link: string | null
+  }[]
 }
 
 /**
@@ -1751,6 +1764,15 @@ export function presentAttempt(
     limits: state.invocation?.limits ?? null,
     refusal: refusalOf(state),
     progress,
+    blockedLines: (state.blockedLines ?? []).map((b) => ({
+      useCase: b.useCase,
+      sentence: b.sentence,
+      stepIndex: b.stepIndex,
+      caseKey: b.caseKey,
+      environment: b.environment,
+      words: blockedWords(b),
+      link: reportLink(b, LINGTAI_VERSION),
+    })),
   }
 }
 

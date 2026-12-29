@@ -7,6 +7,8 @@
  * in that directory, so what a use case shows is never paired with another execution's file by position or by name.
  */
 
+import { caseKeyOf, sentenceOfStep } from '@lingtai/domain'
+
 export interface AcceptanceStep {
   name: string
   status: string
@@ -40,6 +42,10 @@ export interface AcceptanceCase {
   steps: AcceptanceStep[]
   /** The step that failed or broke, the first one; null for a passed use case. */
   failed: AcceptanceStep | null
+  /** `caseKeyOf` as the refusal's text said it, on a case rebuilt from that text; absent on one read from results. */
+  caseKey?: string | null
+  /** Every failed step the refusal's text named, on a case rebuilt from it (`failed` is the first of them). */
+  failedAll?: AcceptanceStep[]
   /** The `look:` observations, in step order. */
   looks: AcceptanceStep[]
   /** The use case's `trace.zip` as a board route. */
@@ -641,4 +647,33 @@ export function squareSlotsOf(v: AcceptanceView): { key: string; status: string 
   ]
   const keys = nameKeys(all)
   return all.map((c, i) => ({ key: keys[i]!, status: c.status }))
+}
+
+/**
+ * Whether the very step a blocked line names still fails in these results (#1991): the use case by its title and, where
+ * the line carries one, by its `caseKey` (a same-titled case with other words is another case); and in it the step at
+ * `stepIndex` that failed or broke and whose sentence is the blocked one. Where the results have no step at that place
+ * (fewer steps, or no index) in a case of the same key, any step of the case is looked at. A case whose steps are gone (results expired, rebuilt
+ * from the refusal's text) is held to the failed step that text kept. A case's own status is not asked: another step of
+ * it may be the one that is red now.
+ */
+export const stillBlocked = (
+  b: { useCase: string; sentence: string; stepIndex: number; caseKey?: string },
+  cases: readonly (Pick<AcceptanceCase, 'name' | 'steps'> &
+    Partial<Pick<AcceptanceCase, 'failed' | 'caseKey' | 'failedAll'>>)[],
+): boolean => {
+  const red = (s: AcceptanceStep | null | undefined): boolean =>
+    s != null && (s.status === 'failed' || s.status === 'broken') && sentenceOfStep(s.name).includes(b.sentence)
+  return cases.some((c) => {
+    if (c.name !== b.useCase) return false
+    const wanted = b.caseKey ?? ''
+    const inRange = b.stepIndex >= 0 && b.stepIndex < c.steps.length
+    // A case with steps is always held to the key: a shorter same-titled case is another case, not the shortened one.
+    if (wanted !== '') {
+      const own = c.steps.length > 0 ? caseKeyOf(c) : (c.caseKey ?? null)
+      if (own !== null && own !== wanted) return false
+    }
+    if (c.steps.length === 0) return (c.failedAll ?? [c.failed]).some(red)
+    return inRange ? red(c.steps[b.stepIndex]) : c.steps.some((s) => red(s))
+  })
 }

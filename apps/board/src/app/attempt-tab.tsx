@@ -3,6 +3,7 @@ import type { SandboxInvocation } from '@lingtai/domain'
 import { describeWaitLines } from '@lingtai/projector/task-view'
 import { selectionOf } from '@lingtai/recipe/settings'
 
+import { stillBlocked } from '@/lib/acceptance-view.ts'
 import { stoppedAtOf, whyOf } from '@/lib/attempt-why'
 import { leadOf } from '@/lib/markdown'
 import { useCasesPath } from '@/lib/paths'
@@ -265,6 +266,13 @@ export function AttemptTab({
           detail.acceptance == null || detail.resultsAttempt !== run.attempt ? null : useCasesPath(detail.taskId)
         }
         fixRounds={detail.fixRounds ?? []}
+        blocked={
+          // The reducer accumulates every line a judge ever blocked; only a step still failing in this attempt's own
+          // newest, current results is said, so a line that has since passed is not shown beside its earlier fault.
+          detail.acceptance == null || detail.acceptance.stale !== null
+            ? []
+            : (run.blockedLines ?? []).filter((b) => stillBlocked(b, detail.acceptance!.cases))
+        }
       />
 
       {deciding && standing.diagnosis?.raw?.trim() ? (

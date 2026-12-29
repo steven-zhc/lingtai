@@ -7,7 +7,8 @@
  */
 
 import type { AcceptanceNotPassed, CaseEdit, TranslatedStep } from './action.ts'
-import { blockedWords } from './blocked-line.ts'
+import { blockedWords, reportLink } from './blocked-line.ts'
+import { LINGTAI_VERSION } from './lingtai-version.ts'
 import { hostIsReachable, verifyFileHref } from './verify-files.ts'
 
 /**
@@ -106,7 +107,10 @@ const acceptanceSection: PrSection = (pr) => {
         const files = (a.files ?? []).map((f) => `  - \`${f}\``)
         const lines = a.useCases.flatMap((u) => [
           `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot, pr.board)}`}`,
-          ...(u.blocked ?? []).map((b) => `    - ${blockedWords(b, escapeMarkdown)}`),
+          ...(u.blocked ?? []).map((b) => {
+            const link = reportLink(b, LINGTAI_VERSION)
+            return `    - ${blockedWords(b, escapeMarkdown)}${link === null ? '' : ` [Report it to Lingtai](${link})`}`
+          }),
         ])
         return [`- ${head}`, ...why, ...files, ...lines].join('\n')
       })

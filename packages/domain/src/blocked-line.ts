@@ -152,3 +152,90 @@ export const blockedWords = (b: BlockedLine, quote: (q: string) => string = (q) 
   }
   return `line ${b.line} was not checked. This is a fault in Lingtai, not in your code: "${q}"${ticket}`
 }
+
+/** Where Lingtai's bug form lives; `@lingtai/github`'s `LINGTAI_URL` is held equal to it by a test there. */
+export const LINGTAI_ISSUE_NEW_URL = 'https://github.com/steven-zhc/lingtai/issues/new'
+
+/** GitHub refuses an address much past this; what we make stays under it, measured on the encoded address. */
+export const REPORT_URL_MAX = 6000
+
+const CUT = '… (cut)'
+
+/** `encodeURIComponent` leaves these alone, and a bare `)` ends a `[text](address)` link in the PR body. */
+const encode = (s: string): string =>
+  encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+
+/** A path under a person's home is written `~/`: the report is public and the host is not this process's to read. */
+const unhome = (s: string): string =>
+  wellFormed(s)
+    .replace(/\/Users\/[^/\r\n"'`]+\//g, '~/')
+    .replace(/\/home\/[^/\r\n"'`]+\//g, '~/')
+    .replace(/[A-Za-z]:\\Users\\[^\\\r\n"'`]+\\/g, '~/')
+
+/**
+ * A quote cut at a fixed number of UTF-16 units can end on half an emoji, and `encodeURIComponent` throws on that: a lone
+ * surrogate is written U+FFFD, as `String.prototype.toWellFormed` does.
+ */
+const wellFormed = (s: string): string =>
+  s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
+
+/** A fence one backtick longer than the longest run in the text, so Markdown inside it stays text. */
+const fenced = (text: string): string => {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((r) => r.length))
+  const fence = '`'.repeat(Math.max(3, longest + 1))
+  return `${fence}\n${text}\n${fence}`
+}
+
+const cutTo = (chars: readonly string[], n: number): string =>
+  n >= chars.length ? chars.join('') : `${chars.slice(0, n).join('')}${CUT}`
+
+/**
+ * The link that opens Lingtai's own bug form, filled in, for a line that was not checked because of a fault in Lingtai
+ * (#1991). Null for a seed — the seed is the project's own — and for an old line that carries a ticket's number. Nothing
+ * is sent: the person reads the form and submits it. Only the sentence, the part, the quote and the version go in;
+ * never the use case, the environment, the case key or the line, and paths under a home are written `~/`.
+ */
+export const reportLink = (b: BlockedLine, version: string): string | null => {
+  if (b.part === 'seed' || (b.ticket !== null && b.ticket !== undefined)) return null
+  const what = b.part === 'runner' ? 'the runner failed on a step' : 'the translation failed on a step'
+  const title = `acceptance: ${what}`
+  const problem = `${title}.\n\nThis report is public. Remove anything private to your project.`
+  const sentence = [...unhome(b.sentence)]
+  const quote = [...unhome(b.quote)]
+  const make = (s: number, q: number): string => {
+    const evidence = [
+      `Lingtai ${version}`,
+      `Part at fault: ${b.part}`,
+      `Sentence: ${cutTo(sentence, s)}`,
+      `Quoted failure:\n${fenced(cutTo(quote, q))}`,
+    ].join('\n\n')
+    const query = [
+      ['template', 'bug.yml'],
+      ['title', title],
+      ['problem', problem],
+      ['want', 'The step is carried out as written.'],
+      ['watch-out', 'none known'],
+      ['evidence', evidence],
+    ]
+      .map(([k, v]) => `${k}=${encode(v as string)}`)
+      .join('&')
+    return `${LINGTAI_ISSUE_NEW_URL}?${query}`
+  }
+  const fits = (u: string): boolean => u.length <= REPORT_URL_MAX
+  const largest = (ok: (n: number) => boolean, hi: number): number => {
+    let lo = 0
+    let top = hi
+    while (lo < top) {
+      const mid = Math.ceil((lo + top) / 2)
+      if (ok(mid)) lo = mid
+      else top = mid - 1
+    }
+    return lo
+  }
+  if (fits(make(sentence.length, quote.length))) return make(sentence.length, quote.length)
+  // The quote is cut first; the sentence only where the quote is gone and it is still too long.
+  const q = largest((n) => fits(make(sentence.length, n)), quote.length)
+  if (fits(make(sentence.length, q)) && q > 0) return make(sentence.length, q)
+  const s = largest((n) => fits(make(n, 0)), sentence.length)
+  return make(s, 0)
+}
