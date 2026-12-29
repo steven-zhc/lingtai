@@ -143,7 +143,13 @@ import {
 } from '@lingtai/recipe'
 
 import { designedSeedsIn } from './designed-seeds.ts'
-import { buildTicketFile, parseTicketFileAnswer, ticketFilePrompt, type TicketFileAnswer, type TicketFacts } from './ticket-file.ts'
+import {
+  buildTicketFile,
+  parseTicketFileAnswer,
+  ticketFilePrompt,
+  type TicketFileAnswer,
+  type TicketFacts,
+} from './ticket-file.ts'
 
 /** The model that writes a landing's `TICKET.md` summary (#1724): its own constant, since no recipe key names it. */
 const TICKET_FILE_MODEL = 'claude-haiku-5-5'

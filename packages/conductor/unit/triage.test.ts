@@ -50,7 +50,8 @@ const EVIDENCE: TriageEvidence = {
 
 describe('triageBrief', () => {
   it('says a run was cut off, with its limit and step, only for a run that met one (#1260)', () => {
-    const brief = (reason: WaitReason) => triageBrief({ evidence: { ...EVIDENCE, reason }, served: [], reading: 'served', roundsLeft: 4 })
+    const brief = (reason: WaitReason) =>
+      triageBrief({ evidence: { ...EVIDENCE, reason }, served: [], reading: 'served', roundsLeft: 4 })
     const run = { runId: 'run-1' }
     const proposed = (kind: 'out-of-turns' | 'out-of-usd'): WaitReason => ({
       _tag: 'ProposedEscalated',
@@ -95,7 +96,8 @@ describe('triageBrief', () => {
         diffStat: '2 files changed, 10 insertions(+), 2 deletions(-)',
       },
       served: [],
-      reading: 'served', roundsLeft: 4,
+      reading: 'served',
+      roundsLeft: 4,
     })
 
     expect(brief).toContain('packages/conductor/src/triage.ts')
@@ -124,7 +126,8 @@ describe('triageBrief', () => {
         },
       },
       served: [],
-      reading: 'served', roundsLeft: 4,
+      reading: 'served',
+      roundsLeft: 4,
     })
 
     expect(brief).toContain('does **not** carry')
@@ -145,7 +148,8 @@ describe('triageBrief', () => {
         },
       },
       served: [],
-      reading: 'served', roundsLeft: 4,
+      reading: 'served',
+      roundsLeft: 4,
     })
 
     expect(brief).toContain("sibling claim's ref")
@@ -173,7 +177,8 @@ describe('triageBrief', () => {
         },
       },
       served: [],
-      reading: 'served', roundsLeft: 4,
+      reading: 'served',
+      roundsLeft: 4,
     })
 
     expect(brief).toContain('Nothing was committed, so no ref was left')
@@ -193,7 +198,8 @@ describe('triageBrief', () => {
         },
       },
       served: [],
-      reading: 'served', roundsLeft: 4,
+      reading: 'served',
+      roundsLeft: 4,
     })
 
     expect(brief).toContain('was **not** pushed')
@@ -215,7 +221,8 @@ describe('triageBrief', () => {
         },
       },
       served: [],
-      reading: 'served', roundsLeft: 4,
+      reading: 'served',
+      roundsLeft: 4,
     })
 
     expect(brief).toContain('was **not** pushed, and no head was read')
@@ -236,7 +243,8 @@ describe('triageBrief', () => {
         },
       },
       served: [],
-      reading: 'served', roundsLeft: 4,
+      reading: 'served',
+      roundsLeft: 4,
     })
 
     expect(brief).toContain('are on origin')
@@ -258,7 +266,8 @@ describe('triageBrief', () => {
         },
       },
       served: [],
-      reading: 'served', roundsLeft: 4,
+      reading: 'served',
+      roundsLeft: 4,
     })
 
     expect(brief).toContain('already there')
@@ -278,7 +287,8 @@ describe('triageBrief', () => {
         },
       },
       served: [],
-      reading: 'served', roundsLeft: 4,
+      reading: 'served',
+      roundsLeft: 4,
     })
 
     expect(brief).toContain('carries `headSha`')

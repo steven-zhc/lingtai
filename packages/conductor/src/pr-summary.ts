@@ -128,10 +128,8 @@ export interface PrSummaryPromptInput {
 export const prSummaryPrompt = (input: PrSummaryPromptInput): string => {
   const { at, tickets, resolutions, outsideMerged: others, summary } = input
   const told = tickets.map((item) => {
-    const body =
-      'unread' in item.body ? `(the body could not be read: ${item.body.unread})` : item.body.text.trim()
-    const stat =
-      'unread' in item.stat ? `(the diffstat could not be read: ${item.stat.unread})` : item.stat.text.trim()
+    const body = 'unread' in item.body ? `(the body could not be read: ${item.body.unread})` : item.body.text.trim()
+    const stat = 'unread' in item.stat ? `(the diffstat could not be read: ${item.stat.unread})` : item.stat.text.trim()
     return [
       `## #${item.ticket} — ${item.title}`,
       `Merge commit: ${item.mergeCommit}`,
@@ -149,8 +147,7 @@ export const prSummaryPrompt = (input: PrSummaryPromptInput): string => {
             `- a conflict with main at ${r.mainCommit.slice(0, 7)} was resolved by the conflict agent (merge ${r.head.slice(0, 7)})`,
         )
       : []
-  const current =
-    summary === null ? '' : [summary.title ?? '', summary.text ?? ''].filter((p) => p !== '').join('\n\n')
+  const current = summary === null ? '' : [summary.title ?? '', summary.text ?? ''].filter((p) => p !== '').join('\n\n')
   return [
     at === 'submit' ? BRIEF : TOPUP_BRIEF,
     ...(at === 'pr-fix' ? ['\n# The current text\n', current === '' ? '(none yet)' : current, ''] : []),
