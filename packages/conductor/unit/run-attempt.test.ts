@@ -5717,7 +5717,7 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
       judge: async (on: Judging) => (
         asked.push(on),
         {
-          lines: asked.length === 1 ? [at(12, 'flaky'), at(15, 'code')] : [at(12, 'tooling'), at(15, 'tooling')],
+          lines: asked.length === 1 ? [at(12, 'flaky'), at(15, 'code')] : [at(12, 'flaky'), at(15, 'flaky')],
           named: 'test',
           why: 'judged',
         }

@@ -10,6 +10,9 @@ import type { AcceptanceNotPassed, CaseEdit, TranslatedStep } from './action.ts'
 import { blockedWords } from './blocked-line.ts'
 import { hostIsReachable, verifyFileHref } from './verify-files.ts'
 
+/** A quote made safe inside one list item: the characters Markdown reads are escaped. */
+const escapeMarkdown = (q: string): string => q.replace(/[`*_[\]<>\\]/g, (c) => `\\${c}`)
+
 /** One ticket the PR holds, with the fact read for it: `open` is null where it could not be read. */
 export interface DescribedTicket {
   readonly ticket: string
@@ -96,7 +99,7 @@ const acceptanceSection: PrSection = (pr) => {
         const files = (a.files ?? []).map((f) => `  - \`${f}\``)
         const lines = a.useCases.flatMap((u) => [
           `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot, pr.board)}`}`,
-          ...(u.blocked ?? []).map((b) => `    - ${blockedWords(b)}`),
+          ...(u.blocked ?? []).map((b) => `    - ${blockedWords(b, escapeMarkdown)}`),
         ])
         return [`- ${head}`, ...why, ...files, ...lines].join('\n')
       })

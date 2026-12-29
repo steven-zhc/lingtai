@@ -110,8 +110,49 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
       ]),
     )
     expect(body).toContain('#5 — acceptance passed with lines blocked by tooling')
-    expect(body).toContain("line 4 blocked by a seed of the project's — #1830")
-    expect(body).toContain('a Lingtai issue: runner, "taken-if refused"')
+    expect(body).toContain('line 4 was not checked: a seed of the project\'s failed: "taken-if refused" — #1830')
+    expect(body).toContain('line 6 was not checked. This is a fault in Lingtai, not in your code: "taken-if refused"')
+  })
+
+  it('a quote with Markdown and a newline stays one list line that renders literally (#1989)', () => {
+    const { body } = prDescription(
+      pr([
+        {
+          ticket: '5',
+          title: 'Five',
+          open: true,
+          acceptance: [
+            {
+              environment: 'web',
+              why: 'blocked',
+              casesPath: 'tickets/5/cases.md',
+              reason: null,
+              useCases: [
+                {
+                  name: 'A card opens',
+                  line: 3,
+                  status: 'failed',
+                  screenshot: null,
+                  blocked: [
+                    {
+                      line: 4,
+                      sentence: 'open it',
+                      useCase: 'A card opens',
+                      caseKey: 'k',
+                      stepIndex: 0,
+                      environment: 'web',
+                      part: 'runner',
+                      quote: 'bad `tick` and *star*\nsecond',
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ]),
+    )
+    expect(body).toContain('"bad \\`tick\\` and \\*star\\* second"')
   })
 
   it('no cases are listed with their reason, or say none was given', () => {
