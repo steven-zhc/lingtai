@@ -10,12 +10,12 @@ import { z } from 'zod'
  * and a place is where a case stands today — deleting or adding a use case slides a neighbour onto it, and the
  * neighbour's product failure would be passed with the first one's ticket. Two cases that agree in every word are one
  * case: nothing in them tells them apart, and a position is not allowed to. A cases round that changes the case's words
- * makes it red again and it is judged and filed again, which costs a comment, where the other way costs a product
+ * makes it red again and it is judged and blocked again, where the other way costs a product
  * regression let through. `line` is kept to say where the step was (the PR and the page read it) and decides nothing.
  * `ticket`, `url` and `lingtaiIssue` are read from events written before #1989 filed a ticket; new records carry none of them.
  */
 export const BlockedLine = z.object({
-  /** Where the step stood when it was filed: shown, never matched. */
+  /** Where the step stood when it was blocked: shown, never matched. */
   line: z.number().int(),
   sentence: z.string(),
   useCase: z.string(),
@@ -53,7 +53,7 @@ export const blockedKey = (
   b: Pick<BlockedLine, 'environment' | 'useCase' | 'caseKey' | 'stepIndex' | 'sentence'>,
 ): string => JSON.stringify([b.environment, b.useCase, b.caseKey, b.stepIndex, b.sentence])
 
-/** `fresh` laid over `held`: a line filed again replaces the one it names, and every other stays. */
+/** `fresh` laid over `held`: a line blocked again replaces the one it names, and every other stays. */
 export const mergeBlocked = (held: readonly BlockedLine[], fresh: readonly BlockedLine[]): BlockedLine[] => {
   const keys = new Set(fresh.map(blockedKey))
   return [...held.filter((b) => !keys.has(blockedKey(b))), ...fresh]

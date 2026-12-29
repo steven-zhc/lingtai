@@ -10,8 +10,15 @@ import type { AcceptanceNotPassed, CaseEdit, TranslatedStep } from './action.ts'
 import { blockedWords } from './blocked-line.ts'
 import { hostIsReachable, verifyFileHref } from './verify-files.ts'
 
-/** A quote made safe inside one list item: the characters Markdown reads are escaped. */
-const escapeMarkdown = (q: string): string => q.replace(/[`*_[\]<>\\]/g, (c) => `\\${c}`)
+/**
+ * A quote made safe inside one list item: the characters Markdown reads are escaped (`~` strikethrough, `&` entities
+ * included), and a word GitHub reads as an issue-closing keyword has a zero-width space put inside it, so a quoted
+ * `fixes #123` cannot close an issue when the PR merges.
+ */
+const escapeMarkdown = (q: string): string =>
+  q
+    .replace(/\b(clos|fix|resolv)(e[sd]?|ed|es)?\b/gi, (w) => `${w.slice(0, 1)}\u200b${w.slice(1)}`)
+    .replace(/[`*_[\]<>\\~&]/g, (c) => `\\${c}`)
 
 /** One ticket the PR holds, with the fact read for it: `open` is null where it could not be read. */
 export interface DescribedTicket {

@@ -125,7 +125,15 @@
  * the ending happened, and neither does this file's failure to resolve them.
  */
 import type { ActionContext, ActionFinding, InterruptedCause, TheDesign } from '@lingtai/actions'
-import type { BlockedLine, Envelope, ImplementOutcome, RuntimeId, ToAppend, TriageQuestion } from '@lingtai/domain'
+import {
+  blockedOf,
+  type BlockedLine,
+  type Envelope,
+  type ImplementOutcome,
+  type RuntimeId,
+  type ToAppend,
+  type TriageQuestion,
+} from '@lingtai/domain'
 import type { Cause as TriageCause } from '@lingtai/domain/wait'
 import type { BuiltInJudge, JudgeWhen } from '@lingtai/recipe'
 // Type-only, and the shape is imported rather than redeclared for the reason
@@ -487,7 +495,7 @@ export type Judged =
           readonly read: string
           readonly expected: string
         }
-        /** Where a `tooling` line was filed and the sentence it blocks; absent where the filing failed (#1826). */
+        /** The sentence a `tooling` line blocks, made from the judge's answer (#1989); nothing is filed. */
         readonly blocked?: BlockedLine
       }[]
       readonly named: string
@@ -1076,3 +1084,23 @@ export function bodiesFor(ports: AttemptPorts): StepBodies {
     },
   }
 }
+
+/**
+ * **Every `tooling` line in a judge's answer carries its `blocked` record** (#1989, 0108 §25), made from what the judge was
+ * shown and what it quoted. Nothing is filed or commented. `readLines` refuses a `tooling` line the judge was not shown, so
+ * a miss here is a defect and throws.
+ */
+export const blockToolingLines = (
+  judged: Extract<Judged, { lines: unknown }>,
+  material: AcceptanceMaterial,
+): Extract<Judged, { lines: unknown }> => ({
+  ...judged,
+  lines: judged.lines.map((l) => {
+    if (l.cause !== 'tooling') return l
+    const shown = material.lines.find((m) => m.line === l.line)
+    if (l.tooling === undefined || shown === undefined) {
+      throw new Error(`line ${l.line} is a tooling line the judge was not shown`)
+    }
+    return { ...l, blocked: blockedOf(l.tooling, shown, material.environment ?? '') }
+  }),
+})

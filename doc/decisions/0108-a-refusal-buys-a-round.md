@@ -731,7 +731,7 @@ fixes the actions, their bounds and the endings that router works inside.
     - **A ticket with blocked lines lands.** A `spec` ticket whose other lines
       are green lands as if they were all green, and the PR's body lists each
       blocked line, with whose fault it is and the tooling's own words. Running a blocked line again once its
-      ticket is fixed is not decided.
+      fault is repaired is not decided.
     - **An agent may dispute its line.** The implementer or the cases agent
       given a line it holds is not its own declares `Disputed`, naming the line
       and why; the reason is `implementer-disagrees` or `cases-disagrees`,

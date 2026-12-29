@@ -155,6 +155,49 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
     expect(body).toContain('"bad \\`tick\\` and \\*star\\* second"')
   })
 
+  it('a quote cannot close an issue, strike text through or decode an entity (#1989)', () => {
+    const quote = 'expected subject "fixes #123", Closes #4, resolved #5 ~~gone~~ &lt;b&gt;'
+    const { body } = prDescription(
+      pr([
+        {
+          ticket: '5',
+          title: 'Five',
+          open: true,
+          acceptance: [
+            {
+              environment: 'web',
+              why: 'blocked',
+              casesPath: 'tickets/5/cases.md',
+              reason: null,
+              useCases: [
+                {
+                  name: 'A card opens',
+                  line: 3,
+                  status: 'failed',
+                  screenshot: null,
+                  blocked: [
+                    {
+                      line: 4,
+                      sentence: 'open it',
+                      useCase: 'A card opens',
+                      caseKey: 'k',
+                      stepIndex: 0,
+                      environment: 'web',
+                      part: 'runner',
+                      quote,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ]),
+    )
+    expect(body.split('was not checked')[1]).not.toMatch(/\b(fix|clos|resolv)(e[sd]?|ed|es)?\s+#\d/i)
+    expect(body).toContain('\\~\\~gone\\~\\~ \\&lt;b\\&gt;')
+  })
+
   it('no cases are listed with their reason, or say none was given', () => {
     const flagged = (reason: string | null) =>
       prDescription(

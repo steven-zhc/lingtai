@@ -73,7 +73,6 @@ import {
   voidedOn,
   type Finding,
 } from '@lingtai/domain'
-import { blockedOf } from '@lingtai/domain'
 import {
   UNREACHABLE_WAITS,
   classify,
@@ -330,6 +329,7 @@ import {
   type Claimed,
   type Judged,
   type AcceptanceMaterial,
+  blockToolingLines,
   type Judging,
   type AttemptPorts,
   type Worked,
@@ -4369,18 +4369,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       const fileToolingLines = (
         judged: Extract<Judged, { lines: unknown }>,
         material: AcceptanceMaterial,
-      ): Effect.Effect<Judged> =>
-        Effect.sync(() => ({
-          ...judged,
-          lines: judged.lines.map((l) => {
-            if (l.cause !== 'tooling') return l
-            const shown = material.lines.find((m) => m.line === l.line)
-            if (l.tooling === undefined || shown === undefined) {
-              throw new Error(`line ${l.line} is a tooling line the judge was not shown`)
-            }
-            return { ...l, blocked: blockedOf(l.tooling, shown, material.environment ?? '') }
-          }),
-        }))
+      ): Effect.Effect<Judged> => Effect.sync(() => blockToolingLines(judged, material))
 
       /**
        * **What a judge at `acceptance-red` reads** (#1825): the failed lines of the refusal text, each with the step its
