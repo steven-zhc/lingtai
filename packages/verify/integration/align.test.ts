@@ -53,6 +53,19 @@ describe.skipIf(!chromiumInstalled)('check: align, against what a person sees', 
     await writeFile(join(dir, 'crooked.html'), page(16, 24))
     // Boxes differ (0 and 16) and the text is at 16: straight.
     await writeFile(join(dir, 'straight.html'), page(0, 16))
+    // Wrappers that paint nothing, around text 24 px in from a logo-aligned box: the text is at 40, so these are crooked.
+    const wrapped = (inner: string): string => page(16, 0).replace('<h1>Title</h1>', `<h1>${inner}</h1>`)
+    await writeFile(join(dir, 'block.html'), wrapped('<span style="display:block;padding-left:24px">Title</span>'))
+    await writeFile(
+      join(dir, 'hidden.html'),
+      wrapped('<div style="visibility:hidden;padding-left:24px"><span style="visibility:visible">Title</span></div>'),
+    )
+    await writeFile(
+      join(dir, 'contents.html'),
+      wrapped(
+        '<div style="display:contents;background:#ccc"><span style="display:block;padding-left:24px">Title</span></div>',
+      ),
+    )
     const root = dir
     server = createServer((req, res) => {
       readFile(join(root, (req.url ?? '/').split('?')[0]!.replace(/^\//, '')))
@@ -106,4 +119,14 @@ describe.skipIf(!chromiumInstalled)('check: align, against what a person sees', 
     const step = await stepOf('straight.html')
     expect(step).toMatchObject({ status: 'passed', message: null })
   }, 120_000)
+
+  it.each(['block', 'hidden', 'contents'])(
+    'is red for text inside a %s wrapper that paints nothing',
+    async (name) => {
+      const step = await stepOf(`${name}.html`)
+      expect(step.status).toBe('failed')
+      expect(step.message).toBe('left of "the title" is 40, left of "the logo" is 16')
+    },
+    120_000,
+  )
 })

@@ -107,7 +107,8 @@ const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts>
  * Never `locator.boundingBox()`: that is the border box, and a heading's box is as wide as its parent with its padding
  * inside, so boxes alone pass a crooked page and fail a straight one. An element that draws something itself (a
  * background, a border, or a replaced element) is its box; any other is the rectangle of its contents, which is the union
- * of its text's line boxes and its children's boxes, padding left out. A contents range with no size falls back to the box.
+ * of its text's line boxes and the boxes of descendants that draw something themselves (an unpainted wrapper, a hidden one
+ * or a `display: contents` one contributes only what it holds, so its padding is left out). Contents with no size fall back to the box.
  */
 const seenOf = (loc: ReturnType<PwPage['locator']>, boxOnly: boolean): Promise<Seen> =>
   loc.evaluate(
@@ -184,8 +185,12 @@ const seenOf = (loc: ReturnType<PwPage['locator']>, boxOnly: boolean): Promise<S
             range.selectNode(c)
             for (const r of Array.from(range.getClientRects())) add(r)
           } else if (c.nodeType === 1) {
-            if (styleOf(c)['display'] === 'none' || styleOf(c)['visibility'] === 'hidden') continue
-            if (draws(c)) add(c.getBoundingClientRect())
+            const style = styleOf(c)
+            if (style['display'] === 'none') continue
+            // A hidden element paints nothing itself, but a child may restore `visibility: visible`; a `display: contents`
+            // element has no box. Either way only what it holds counts, so its children are still walked.
+            if (style['visibility'] !== 'hidden' && style['display'] !== 'contents' && draws(c))
+              add(c.getBoundingClientRect())
             else walk(c)
           }
         }
