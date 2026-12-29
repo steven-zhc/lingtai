@@ -101,15 +101,78 @@ export function parseSummary(text: string | null): { title: string; summary: str
   return { title, summary: rest === '' ? null : rest }
 }
 
+/** A part of a ticket's block as it was read: its text, or the reason it could not be. */
+export type PrSummaryRead = { readonly text: string } | { readonly unread: string }
+
+/** One ticket as the prompt tells it: number, title, merge commit, and what was read of its body and diffstat. */
+export interface PrSummaryTicket {
+  readonly ticket: string
+  readonly title: string
+  readonly mergeCommit: string
+  readonly body: PrSummaryRead
+  readonly stat: PrSummaryRead
+}
+
+/** What the PR summary's prompt is built from. The reads are done before it; it reads nothing. */
+export interface PrSummaryPromptInput {
+  readonly at: 'submit' | 'pr-fix'
+  readonly tickets: readonly PrSummaryTicket[]
+  readonly resolutions: PrState['resolutions']
+  readonly outsideMerged: PrState['outsideMerged']
+  readonly summary: PrState['summary']
+  /** The recipe's own `prompt:`, when it has one. */
+  readonly prompt?: string | undefined
+}
+
+/** The whole text the summary's agent is handed. */
+export const prSummaryPrompt = (input: PrSummaryPromptInput): string => {
+  const { at, tickets, resolutions, outsideMerged: others, summary } = input
+  const told = tickets.map((item) => {
+    const body =
+      'unread' in item.body ? `(the body could not be read: ${item.body.unread})` : item.body.text.trim()
+    const stat =
+      'unread' in item.stat ? `(the diffstat could not be read: ${item.stat.unread})` : item.stat.text.trim()
+    return [
+      `## #${item.ticket} — ${item.title}`,
+      `Merge commit: ${item.mergeCommit}`,
+      '',
+      body === '' ? '(no body)' : body,
+      '',
+      'Diffstat:',
+      stat === '' ? '(empty)' : stat,
+    ].join('\n')
+  })
+  const conflicts =
+    at === 'submit'
+      ? resolutions.map(
+          (r) =>
+            `- a conflict with main at ${r.mainCommit.slice(0, 7)} was resolved by the conflict agent (merge ${r.head.slice(0, 7)})`,
+        )
+      : []
+  const current =
+    summary === null ? '' : [summary.title ?? '', summary.text ?? ''].filter((p) => p !== '').join('\n\n')
+  return [
+    at === 'submit' ? BRIEF : TOPUP_BRIEF,
+    ...(at === 'pr-fix' ? ['\n# The current text\n', current === '' ? '(none yet)' : current, ''] : []),
+    at === 'submit' ? '\n# The tickets\n' : '\n# What changed since: the tickets that joined\n',
+    told.join('\n\n'),
+    ...(conflicts.length === 0 ? [] : ['\n# Conflicts resolved on this PR\n', conflicts.join('\n')]),
+    ...(others.length === 0
+      ? []
+      : ['\n# Commits others pushed to the PR branch, merged in\n', outsideLines(others).join('\n')]),
+    ...(input.prompt === undefined ? [] : ['\n', input.prompt]),
+  ].join('\n')
+}
+
 type Item = { readonly ticket: string; readonly mergeCommit: string; readonly title: string }
 
-/** One ticket as the prompt tells it: number, title, body, merge commit and its diffstat. A part that cannot be read says so. */
+/** One ticket as the prompt is given it: what was read, or why it could not be. */
 const describeItem = (ports: PrPorts, summarizer: PrSummarizer, project: string, item: Item) =>
   Effect.gen(function* () {
     const body = yield* summarizer.ticketBody(project, item.ticket).pipe(
-      Effect.map((text) => text.trim()),
+      Effect.map((text): PrSummaryRead => ({ text })),
       Effect.catch((err: unknown) =>
-        Effect.succeed(`(the body could not be read: ${err instanceof Error ? err.message : String(err)})`),
+        Effect.succeed<PrSummaryRead>({ unread: err instanceof Error ? err.message : String(err) }),
       ),
     )
     const stat = yield* ports
@@ -123,20 +186,12 @@ const describeItem = (ports: PrPorts, summarizer: PrSummarizer, project: string,
         item.mergeCommit,
       ])
       .pipe(
-        Effect.map((a) => (a.code === 0 ? a.stdout.trim() : `(the diffstat could not be read: git exited ${a.code})`)),
+        Effect.map((a): PrSummaryRead => (a.code === 0 ? { text: a.stdout } : { unread: `git exited ${a.code}` })),
         Effect.catch((err: unknown) =>
-          Effect.succeed(`(the diffstat could not be read: ${err instanceof Error ? err.message : String(err)})`),
+          Effect.succeed<PrSummaryRead>({ unread: err instanceof Error ? err.message : String(err) }),
         ),
       )
-    return [
-      `## #${item.ticket} — ${item.title}`,
-      `Merge commit: ${item.mergeCommit}`,
-      '',
-      body === '' ? '(no body)' : body,
-      '',
-      'Diffstat:',
-      stat === '' ? '(empty)' : stat,
-    ].join('\n')
+    return { ticket: item.ticket, title: item.title, mergeCommit: item.mergeCommit, body, stat } as PrSummaryTicket
   })
 
 /** One paid run, from the lock check to the record of its answer. Answers the step's `done`. */
@@ -173,28 +228,14 @@ const runSummary = (context: {
     const others = outsideSinceSummary(first)
     if (items.length === 0 && others.length === 0) return done
     const told = yield* Effect.forEach(items, (item) => describeItem(ports, summarizer, project, item))
-    const conflicts =
-      at === 'submit'
-        ? first.resolutions.map(
-            (r) =>
-              `- a conflict with main at ${r.mainCommit.slice(0, 7)} was resolved by the conflict agent (merge ${r.head.slice(0, 7)})`,
-          )
-        : []
-    const current =
-      first.summary === null
-        ? ''
-        : [first.summary.title ?? '', first.summary.text ?? ''].filter((p) => p !== '').join('\n\n')
-    const prompt = [
-      at === 'submit' ? BRIEF : TOPUP_BRIEF,
-      ...(at === 'pr-fix' ? ['\n# The current text\n', current === '' ? '(none yet)' : current, ''] : []),
-      at === 'submit' ? '\n# The tickets\n' : '\n# What changed since: the tickets that joined\n',
-      told.join('\n\n'),
-      ...(conflicts.length === 0 ? [] : ['\n# Conflicts resolved on this PR\n', conflicts.join('\n')]),
-      ...(others.length === 0
-        ? []
-        : ['\n# Commits others pushed to the PR branch, merged in\n', outsideLines(others).join('\n')]),
-      ...(call.prompt === undefined ? [] : ['\n', call.prompt]),
-    ].join('\n')
+    const prompt = prSummaryPrompt({
+      at,
+      tickets: told,
+      resolutions: first.resolutions,
+      outsideMerged: others,
+      summary: first.summary,
+      prompt: call.prompt,
+    })
 
     const spentFor = { _tag: 'Pr', purpose: 'summary', at } as const
     const version = yield* summarizer.runtimeVersion(project, call.agent).pipe(Effect.orElseSucceed(() => null))
