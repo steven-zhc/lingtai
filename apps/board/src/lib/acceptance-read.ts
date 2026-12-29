@@ -147,8 +147,22 @@ function casesOfEvidence(text: string | null): AcceptanceCase[] {
   const byCase = new Map<string, AcceptanceCase>()
   for (const l of text === null ? [] : readEvidenceOfRed(text)) {
     const key = `${l.useCaseLine}:${l.useCase}`
-    if (byCase.has(key)) continue
     const own = l.step === l.useCase && l.stepLine === l.useCaseLine
+    const seen = byCase.get(key)
+    if (seen !== undefined) {
+      // Later failed steps of the case are kept too, so a blocked line on any of them is still matched.
+      if (!own)
+        (seen.failedAll ??= []).push({
+          name: l.step,
+          status: 'failed',
+          message: l.message,
+          line: l.stepLine,
+          readFrom: null,
+          screenshot: null,
+          look: null,
+        })
+      continue
+    }
     byCase.set(key, {
       key,
       name: l.useCase,
@@ -176,6 +190,19 @@ function casesOfEvidence(text: string | null): AcceptanceCase[] {
       sameAsBefore: false,
       earlier: null,
       caseKey: l.caseKey,
+      failedAll: own
+        ? []
+        : [
+            {
+              name: l.step,
+              status: 'failed',
+              message: l.message,
+              line: l.stepLine,
+              readFrom: null,
+              screenshot: null,
+              look: null,
+            },
+          ],
     })
   }
   return inCasesOrder([...byCase.values()])

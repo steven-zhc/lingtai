@@ -44,6 +44,8 @@ export interface AcceptanceCase {
   failed: AcceptanceStep | null
   /** `caseKeyOf` as the refusal's text said it, on a case rebuilt from that text; absent on one read from results. */
   caseKey?: string | null
+  /** Every failed step the refusal's text named, on a case rebuilt from it (`failed` is the first of them). */
+  failedAll?: AcceptanceStep[]
   /** The `look:` observations, in step order. */
   looks: AcceptanceStep[]
   /** The use case's `trace.zip` as a board route. */
@@ -657,18 +659,21 @@ export function squareSlotsOf(v: AcceptanceView): { key: string; status: string 
  */
 export const stillBlocked = (
   b: { useCase: string; sentence: string; stepIndex: number; caseKey?: string },
-  cases: readonly (Pick<AcceptanceCase, 'name' | 'steps'> & Partial<Pick<AcceptanceCase, 'failed' | 'caseKey'>>)[],
+  cases: readonly (Pick<AcceptanceCase, 'name' | 'steps'> &
+    Partial<Pick<AcceptanceCase, 'failed' | 'caseKey' | 'failedAll'>>)[],
 ): boolean => {
   const red = (s: AcceptanceStep | null | undefined): boolean =>
     s != null && (s.status === 'failed' || s.status === 'broken') && sentenceOfStep(s.name).includes(b.sentence)
   return cases.some((c) => {
     if (c.name !== b.useCase) return false
     const wanted = b.caseKey ?? ''
-    if (wanted !== '') {
+    const inRange = b.stepIndex >= 0 && b.stepIndex < c.steps.length
+    // Shortened results (the index is past their steps) hash to another key by construction, so the key is not asked.
+    if (wanted !== '' && (c.steps.length === 0 || inRange)) {
       const own = c.steps.length > 0 ? caseKeyOf(c) : (c.caseKey ?? null)
       if (own !== null && own !== wanted) return false
     }
-    if (c.steps.length === 0) return red(c.failed)
-    return b.stepIndex >= 0 && b.stepIndex < c.steps.length ? red(c.steps[b.stepIndex]) : c.steps.some((s) => red(s))
+    if (c.steps.length === 0) return (c.failedAll ?? [c.failed]).some(red)
+    return inRange ? red(c.steps[b.stepIndex]) : c.steps.some((s) => red(s))
   })
 }

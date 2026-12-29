@@ -884,6 +884,24 @@ describe('a blocked line is said only while its own step still fails (#1991)', (
     expect(stillBlocked({ ...line, sentence: 'check: a' }, rebuilt)).toBe(false)
   })
 
+  it('a rebuilt case keeps every failed step: a later one still links', () => {
+    const rebuilt = [
+      {
+        name: 'UC',
+        steps: [],
+        failed: step('check: b', 'failed'),
+        failedAll: [step('check: b', 'failed'), step('check: c', 'failed')],
+        caseKey: 'k1',
+      },
+    ] as never
+    expect(stillBlocked({ useCase: 'UC', sentence: 'check: c', stepIndex: 2, caseKey: 'k1' }, rebuilt)).toBe(true)
+  })
+
+  it('shortened results still fall back with the original caseKey', () => {
+    const short = [{ name: 'UC', steps: [step('check: b', 'failed')] }] as never
+    expect(stillBlocked({ useCase: 'UC', sentence: 'check: b', stepIndex: 2, caseKey: 'orig' }, short)).toBe(true)
+  })
+
   it('where the results have fewer steps than the index, any step of the case is looked at', () => {
     const short = [{ name: 'UC', steps: [step('check: b', 'failed')] }] as never
     expect(stillBlocked({ useCase: 'UC', sentence: 'check: b', stepIndex: 2 }, short)).toBe(true)
