@@ -1,4 +1,5 @@
 import { evidenceOfRed, headMovedSinceBuild } from '@lingtai/domain'
+import { caseKeyOf } from '@lingtai/domain'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
@@ -852,5 +853,40 @@ describe('a blocked line is said only while its own step still fails (#1991)', (
     expect(stillBlocked({ useCase: 'UC', sentence: 'check: b', stepIndex: 1 }, cases)).toBe(true)
     expect(stillBlocked({ useCase: 'UC', sentence: 'check: a', stepIndex: 0 }, cases)).toBe(false)
     expect(stillBlocked({ useCase: 'Other', sentence: 'check: b', stepIndex: 1 }, cases)).toBe(false)
+  })
+
+  it('a same-titled, same-worded case of other steps is not this case, though its step at the index fails', () => {
+    const mine = [step('check: a', 'passed'), step('check: b', 'failed')]
+    const twin = [step('check: a', 'failed'), step('check: b', 'failed'), step('check: c', 'passed')]
+    const caseKey = caseKeyOf({ name: 'UC', steps: mine as never })
+    const line = { useCase: 'UC', sentence: 'check: b', stepIndex: 1, caseKey }
+    expect(stillBlocked(line, [{ name: 'UC', steps: twin }] as never)).toBe(false)
+    expect(
+      stillBlocked(line, [
+        { name: 'UC', steps: twin },
+        { name: 'UC', steps: mine },
+      ] as never),
+    ).toBe(true)
+    const passed = { ...line, sentence: 'check: a', stepIndex: 0, caseKey }
+    expect(
+      stillBlocked(passed, [
+        { name: 'UC', steps: twin },
+        { name: 'UC', steps: mine },
+      ] as never),
+    ).toBe(false)
+  })
+
+  it('a case rebuilt from the refusal (no steps) is still blocked by the failed step it kept', () => {
+    const rebuilt = [{ name: 'UC', steps: [], failed: step('check: b', 'failed'), caseKey: 'k1' }] as never
+    const line = { useCase: 'UC', sentence: 'check: b', stepIndex: 1, caseKey: 'k1' }
+    expect(stillBlocked(line, rebuilt)).toBe(true)
+    expect(stillBlocked({ ...line, caseKey: 'other' }, rebuilt)).toBe(false)
+    expect(stillBlocked({ ...line, sentence: 'check: a' }, rebuilt)).toBe(false)
+  })
+
+  it('where the results have fewer steps than the index, any step of the case is looked at', () => {
+    const short = [{ name: 'UC', steps: [step('check: b', 'failed')] }] as never
+    expect(stillBlocked({ useCase: 'UC', sentence: 'check: b', stepIndex: 2 }, short)).toBe(true)
+    expect(stillBlocked({ useCase: 'UC', sentence: 'check: z', stepIndex: 2 }, short)).toBe(false)
   })
 })

@@ -407,7 +407,15 @@ export interface AttemptView {
    */
   progress: AttemptProgress | null
   /** The failed lines a judge read as the tooling's (#1826), which the build row says with a link to report them (#1991). */
-  blockedLines?: { useCase: string; sentence: string; stepIndex: number; words: string; link: string | null }[]
+  blockedLines?: {
+    useCase: string
+    sentence: string
+    stepIndex: number
+    caseKey: string
+    environment: string
+    words: string
+    link: string | null
+  }[]
 }
 
 /**
@@ -1760,6 +1768,8 @@ export function presentAttempt(
       useCase: b.useCase,
       sentence: b.sentence,
       stepIndex: b.stepIndex,
+      caseKey: b.caseKey,
+      environment: b.environment,
       words: blockedWords(b),
       link: reportLink(b, LINGTAI_VERSION),
     })),

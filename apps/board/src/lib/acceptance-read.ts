@@ -175,6 +175,7 @@ function casesOfEvidence(text: string | null): AcceptanceCase[] {
       trace: null,
       sameAsBefore: false,
       earlier: null,
+      caseKey: l.caseKey,
     })
   }
   return inCasesOrder([...byCase.values()])
