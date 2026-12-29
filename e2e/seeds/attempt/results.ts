@@ -54,11 +54,12 @@ export const ROUNDS_FIXTURE = fileURLToPath(new URL('./fixture-rounds/', import.
 /** The execution directories `--rounds yes` writes, oldest first; `2-1` is the `results` fixture itself. */
 export const ROUND_DIRS = ['0-1', '1-1', '2-1'] as const
 
-/** Where a round's files come from: the earlier rounds' own fixture, and for the last the one `results` writes. */
-const sourceOf = (name: string): string => (name === '2-1' ? RESULTS_FIXTURE : join(ROUNDS_FIXTURE, name))
+/** Where a round's files come from, later ones over earlier: the last round is the `results` fixture, its use cases retitled by `fixture-rounds/2-1`. */
+const sourcesOf = (name: string): string[] =>
+  name === '2-1' ? [RESULTS_FIXTURE, join(ROUNDS_FIXTURE, name)] : [join(ROUNDS_FIXTURE, name)]
 
 /** What a directory must hold for a round to be whole: the fixture's file names, and for the last round the attachments too. */
-const filesOf = (name: string): string[] => readdirSync(sourceOf(name))
+const filesOf = (name: string): string[] => [...new Set(sourcesOf(name).flatMap((d) => readdirSync(d)))]
 
 /**
  * Writes the fixture as the run's `verify/0-1/allure-results/` under `home` (the board's `stateDir()`: `E2E_HOME` is
@@ -89,10 +90,11 @@ export const writeResults = (
         await rm(partial, { recursive: true, force: true })
         for (const name of names) {
           const into = rounds ? join(partial, name) : partial
-          const from = rounds ? sourceOf(name) : RESULTS_FIXTURE
           await mkdir(join(into, 'allure-results'), { recursive: true })
-          const files = await readdir(from)
-          await Promise.all(files.map((n) => copyFile(join(from, n), join(into, 'allure-results', n))))
+          for (const from of rounds ? sourcesOf(name) : [RESULTS_FIXTURE]) {
+            const files = await readdir(from)
+            await Promise.all(files.map((n) => copyFile(join(from, n), join(into, 'allure-results', n))))
+          }
           await writeFile(join(into, 'commit'), `${HEAD}\n`)
         }
         // Publish by rename alone, and never delete what stands at `target`: a check that a directory is whole, followed by

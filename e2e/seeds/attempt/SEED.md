@@ -38,11 +38,11 @@ cases: one green; one red at a `check:` (the step's message is what it read, and
 at a `given:` that failed, which carries a screenshot that is blank and that the page never draws.
 
 `rounds: yes` (beside `results: yes`) writes `verify/0-1/`, `1-1/` and `2-1/`, each with a `commit` holding the attempt's head, built under
-one partial directory and published by one rename of `verify/`. `2-1` is the `results` fixture. `0-1` holds `*-result.json` only: the
+one partial directory and published by one rename of `verify/`. `2-1` is the `results` fixture, its three use cases retitled (`fixture-rounds/2-1`); without `rounds` they keep their own titles. `0-1` holds `*-result.json` only: the
 first use case red, the second green, the third not written yet. `1-1` holds the third use case written above the others, so the first
 two sit on later lines, the first green and the second broken (could not run). So the use cases read: the first red, green, green;
-the second green, hollow, red; the third hollow, green, red. Rounds 0 and 1 have no `verify` action in the log, so they are drawn
-solid, never dashed. The use cases are titled "Red then green" (the first), "Broken once" (the second) and "Added later" (the third); a case quotes these, and checks the squares on `/p/<project>/ticket/<ticket>/use-cases`, for example `/p/demo/ticket/1/use-cases`. Without `rounds`, `results: yes` writes `0-1` alone, as before. `taken-if:` checks all three directories.
+the second green, hollow, red; the third hollow, green, red. The log's one `verify` action is round 0's, with `onSha` the head, and round 0's `commit` holds the head, so it is drawn solid;
+change or remove round 0's `commit` and it is dashed. Round 1 has no `verify` action in the log, so it is never dashed. The use cases are titled "Red then green" (the first), "Broken once" (the second) and "Added later" (the third); a case quotes these, and checks the squares on `/p/<project>/ticket/<ticket>/use-cases`, for example `/p/demo/ticket/1/use-cases`. Without `rounds`, `results: yes` writes `0-1` alone, as before. `taken-if:` checks all three directories.
 
 Lingtai calls `run:` and `taken-if:` with the params as environment variables and reads the last line each prints to
 stdout, one JSON object: `run:` answers `{"made": true, "message": …}`, `taken-if:` answers `{"taken": true|false,

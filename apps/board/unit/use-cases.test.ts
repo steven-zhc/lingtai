@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import uc1 from '../../../e2e/seeds/attempt/fixture/seed-uc1-result.json'
 import uc2 from '../../../e2e/seeds/attempt/fixture/seed-uc2-result.json'
 import uc3 from '../../../e2e/seeds/attempt/fixture/seed-uc3-result.json'
-import { readRoundSquares, resultsExist } from '../src/lib/acceptance-read.ts'
+import { readAcceptance, readRoundSquares, resultsExist } from '../src/lib/acceptance-read.ts'
 import {
   inCasesOrder,
   keyed,
@@ -21,6 +21,7 @@ import {
   roundsOf,
   type RoundRead,
   squaresOf,
+  squareSlotsOf,
   staleRound,
 } from '../src/lib/acceptance-view.ts'
 import { defaultTabOf, resultsAttemptOf, sameTab, selectedOf, shownAttemptOf, stepperOf } from '../src/lib/tabs.ts'
@@ -210,9 +211,9 @@ describe('the committed fixture, through the view model', () => {
 
   it('is three use cases in cases order: green, red at a check, red at a seed step', () => {
     expect(models.map((m) => [m.name, m.pill])).toEqual([
-      ['Red then green', 'green'],
-      ['Broken once', 'red'],
-      ['Added later', 'red'],
+      ['The list opens on the seven books', 'green'],
+      ['Adding a book raises the count', 'red'],
+      ['A removed book leaves the list', 'red'],
     ])
   })
 
@@ -453,6 +454,18 @@ describe('a use case’s squares, one per acceptance round (#1962)', () => {
     ).toEqual([{ round: 0, state: 'red', dashed: false, title: 'round 0: failed' }])
     expect(of('a#1', [], { round: 2, status: null, dashed: false })[2]!.state).toBe('hollow')
   })
+  it('draws a top round whose results are gone as hollow, results removed, even where a refusal named the case as failed', () => {
+    const v = { ...fixture(), gone: true }
+    const slots = squareSlotsOf(v)
+    expect(slots.every((c) => c.status === null)).toBe(true)
+    const [q] = squaresOf({
+      key: slots[0]!.key,
+      rounds: [0],
+      top: { round: 0, status: 'failed', dashed: false, gone: true },
+      lower: [],
+    })
+    expect(q).toMatchObject({ state: 'hollow', title: 'round 0: results removed' })
+  })
   it('dashes a round only when the log says what its verify ran on and the directory differs or recorded none', () => {
     expect(staleRound('abcdef1234', 'abcdef1999')).toBe(false)
     expect(staleRound('abcdef1', 'bbbbbbb')).toBe(true)
@@ -524,6 +537,24 @@ describe('reading the lower rounds’ statuses (#1962)', () => {
     expect(out[1]).toMatchObject({ read: { cases: [], unreadable: 1 } })
     expect(out[2]).toMatchObject({ read: null, why: 'results removed' })
     expect(reads.some((p) => p.endsWith('.txt'))).toBe(false)
+  })
+  it('keeps the listing when the newest round lost its results, so the earlier rounds are still read', async () => {
+    const view = await readAcceptance(io, {
+      runId: RUN,
+      events: [],
+      running: false,
+      onThisCommit: () => true,
+      evidence: null,
+    })
+    expect(view).toMatchObject({ gone: true, round: '2', listed: ['0-1', '0-2', '1-1', '2-1'] })
+    const out = await readRoundSquares(io, {
+      runId: RUN,
+      events: [],
+      listed: view!.listed,
+      rounds: [0, 1, 2],
+      top: 2,
+    })
+    expect(out[0]).toMatchObject({ read: { cases: [{ name: 'a', status: 'failed' }] } })
   })
   it('dashes a round whose directory recorded no commit when the log names one', async () => {
     const out = await readRoundSquares(io, {

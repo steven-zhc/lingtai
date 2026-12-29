@@ -1,8 +1,8 @@
 {
   "uuid": "seed-uc2",
   "historyId": "seed-uc2",
-  "name": "Broken once",
-  "fullName": "cases/books.uc: Broken once",
+  "name": "Adding a book raises the count",
+  "fullName": "cases/books.uc: Adding a book raises the count",
   "status": "failed",
   "stage": "finished",
   "start": 1200,

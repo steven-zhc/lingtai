@@ -231,7 +231,7 @@ export async function readAcceptance(
       gone: true,
       onSha,
       stale: staled,
-      listed: [],
+      listed: rounds.map((x) => x.name),
     }
   }
   const verify = await verifyDirOf(io, input.runId)

@@ -600,7 +600,7 @@ const saysOf = (status: string): string =>
 export function squaresOf(input: {
   key: string
   rounds: readonly number[]
-  top: { round: number; status: string | null; dashed: boolean }
+  top: { round: number; status: string | null; dashed: boolean; gone?: boolean }
   lower: readonly RoundRead[]
 }): Square[] {
   const lowerOf = new Map(input.lower.map((r) => [r.round, r]))
@@ -609,6 +609,8 @@ export function squaresOf(input: {
     if (round === input.top.round) {
       const { status, dashed } = input.top
       const note = dashed ? ' (on an earlier commit)' : ''
+      // Cases read back from a refusal's text are not an execution's result: the directory is gone, and the square says so.
+      if (input.top.gone === true) return { round, state: 'hollow', dashed, title: `${label}: results removed${note}` }
       if (status === null) return { round, state: 'hollow', dashed, title: `${label}: no result${note}` }
       return { round, state: stateOf(status), dashed, title: `${label}: ${saysOf(status)}${note}` }
     }
@@ -634,7 +636,7 @@ export function squaresOf(input: {
 export function squareSlotsOf(v: AcceptanceView): { key: string; status: string | null }[] {
   const now = new Set(v.cases.map((c) => c.key))
   const all = [
-    ...v.cases.map((c) => ({ name: c.name, status: c.status as string | null })),
+    ...v.cases.map((c) => ({ name: c.name, status: v.gone ? null : (c.status as string | null) })),
     ...v.earlierRed.filter((c) => !now.has(c.key)).map((c) => ({ name: c.name, status: null as string | null })),
   ]
   const keys = nameKeys(all)

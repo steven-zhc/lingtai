@@ -35,6 +35,7 @@ interface Rounds {
   detail: UseCasesDetail
   top: number | null
   dashed: boolean
+  gone: boolean
   key: string
   status: string | null
 }
@@ -65,7 +66,7 @@ function Squares({ r }: { r: Rounds }) {
             {squaresOf({
               key: r.key,
               rounds: detail.rounds,
-              top: { round: top, status: r.status, dashed: r.dashed },
+              top: { round: top, status: r.status, dashed: r.dashed, gone: r.gone },
               lower: got.rounds,
             }).map((q) => (
               <i
@@ -130,7 +131,14 @@ export function UseCasesView({ detail }: { detail: UseCasesDetail }) {
         <Case
           key={m.key}
           m={m}
-          r={{ detail, top, dashed: view.stale !== null, key: slots[i]!.key, status: slots[i]!.status }}
+          r={{
+            detail,
+            top,
+            dashed: view.stale !== null,
+            gone: view.gone,
+            key: slots[i]!.key,
+            status: slots[i]!.status,
+          }}
         />
       ))}
     </section>

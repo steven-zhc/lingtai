@@ -1,8 +1,8 @@
 {
   "uuid": "seed-uc3",
   "historyId": "seed-uc3",
-  "name": "Added later",
-  "fullName": "cases/books.uc: Added later",
+  "name": "A removed book leaves the list",
+  "fullName": "cases/books.uc: A removed book leaves the list",
   "status": "failed",
   "stage": "finished",
   "start": 2000,

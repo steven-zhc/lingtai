@@ -73,7 +73,7 @@ The unit-level claim that stands in for "the page is not slower": render `UseCas
   - one use case red in round 0 and green later;
   - one use case missing from round 0, written on a line above another so the line-shift case is exercised;
   - one `broken` use case in round 1.
-- **Events stay as they are.** The rounds' `commit` files are not compared with anything the log says for rounds 0–1: `verifiedOnSha` is null there, so per the rule above they draw solid.
+- **Events stay as they are.** The log's one `verify` action is round 0's (`onSha` is the head), and round 0's `commit` holds the head, so it draws solid; changing or removing that `commit` makes it dashed. Round 1 has no `verify` action, so `verifiedOnSha` is null there and it draws solid.
 - **Without `--rounds`.** `results: yes` alone writes exactly `0-1` as now (`RESULTS_DIR`, `results.ts:19`).
 - **`taken-if`.** `resultsWritten` (`results.ts:93`) gains the rounds' check when `rounds` is set. It is wired through `taken.ts:21` and the `taken-if:` line.
 - **SEED.md.** It names the param and what each round holds.
