@@ -80,7 +80,9 @@ describe('a blocked line (#1826)', () => {
       environment: 'web',
       useCases: [{ name: 'a', blocked: [{ line: 4, ticket: '1830' }] }],
     })
-    expect(result.evidence).toContain("line 4 blocked by a seed of the project's — #1830")
+    expect(result.evidence).toContain(
+      'line 4 was not checked: a seed of the project\'s failed: "taken-if refused" — #1830',
+    )
   })
 
   it("matches a seed's step by its sentence, and a blocked sentence for a project that is not Lingtai's by its words", async () => {
@@ -101,7 +103,7 @@ describe('a blocked line (#1826)', () => {
       ),
     )
     expect(result.verdict).toBe('passed')
-    expect(result.evidence).toContain('a Lingtai issue: runner, "q"')
+    expect(result.evidence).toContain('line 4 was not checked. This is a fault in Lingtai, not in your code: "q"')
   })
 
   it('is red when one failing step is not blocked, or only contains a blocked sentence', async () => {

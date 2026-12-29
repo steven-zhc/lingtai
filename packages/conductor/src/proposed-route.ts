@@ -287,14 +287,13 @@ function causeReply(
 /**
  * **A judge's cause for each failed line of a red acceptance, taken to a candidate** (#1825, 0108 §25), in this order:
  *
- * 1. a `tooling` line that was not filed (`blocked` is absent: the filing failed) goes to a person, with every line's
- *    cause and reason — a fix round would end red on that line anyway, one `refusalFixes` poorer. A filed one is *blocked*
- *    (#1826): it is the tooling's, a ticket holds it, and the attempt goes on without it;
+ * 1. a `tooling` line is *blocked* (#1826, #1989): it is the tooling's, the record is made from the judge's answer, and
+ *    the attempt goes on without it — nothing is filed, so no line goes to a person for that;
  * 2. a `code` or `cases` line goes to `fix-lines`, whose round `run-attempt` splits by owner and leaves the blocked lines
  *    out of its briefs; the round's `build` passes them as blocked. `flaky` lines in such an answer go to neither agent: the
  *    round's own `build` is their rerun, and it is run once (`acceptanceOnce`) and spends the attempt's one;
  * 3. every line blocked goes to `rerun-blocked`: the build is run once more with the blocked lines passed, which is how an
- *    attempt whose every red line is the tooling's lands. It is owed by progress (a rerun is bought by a line newly filed, `Spent.blockedHeld`) and not by `stepRedos` or a count, and
+ *    attempt whose every red line is the tooling's lands. It is owed by progress (a rerun is bought by a line newly blocked, `Spent.blockedHeld`) and not by `stepRedos` or a count, and
  *    never spends the attempt's one flaky run, so a `rerun-cases` already used by an earlier answer does not stop it. Blocked and `flaky` lines together
  *    are `rerun-cases`: the `flaky` ones are owed that run.
  *
@@ -319,11 +318,6 @@ function linesReply(
     offer.available.some((c) => c.id === 'land-not-passed')
       ? reply('land-not-passed', `${why}, so the ticket lands as acceptance not passed — ${said} (${answer.why})`)
       : null
-  if (lines.some((l) => l.cause === 'tooling' && l.blocked === undefined)) {
-    return person(
-      'a line is a tooling fault, which neither agent may change, and it could not be filed, so a person is asked about it',
-    )
-  }
   if (lines.some((l) => l.cause === 'code' || l.cause === 'cases')) {
     if (!offer.available.some((c) => c.id === 'fix-lines')) {
       const spent = `${bounds.refusalFixes.used} of ${bounds.refusalFixes.allowed} used`

@@ -455,9 +455,9 @@ supplies it as **seeds** (§12).
       line, not an `environment` failure; the exception is 0108 §25's own, a seed
       whose log shows the environment itself down, which is `environment` (§18).
       Where a judge is declared it may rule the line `tooling`, which needs the
-      seed's refusal in its own words as evidence; Lingtai then files it as a
-      held `bug` in the project, naming the seed, and the attempt goes on (0108
-      §25 has the four causes and the filing). Where none is declared it is
+      seed's refusal in its own words as evidence; the line is then blocked, the
+      PR and the page name the seed, and the attempt goes on (0108 §25 has the
+      four causes and the blocking). Where none is declared it is
       answered as `red`, as in §7.
 
 13. **Commands that make seeds easy to write.**
