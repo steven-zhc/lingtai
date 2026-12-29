@@ -495,6 +495,8 @@ export const RULES = `A step is one of these forms:
 - \`do: open /path\` or \`do: open /path at <W>×<H>\`: navigate to a path on the application.
 - \`do: <instruction>\`: ONE action on ONE element of the page (${actionList()}, choosing an option). ${UPLOAD_REFUSAL}
 - \`check: <description> <op> <expected>\`: \`<op>\` is \`=\`, \`!=\`, \`contains\`, \`does not contain\`, \`matches\` or \`count =\`.
+- \`check: align <edge> of <A> and <B>\`: two elements share an edge; \`<edge>\` is \`left\`, \`right\`, \`top\`, \`bottom\`, \`center\` (left to right) or \`middle\` (top to bottom). Code reads where each is, to 1 pixel.
+- \`check: same space left and right of <A> in <B>\` (or \`above and below\`): \`<A>\` has the same space on both sides inside \`<B>\`, an element or \`the window\`.
 - \`look: <question>\`: a question about how the page looks, answered yes or no from a screenshot.
 
 Rules:
@@ -629,6 +631,7 @@ export function unanchoredNegatives(useCases: readonly UseCase[]): { line: numbe
         anchored = false
         since = `the open of ${st.path} (line ${st.line})`
       } else if (st.kind === 'untranslated') anchored = true
+      else if (st.kind === 'align' || st.kind === 'space') anchored = true
       else if (st.kind === 'style') {
         if (st.op !== '!=') anchored = true
       } else if (st.kind === 'check') {

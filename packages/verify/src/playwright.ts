@@ -12,7 +12,7 @@ import { stateDir } from '@lingtai/env'
 import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
-import { type AriaState, type Browser, type Page, PageError } from './ports.ts'
+import { type AriaState, type Browser, type Page, PageError, type Seen } from './ports.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
 
 type Pw = typeof import('playwright-core')
@@ -99,6 +99,107 @@ const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts>
       }
     },
     undefined,
+    { timeout: 2000 },
+  )
+
+/**
+ * Where an element is, as a person sees it (`align`, `same space`, #1988); self-contained, because Playwright serialises it.
+ * Never `locator.boundingBox()`: that is the border box, and a heading's box is as wide as its parent with its padding
+ * inside, so boxes alone pass a crooked page and fail a straight one. An element that draws something itself (a
+ * background, a border, or a replaced element) is its box; any other is the rectangle of its contents, which is the union
+ * of its text's line boxes and the boxes of descendants that draw something themselves (an unpainted wrapper, a hidden one
+ * or a `display: contents` one contributes only what it holds, so its padding is left out). Contents with no size fall back to the box.
+ */
+const seenOf = (loc: ReturnType<PwPage['locator']>, boxOnly: boolean): Promise<Seen> =>
+  loc.evaluate(
+    (el, wholeBox) => {
+      type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number }
+      type Rng = {
+        selectNodeContents(n: unknown): void
+        selectNode(n: unknown): void
+        getClientRects(): ArrayLike<Box>
+      }
+      type Node_ = {
+        nodeType: number
+        nodeValue: string | null
+        childNodes: ArrayLike<Node_>
+        parentElement: Node_ | null
+        tagName: string
+        ownerDocument: { createRange(): Rng }
+        getBoundingClientRect(): Box
+        checkVisibility?: (o?: { visibilityProperty?: boolean; contentVisibilityAuto?: boolean }) => boolean
+      }
+      // No DOM lib here: the nodes and the window are typed by the fields read.
+      const styleOf = (n: unknown): Record<string, string> =>
+        (globalThis as unknown as { getComputedStyle(n: unknown): Record<string, string> }).getComputedStyle(n)
+      const e = el as unknown as Node_
+      const box = e.getBoundingClientRect()
+      if (
+        box.width === 0 ||
+        box.height === 0 ||
+        (e.checkVisibility !== undefined &&
+          !e.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true }))
+      )
+        return { hidden: true as const }
+      const replaced = ['img', 'svg', 'video', 'canvas', 'input', 'select', 'textarea', 'button', 'iframe']
+      // Transparent is `transparent` or an alpha of 0 (`rgba(r, g, b, 0)`, `rgb(r g b / 0)`): a zero last channel of an opaque rgb() is not alpha.
+      const clear = (c: string | undefined): boolean =>
+        c === undefined ||
+        c === 'transparent' ||
+        /^rgba\([^,)]+,[^,)]+,[^,)]+,\s*0(\.0+)?\s*\)$/.test(c) ||
+        /\/\s*0(\.0+)?%?\s*\)$/.test(c)
+      const draws = (n: Node_): boolean => {
+        const style = styleOf(n)
+        return (
+          replaced.includes(n.tagName.toLowerCase()) ||
+          !clear(style['backgroundColor']) ||
+          (style['backgroundImage'] ?? 'none') !== 'none' ||
+          ['Top', 'Right', 'Bottom', 'Left'].some(
+            (side) =>
+              parseFloat(style[`border${side}Width`] ?? '0') > 0 &&
+              !['none', 'hidden'].includes(style[`border${side}Style`] ?? 'none') &&
+              !clear(style[`border${side}Color`]),
+          )
+        )
+      }
+      if (wholeBox || draws(e)) return { left: box.left, top: box.top, right: box.right, bottom: box.bottom }
+      // The contents: the text's line boxes, and the boxes of descendants that draw something themselves. An unpainted
+      // wrapper contributes only what it holds, never its own box.
+      let left = Infinity
+      let top = Infinity
+      let right = -Infinity
+      let bottom = -Infinity
+      const add = (r: Box): void => {
+        if (r.width === 0 && r.height === 0) return
+        left = Math.min(left, r.left)
+        top = Math.min(top, r.top)
+        right = Math.max(right, r.right)
+        bottom = Math.max(bottom, r.bottom)
+      }
+      const walk = (n: Node_): void => {
+        for (const c of Array.from(n.childNodes)) {
+          if (c.nodeType === 3) {
+            if ((c.nodeValue ?? '').trim() === '') continue
+            if (c.parentElement !== null && styleOf(c.parentElement)['visibility'] === 'hidden') continue
+            const range = e.ownerDocument.createRange()
+            range.selectNode(c)
+            for (const r of Array.from(range.getClientRects())) add(r)
+          } else if (c.nodeType === 1) {
+            const style = styleOf(c)
+            if (style['display'] === 'none') continue
+            // A hidden element paints nothing itself, but a child may restore `visibility: visible`; a `display: contents`
+            // element has no box. Either way only what it holds counts, so its children are still walked.
+            if (style['visibility'] !== 'hidden' && style['display'] !== 'contents' && draws(c))
+              add(c.getBoundingClientRect())
+            else walk(c)
+          }
+        }
+      }
+      walk(e)
+      if (left === Infinity) return { left: box.left, top: box.top, right: box.right, bottom: box.bottom }
+      return { left, top, right, bottom }
+    },
+    boxOnly,
     { timeout: 2000 },
   )
 
@@ -314,6 +415,14 @@ function adapt(first: PwPage): Page {
         const { text, state, aria } = shownOf(facts)
         return { text: norm(text), href: href ?? '', state, aria }
       }),
+    seen: (ref, box) => pw(() => seenOf(locate(ref), box === true)),
+    // `clientWidth` leaves out the scrollbar, where `innerWidth` includes it: a long page's right-hand space is not off by it.
+    window: () =>
+      pw(() =>
+        page.evaluate<{ width: number; height: number }>(
+          '({ width: document.documentElement.clientWidth, height: document.documentElement.clientHeight })',
+        ),
+      ),
     act: (ref, action, value) =>
       Effect.gen(function* () {
         if (action === 'tab') {

@@ -23,6 +23,17 @@ export class SeedNotTaken extends Data.TaggedError('SeedNotTaken')<{ readonly me
 export class WriteFailed extends Data.TaggedError('WriteFailed')<{ readonly message: string }> {}
 
 /** What one model call gave back. `answer` is null when nothing usable came; `failure` says why. */
+/** A rectangle in CSS pixels, relative to the window. */
+export interface Rect {
+  readonly left: number
+  readonly top: number
+  readonly right: number
+  readonly bottom: number
+}
+
+/** What `Page.seen` answers: where the element is, or that it is hidden. */
+export type Seen = Rect | { readonly hidden: true }
+
 /** The page's own state of an element, each key absent when the element declares none of it. */
 export interface AriaState {
   selected?: 'selected' | 'not selected'
@@ -166,6 +177,15 @@ export interface Page {
    * out hidden nodes, so `contains` means visible, and it applies `text-transform`, the page's own words as shown (0132 §2).
    */
   text(): Effect.Effect<string, PageError>
+  /**
+   * Where the element is, in CSS pixels from the window's top left, as a person sees it (`align` and `same space`, #1988):
+   * the element's own box when it draws something itself (a background, a border, or a replaced element such as an
+   * image), and otherwise the rectangle of its contents, so padding is left out. `hidden` when it has no layout box, is
+   * not visible or has no size. `box` asks for the element's own box whatever it draws: a container's contents would enclose what it holds. It does not scroll: the page is measured as it has settled.
+   */
+  seen(ref: string, box?: boolean): Effect.Effect<Seen, PageError>
+  /** The window's size without its scrollbars (`documentElement.clientWidth` and `clientHeight`). */
+  window(): Effect.Effect<{ width: number; height: number }, PageError>
   /**
    * `ref` is null only for `tab` (never names an element) and for a page `scroll`; the runner fails the other actions
    * before the call. `scroll` with a ref scrolls it into view; `tab` moves to the newest tab the page opened.

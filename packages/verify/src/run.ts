@@ -5,6 +5,7 @@
  */
 import { Clock, Effect } from 'effect'
 
+import { alignRed, hiddenRed, sameElementRed, spaceRed, windowRect } from './align.ts'
 import { subjectOf, type CheckOp, type Step, type UseCase } from './cases.ts'
 import type { EnvironmentFailed } from './environment.ts'
 import {
@@ -14,6 +15,7 @@ import {
   type ModelAnswer,
   type Page,
   type PageAction,
+  type Rect,
   type Seed,
   type Spent,
   type Stash,
@@ -90,6 +92,17 @@ export const COUNT_SCHEMA: JsonSchema = {
   type: 'object',
   properties: { refs: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' } },
   required: ['refs'],
+}
+
+export const PLACE_SYSTEM = `You name elements on a web page for an acceptance test.
+You get one or two descriptions, A and B, and an accessibility snapshot where elements carry [ref=eN].
+Return the ref of the one element each description names, taking the outermost element of the thing described. The two descriptions name two different elements.
+If a description matches nothing on the page, return null for it. Never answer with a position, a size or a distance: code reads where the elements are.`
+
+export const PLACE_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { a: { type: ['string', 'null'] }, b: { type: ['string', 'null'] }, reason: { type: 'string' } },
+  required: ['a'],
 }
 
 export const JUDGE_SYSTEM = `You judge a screenshot for an acceptance test. Read the image file you are given with the Read tool,
@@ -197,6 +210,10 @@ export function stepName(step: Step): string {
       return `check: ${step.description} ${step.op} ${step.op === 'matches' ? step.expected : JSON.stringify(step.expected)}`
     case 'style':
       return `check: style ${step.property} of ${step.description} ${step.op ?? '='} ${JSON.stringify(step.expected)}`
+    case 'align':
+      return `check: align ${step.edge} of ${step.a} and ${step.b}`
+    case 'space':
+      return `check: same space ${step.axis === 'horizontal' ? 'left and right' : 'above and below'} of ${step.a} in ${step.b === 'window' ? 'the window' : step.b}`
     case 'look':
       return `look: ${step.question}`
   }
@@ -251,6 +268,18 @@ function asRefs(a: unknown): { refs: string[]; reason: string } | null {
   if (!Array.isArray(refs) || !refs.every((r): r is string => typeof r === 'string')) return null
   if (reason !== undefined && typeof reason !== 'string') return null
   return { refs, reason: reason ?? '' }
+}
+
+/** A `align` or `same space` answer: the ref of each description, or null where it matched nothing. */
+function asPlace(a: unknown): { a: string | null; b: string | null; reason: string } | null {
+  if (!isRecord(a)) return null
+  const refA = a['a']
+  const refB = a['b'] ?? null
+  const reason = a['reason']
+  if (refA !== null && typeof refA !== 'string') return null
+  if (refB !== null && typeof refB !== 'string') return null
+  if (reason !== undefined && typeof reason !== 'string') return null
+  return { a: refA === '' ? null : refA, b: refB === '' ? null : refB, reason: reason ?? '' }
 }
 
 /** Every part, in order, each after the one before it: a reordered or repeated list is not in the text. */
@@ -524,6 +553,9 @@ function runSteps(
             return yield* checkValue(step)
           case 'style':
             return { status: 'skipped', message: 'not run before #1642' } as Done
+          case 'align':
+          case 'space':
+            return yield* placeValue(step)
           case 'look':
             // Taken by the loop below, which owns this step's one screenshot.
             return ok
@@ -724,6 +756,88 @@ function runSteps(
             `got "${actual}", want ${step.op} "${step.expected}"`,
             read.ref === 'url' ? 'the address' : snapshotLine(snapshot.success, read.ref),
           )
+        }
+        return last
+      })
+
+    /**
+     * `align` and `same space` (#1988): the model names the elements, code reads where they are and compares, 1 px. The
+     * window is `documentElement.clientWidth` and `clientHeight`, which leave out a scrollbar that `innerWidth` includes.
+     */
+    const placeValue = (step: Extract<Step, { kind: 'align' | 'space' }>): Effect.Effect<Done> =>
+      Effect.gen(function* () {
+        const inWindow = step.kind === 'space' && step.b === 'window'
+        const nameB = step.kind === 'space' && step.b === 'window' ? 'the window' : step.b
+        const remedy = '\nOnly elements with text or a name (a title, a label) are in the snapshot.'
+        let last: Done = fail('not run')
+        for (let tries = 1; tries <= 2; tries++) {
+          const snapshot = yield* page.snapshot().pipe(Effect.result)
+          if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
+          const got = yield* ask(
+            `${PLACE_SYSTEM}\n\nDescription A: ${step.a}\n${inWindow ? '' : `Description B: ${step.b}\n`}\nSnapshot:\n${snapshot.success}`,
+            PLACE_SCHEMA,
+            callLine(step),
+            tries,
+          )
+          const named = asPlace(got.answer)
+          if (named === null) {
+            last = fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
+            continue
+          }
+          if (named.a === null || (!inWindow && named.b === null)) {
+            last = fail(`not found: ${named.reason}${remedy}`)
+            continue
+          }
+          const refA = named.a
+          const refB = inWindow ? null : named.b
+          const missing = [refA, refB].find((r) => r !== null && !inSnapshot(snapshot.success, r))
+          if (missing !== undefined && missing !== null) {
+            last = fail(`ref ${missing} is not in the snapshot`)
+            continue
+          }
+          const twice = refB === null ? null : sameElementRed(refA, refB, step.a, nameB)
+          if (twice !== null) {
+            last = fail(twice)
+            continue
+          }
+          const readFrom = [refA, refB]
+            .flatMap((r) => (r === null ? [] : [snapshotLine(snapshot.success, r)]))
+            .filter((l): l is string => l !== null)
+            .join('\n')
+          const reading = (message: string): Done => failReading(message, readFrom === '' ? null : readFrom)
+          const seenA = yield* page.seen(refA).pipe(Effect.result)
+          if (seenA._tag === 'Failure') {
+            last = fail(`ref ${refA}: ${seenA.failure.message}`)
+            continue
+          }
+          const hiddenA = hiddenRed(seenA.success, step.a, refA)
+          // A hidden element was found: that is the finding, and a second try would find it again.
+          if (hiddenA !== null) return reading(hiddenA)
+          if (step.kind === 'space' && step.b === 'window') {
+            const size = yield* page.window().pipe(Effect.result)
+            if (size._tag === 'Failure') {
+              last = fail(`the window: ${size.failure.message}`)
+              continue
+            }
+            const red = spaceRed(step.axis, seenA.success as Rect, windowRect(size.success), step.a, nameB)
+            if (red === null) return ok
+            return reading(red)
+          }
+          const seenB = yield* page.seen(refB!, step.kind === 'space').pipe(Effect.result)
+          if (seenB._tag === 'Failure') {
+            last = fail(`ref ${refB}: ${seenB.failure.message}`)
+            continue
+          }
+          const hiddenB = hiddenRed(seenB.success, step.b, refB!)
+          if (hiddenB !== null) return reading(hiddenB)
+          const a = seenA.success as Rect
+          const b = seenB.success as Rect
+          const red =
+            step.kind === 'align'
+              ? alignRed(step.edge, a, b, step.a, step.b)
+              : spaceRed(step.axis, a, b, step.a, step.b)
+          if (red === null) return ok
+          return reading(red)
         }
         return last
       })
