@@ -86,8 +86,8 @@ function fakePage(opts: PageOpts = {}) {
             aria: el.aria === undefined ? {} : el.aria,
           })
     },
-    seen: (ref) => {
-      log.push(`seen ${ref}`)
+    seen: (ref, box) => {
+      log.push(box === true ? `seen ${ref} box` : `seen ${ref}`)
       const at = opts.places?.[ref]
       return at === undefined ? Effect.fail(new PageError({ message: 'no such element' })) : Effect.succeed(at)
     },
@@ -610,6 +610,11 @@ describe('check:', () => {
         answers: [named('e3', 'e1')],
       })
       expect(red.summary.results[0]!.steps[1]!.message).toContain('left 16, right 31')
+    })
+    it('reads the container as its box, and the element as what a person sees', async () => {
+      const places = { e3: rect(16, 0, 368), e1: rect(0, 0, 400) }
+      const r = await run(spaceIn('the bar'), { page: { snapshot: SNAPSHOT, places }, answers: [named('e3', 'e1')] })
+      expect(r.log.filter((l) => l.startsWith('seen'))).toEqual(['seen e3', 'seen e1 box'])
     })
     it('in the window it asks for A alone and measures from the width without the scrollbar', async () => {
       const content = { e3: rect(16, 0, 1265 - 32) }

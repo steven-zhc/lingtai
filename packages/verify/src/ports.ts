@@ -181,9 +181,9 @@ export interface Page {
    * Where the element is, in CSS pixels from the window's top left, as a person sees it (`align` and `same space`, #1988):
    * the element's own box when it draws something itself (a background, a border, or a replaced element such as an
    * image), and otherwise the rectangle of its contents, so padding is left out. `hidden` when it has no layout box, is
-   * not visible or has no size. It does not scroll: the page is measured as it has settled.
+   * not visible or has no size. `box` asks for the element's own box whatever it draws: a container's contents would enclose what it holds. It does not scroll: the page is measured as it has settled.
    */
-  seen(ref: string): Effect.Effect<Seen, PageError>
+  seen(ref: string, box?: boolean): Effect.Effect<Seen, PageError>
   /** The window's size without its scrollbars (`documentElement.clientWidth` and `clientHeight`). */
   window(): Effect.Effect<{ width: number; height: number }, PageError>
   /**

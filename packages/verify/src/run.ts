@@ -823,7 +823,7 @@ function runSteps(
             if (red === null) return ok
             return reading(red)
           }
-          const seenB = yield* page.seen(refB!).pipe(Effect.result)
+          const seenB = yield* page.seen(refB!, step.kind === 'space').pipe(Effect.result)
           if (seenB._tag === 'Failure') {
             last = fail(`ref ${refB}: ${seenB.failure.message}`)
             continue

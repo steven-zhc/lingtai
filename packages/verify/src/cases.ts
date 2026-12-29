@@ -99,7 +99,9 @@ const SPACE_FORM = 'check: same space left and right of <A> in <B> (or above and
 function outsideQuotes(text: string): boolean[] {
   const outside: boolean[] = []
   let inQuote = false
-  for (const c of text) {
+  // By UTF-16 unit, as the regex offsets that index it are: a character outside the BMP is two entries.
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
     if (c === '"') inQuote = !inQuote
     outside.push(!inQuote && c !== '"')
   }

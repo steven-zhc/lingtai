@@ -288,6 +288,10 @@ describe('check: align and check: same space (#1988)', () => {
     if (r.ok) throw new Error('expected a refusal')
     expect(r.refusals[0]!.reason).toContain('check: same space left and right of <A> in <B>')
   })
+  it('an emoji before an unquoted separator does not shift the quote map', () => {
+    expect(stepOf('align left of "👨‍👩‍👧‍👦 Family" and "Logo"')).toMatchObject({ a: '"👨‍👩‍👧‍👦 Family"', b: '"Logo"' })
+    expect(stepOf('same space left and right of "👨‍👩‍👧‍👦 Family" in "Card"')).toMatchObject({ b: '"Card"' })
+  })
   it('an ordinary check is untouched', () => {
     expect(stepOf('the aligned list = "x"')).toMatchObject({ kind: 'check', description: 'the aligned list' })
   })
