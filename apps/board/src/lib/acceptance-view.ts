@@ -7,6 +7,8 @@
  * in that directory, so what a use case shows is never paired with another execution's file by position or by name.
  */
 
+import { sentenceOfStep } from '@lingtai/domain'
+
 export interface AcceptanceStep {
   name: string
   status: string
@@ -641,4 +643,20 @@ export function squareSlotsOf(v: AcceptanceView): { key: string; status: string 
   ]
   const keys = nameKeys(all)
   return all.map((c, i) => ({ key: keys[i]!, status: c.status }))
+}
+
+/**
+ * Whether the very step a blocked line names still fails in these results (#1991): the use case by its title, and in it
+ * the step at `stepIndex` (else, where the results have fewer steps, any step) whose sentence is the blocked one and that
+ * failed or broke. A case's own status is not asked: another step of it may be the one that is red now.
+ */
+export const stillBlocked = (
+  b: { useCase: string; sentence: string; stepIndex: number },
+  cases: readonly Pick<AcceptanceCase, 'name' | 'steps'>[],
+): boolean => {
+  const red = (s: AcceptanceStep | undefined): boolean =>
+    s !== undefined && (s.status === 'failed' || s.status === 'broken') && sentenceOfStep(s.name).includes(b.sentence)
+  return cases.some(
+    (c) => c.name === b.useCase && (b.stepIndex >= 0 ? red(c.steps[b.stepIndex]) : c.steps.some((s) => red(s))),
+  )
 }

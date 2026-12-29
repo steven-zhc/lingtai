@@ -4,7 +4,13 @@ import { describe, expect, it } from 'vitest'
 
 import { StepRows } from '../src/app/evidence.tsx'
 import { readAcceptance, resultsExist } from '../src/lib/acceptance-read.ts'
-import { acceptanceLine, currentBuildVerdicts, onThisCommit, parseResult } from '../src/lib/acceptance-view.ts'
+import {
+  acceptanceLine,
+  currentBuildVerdicts,
+  onThisCommit,
+  parseResult,
+  stillBlocked,
+} from '../src/lib/acceptance-view.ts'
 import type { VerifyIo } from '../src/lib/verify-files.ts'
 
 const RUN = 'pass-0123abcd-0123-4abc-8def-0123456789ab'
@@ -831,5 +837,20 @@ describe("the build row says the lines read as the tooling's, with a way to repo
       /<a href="https:\/\/github\.com\/steven-zhc\/lingtai\/issues\/new\?template=bug\.yml&amp;title=t" target="_blank" rel="noreferrer">Report it to Lingtai<\/a>/,
     )
     expect(html.match(/Report it to Lingtai/g)).toHaveLength(1)
+  })
+})
+
+describe('a blocked line is said only while its own step still fails (#1991)', () => {
+  const step = (name: string, status: string) => ({ name, status }) as never
+  const cases = [
+    {
+      name: 'UC',
+      steps: [step('check: a', 'passed'), step('check: b', 'failed'), step('check: c', 'failed')],
+    },
+  ] as never
+  it('line 12 now passes while line 14 still fails: only 14 stays, though the case is failed', () => {
+    expect(stillBlocked({ useCase: 'UC', sentence: 'check: b', stepIndex: 1 }, cases)).toBe(true)
+    expect(stillBlocked({ useCase: 'UC', sentence: 'check: a', stepIndex: 0 }, cases)).toBe(false)
+    expect(stillBlocked({ useCase: 'Other', sentence: 'check: b', stepIndex: 1 }, cases)).toBe(false)
   })
 })
