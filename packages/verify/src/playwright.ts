@@ -69,8 +69,12 @@ const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts>
         pressed: n.getAttribute('aria-pressed'),
         expanded: n.getAttribute('aria-expanded'),
       })
-      const isControl = (n: typeof el) =>
-        ['button', 'a'].includes(n.tagName.toLowerCase()) || n.getAttribute('role') !== null
+      // A role that only strips or leaves semantics (presentation, none, generic) does not make a control.
+      const isControl = (n: typeof el) => {
+        if (['button', 'a', 'input', 'select', 'textarea', 'summary'].includes(n.tagName.toLowerCase())) return true
+        const role = (n.getAttribute('role') ?? '').trim().split(/\s+/)[0] ?? ''
+        return role !== '' && !['presentation', 'none', 'generic'].includes(role)
+      }
       const aria = [read(el)]
       if (!isControl(el)) {
         for (let p = el.parentElement; p; p = p.parentElement) {
