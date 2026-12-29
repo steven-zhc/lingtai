@@ -36,10 +36,15 @@ interface PageOpts {
   /** What the page's visible text reads; a page check compares against it. */
   text?: string
   textFails?: string
+  /** The accessibility snapshot the page returns; the default has three refs. */
+  snapshot?: string
+  /** One snapshot per call, in order (the last repeats); calls are counted in `snapshotCalls`. */
+  snapshots?: string[]
 }
 
 function fakePage(opts: PageOpts = {}) {
   const log: string[] = []
+  const snapshotCalls = { n: 0 }
   const cookies: (readonly Cookie[])[] = []
   const page: Page = {
     goto: (u) => {
@@ -54,7 +59,10 @@ function fakePage(opts: PageOpts = {}) {
           )
     },
     setViewport: (w, h) => Effect.sync(() => void log.push(`viewport ${w}×${h}`)),
-    snapshot: () => Effect.succeed(SNAP),
+    snapshot: () => {
+      const n = ++snapshotCalls.n
+      return Effect.succeed(opts.snapshots?.[Math.min(n, opts.snapshots.length) - 1] ?? opts.snapshot ?? SNAP)
+    },
     url: () => opts.url ?? 'http://x/p/demo/pr',
     text: () => {
       log.push('text')
@@ -75,7 +83,7 @@ function fakePage(opts: PageOpts = {}) {
     screenshot: () => Effect.succeed(new Uint8Array([1])),
     addCookies: (c) => Effect.sync(() => void cookies.push(c)),
   }
-  return { page, log, cookies }
+  return { page, log, cookies, snapshotCalls }
 }
 
 const browserOf = (make: () => Page): Browser => ({
@@ -147,6 +155,7 @@ function run(
     asks,
     log: fake.log,
     cookies: fake.cookies,
+    snapshotCalls: fake.snapshotCalls.n,
   }))
 }
 
@@ -488,31 +497,99 @@ describe('check:', () => {
     expect(EXTRACT_SYSTEM).toContain('Only when the description names the address or the URL')
   })
 
-  describe('count = 0', () => {
-    const nf = answer({ found: false, value: '', ref: null, reason: 'no such notice on the page' })
+  describe('count =', () => {
+    const refs = (r: string[], reason = '') => answer({ refs: r, reason })
     const casesOf = (op: string) => `## a\n- do: open /x\n- check: the notices ${op}`
+    const SQUARES = [
+      '- generic [ref=e4]:',
+      '  - \'generic "round 0: failed" [ref=e5]\'',
+      '  - \'generic "round 1: passed" [ref=e6]\'',
+      '  - \'generic "round 2: passed" [ref=e7]\'',
+    ].join('\n')
 
-    it('passes when nothing is found, and the step carries the reason', async () => {
-      const r = await run(casesOf('count = "0"'), { page: { elements }, answers: [nf] })
+    it('counts elements that have no text of their own', async () => {
+      const r = await run(casesOf('count = "3"'), { page: { snapshot: SQUARES }, answers: [refs(['e5', 'e6', 'e7'])] })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+    })
+
+    it('an item whose text holds a comma counts once', async () => {
+      const snapshot = '- listitem "a, b" [ref=e1]\n- listitem "c" [ref=e2]'
+      const r = await run(casesOf('count = "2"'), { page: { snapshot }, answers: [refs(['e1', 'e2'])] })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+    })
+
+    it('an empty list passes count = 0 and carries the reason', async () => {
+      const r = await run(casesOf('count = "0"'), { answers: [refs([], 'no such notice on the page')] })
       const step = r.summary.results[0]!.steps[1]!
       expect(step.status).toBe('passed')
       expect(step.message).toContain('no such notice on the page')
     })
 
-    it.each(['count = "1"', '= "Merged"', 'contains "Merged"', 'matches "Merged"'])(
-      '%s still fails on not found',
-      async (op) => {
-        const r = await run(casesOf(op), { page: { elements }, answers: [nf, nf] })
-        const step = r.summary.results[0]!.steps[1]!
-        expect(step.status).toBe('failed')
-        expect(step.message).toMatch(/^not found:/)
-      },
-    )
+    it('an empty list fails count = 1 with found 0', async () => {
+      const r = await run(casesOf('count = "1"'), { answers: [refs([]), refs([])] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('found 0, want count = 1')
+      expect(step.message).toContain('text or a name')
+    })
 
-    it('a found, non-empty value still fails', async () => {
-      const a = answer({ found: true, value: 'Merged', ref: 'e1', reason: '' })
-      const r = await run(casesOf('count = "0"'), { page: { elements }, answers: [a, a] })
-      expect(r.summary.results[0]!.steps[1]!.status).toBe('failed')
+    it('a repeated ref is counted once', async () => {
+      const r = await run(casesOf('count = "1"'), { answers: [refs(['e2', 'e2'])] })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+    })
+
+    it('a ref not in the snapshot fails the try', async () => {
+      const r = await run(casesOf('count = "1"'), { answers: [refs(['e2', 'e99']), refs(['e2', 'e99'])] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toBe('ref e99 is not in the snapshot')
+    })
+
+    it('count = 0 with something found fails and names it', async () => {
+      const r = await run(casesOf('count = "0"'), { answers: [refs(['e2']), refs(['e2'])] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('found 1, want count = 0')
+      expect(step.message).toContain('PR 2')
+    })
+
+    it('a second try reads a fresh snapshot, so a ref only it has is valid', async () => {
+      const snapshots = ['- listitem "a" [ref=e1]', '- listitem "a" [ref=e1]\n- listitem "b" [ref=e8]']
+      const r = await run(casesOf('count = "2"'), { page: { snapshots }, answers: [refs(['e1']), refs(['e1', 'e8'])] })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+      expect(r.snapshotCalls).toBe(2)
+    })
+
+    it('a ref-like string inside an element name is page text, not a ref', async () => {
+      const snapshot = '- heading "Example [ref=e99]" [ref=e1]'
+      const r = await run(casesOf('count = "2"'), {
+        page: { snapshot },
+        answers: [refs(['e1', 'e99']), refs(['e1', 'e99'])],
+      })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toBe('ref e99 is not in the snapshot')
+    })
+
+    it('a found element is named by its own line, not by ref-like text in another', async () => {
+      const snapshot = '- heading "Example [ref=e99]" [ref=e1]\n- link "Other" [ref=e2]'
+      const r = await run(casesOf('count = "2"'), { page: { snapshot }, answers: [refs(['e2']), refs(['e2'])] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.message).toContain('link "Other"')
+      expect(step.message).not.toContain('Example')
+    })
+
+    it('never shows the model the expected number', async () => {
+      const r = await run(casesOf('count = "7777"'), { answers: [refs([]), refs([])] })
+      for (const p of r.prompts) expect(p).not.toContain('7777')
+    })
+
+    it.each(['= "Merged"', 'contains "Merged"', 'matches "Merged"'])('%s still fails on not found', async (op) => {
+      const nf = answer({ found: false, value: '', ref: null, reason: 'no such notice on the page' })
+      const r = await run(casesOf(op), { page: { elements }, answers: [nf, nf] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toMatch(/^not found:/)
     })
   })
 
