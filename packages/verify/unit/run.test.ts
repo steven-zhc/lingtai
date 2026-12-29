@@ -38,10 +38,13 @@ interface PageOpts {
   textFails?: string
   /** The accessibility snapshot the page returns; the default has three refs. */
   snapshot?: string
+  /** One snapshot per call, in order (the last repeats); calls are counted in `snapshotCalls`. */
+  snapshots?: string[]
 }
 
 function fakePage(opts: PageOpts = {}) {
   const log: string[] = []
+  const snapshotCalls = { n: 0 }
   const cookies: (readonly Cookie[])[] = []
   const page: Page = {
     goto: (u) => {
@@ -56,7 +59,10 @@ function fakePage(opts: PageOpts = {}) {
           )
     },
     setViewport: (w, h) => Effect.sync(() => void log.push(`viewport ${w}×${h}`)),
-    snapshot: () => Effect.succeed(opts.snapshot ?? SNAP),
+    snapshot: () => {
+      const n = ++snapshotCalls.n
+      return Effect.succeed(opts.snapshots?.[Math.min(n, opts.snapshots.length) - 1] ?? opts.snapshot ?? SNAP)
+    },
     url: () => opts.url ?? 'http://x/p/demo/pr',
     text: () => {
       log.push('text')
@@ -77,7 +83,7 @@ function fakePage(opts: PageOpts = {}) {
     screenshot: () => Effect.succeed(new Uint8Array([1])),
     addCookies: (c) => Effect.sync(() => void cookies.push(c)),
   }
-  return { page, log, cookies }
+  return { page, log, cookies, snapshotCalls }
 }
 
 const browserOf = (make: () => Page): Browser => ({
@@ -149,6 +155,7 @@ function run(
     asks,
     log: fake.log,
     cookies: fake.cookies,
+    snapshotCalls: fake.snapshotCalls.n,
   }))
 }
 
@@ -546,9 +553,30 @@ describe('check:', () => {
       expect(step.message).toContain('PR 2')
     })
 
-    it('a second try on a fresh snapshot can pass', async () => {
-      const r = await run(casesOf('count = "2"'), { answers: [refs(['e1']), refs(['e1', 'e2'])] })
+    it('a second try reads a fresh snapshot, so a ref only it has is valid', async () => {
+      const snapshots = ['- listitem "a" [ref=e1]', '- listitem "a" [ref=e1]\n- listitem "b" [ref=e8]']
+      const r = await run(casesOf('count = "2"'), { page: { snapshots }, answers: [refs(['e1']), refs(['e1', 'e8'])] })
       expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+      expect(r.snapshotCalls).toBe(2)
+    })
+
+    it('a ref-like string inside an element name is page text, not a ref', async () => {
+      const snapshot = '- heading "Example [ref=e99]" [ref=e1]'
+      const r = await run(casesOf('count = "2"'), {
+        page: { snapshot },
+        answers: [refs(['e1', 'e99']), refs(['e1', 'e99'])],
+      })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toBe('ref e99 is not in the snapshot')
+    })
+
+    it('a found element is named by its own line, not by ref-like text in another', async () => {
+      const snapshot = '- heading "Example [ref=e99]" [ref=e1]\n- link "Other" [ref=e2]'
+      const r = await run(casesOf('count = "2"'), { page: { snapshot }, answers: [refs(['e2']), refs(['e2'])] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.message).toContain('link "Other"')
+      expect(step.message).not.toContain('Example')
     })
 
     it('never shows the model the expected number', async () => {

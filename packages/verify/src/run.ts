@@ -283,11 +283,16 @@ export function resolveOpen(base: string, path: string): { url: string } | { bro
   }
 }
 
-const inSnapshot = (snapshot: string, ref: string): boolean => snapshot.includes(`[ref=${ref}]`)
+/** The line's own metadata: its quoted names and the text after `: ` are page text, and a `[ref=…]` in them is not a ref. */
+const metadataOf = (line: string): string => line.replace(/"(?:[^"\\]|\\.)*"/g, '""').split(': ')[0] ?? ''
+
+const hasRef = (line: string, ref: string): boolean => metadataOf(line).includes(`[ref=${ref}]`)
+
+const inSnapshot = (snapshot: string, ref: string): boolean => snapshot.split('\n').some((l) => hasRef(l, ref))
 
 /** The snapshot's own line for `ref`: its role and accessible name, which is all Lingtai has to name an element by. */
 const snapshotLine = (snapshot: string, ref: string): string | null => {
-  const at = snapshot.split('\n').find((l) => l.includes(`[ref=${ref}]`))
+  const at = snapshot.split('\n').find((l) => hasRef(l, ref))
   return at === undefined ? null : at.trim().replace(/^-\s*/, '')
 }
 
