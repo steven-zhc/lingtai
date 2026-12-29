@@ -61,6 +61,13 @@ export interface Model {
   }): Effect.Effect<ModelAnswer>
 }
 
+/** A `given:` that took: its seed, its sentence as expanded, and the params every seed of its chain ran with. */
+export type GivenRan = {
+  seed: string
+  sentence: string
+  params: Record<string, Record<string, string>>
+}
+
 /**
  * `given: <seed> <sentence>`. An absent port means no seed runner. `note` is a sentence the case's result carries
  * when the line took (the `/tcp` one, #1698), or null.
@@ -68,8 +75,12 @@ export interface Model {
 export type Seed = (
   seed: string,
   sentence: string,
+  /** The `given:` lines of this use case that already took, so a line can keep the params their seeds were made with. */
+  before?: readonly GivenRan[],
 ) => Effect.Effect<
   {
+    /** What this line made, for the lines after it; the runner remembers it once the line has taken. */
+    ran?: GivenRan
     note: string | null
     /** What the seed left in `{run:dir}/cookies.txt`, for the case's browser; empty when there is no file. */
     cookies: readonly Cookie[]
