@@ -8,6 +8,10 @@ const config: NextConfig = {
   // becomes an instruction nobody wrote. Every agent in this repository
   // commits with `git add -A`, which is how they get in.
   agentRules: false,
+  // The addresses `boardReachHost` hands out for the two wildcard hosts the board starts on (packages/env), which the dev
+  // server refuses with 403 for every page script unless named (#1981). Next compares the hostname a URL parser gives, and
+  // that keeps the brackets of an IPv6 literal, so `'::1'` would never match. Nothing wider: no wildcard, no LAN name.
+  allowedDevOrigins: ['127.0.0.1', '[::1]'],
   // Localhost, one user. See doc/decisions-archive/0008-nextjs.md for why there is no
   // auth here and what has to change before that stops being true.
   // Every workspace package the board reaches. They ship as TypeScript source

@@ -12,6 +12,35 @@ import { useCallback, useEffect, useState } from 'react'
 
 import type { StepRow } from '@/lib/acceptance-view'
 
+export type KeyAction = 'prev' | 'next' | 'close'
+
+/** What a key does while the overlay is open; `null` is a key it leaves to the browser. */
+export function keyAction(key: string): KeyAction | null {
+  if (key === 'ArrowLeft') return 'prev'
+  if (key === 'ArrowRight') return 'next'
+  if (key === 'Escape') return 'close'
+  return null
+}
+
+/** The overlay. The close button sits inside the image's own wrapper, so it is at the image's corner whatever the caption. */
+export function Lightbox({ image, onClose }: { image: { href: string; caption: string }; onClose: () => void }) {
+  return (
+    <div className="lightbox" role="dialog" aria-modal="true" aria-label={image.caption} onClick={() => onClose()}>
+      <figure onClick={(e) => e.stopPropagation()}>
+        <div className="shot">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={image.href} alt={image.caption} />
+          {/* The first stop for the keyboard: the dialog renders after the whole page. */}
+          <button type="button" className="btn sm close" aria-label="close" autoFocus onClick={() => onClose()}>
+            ×
+          </button>
+        </div>
+        <figcaption>{image.caption}</figcaption>
+      </figure>
+    </div>
+  )
+}
+
 export function UseCaseRow({ rows }: { rows: readonly StepRow[] }) {
   // The images, in step order: what the arrow keys walk.
   const images = rows.flatMap((r) =>
@@ -25,9 +54,10 @@ export function UseCaseRow({ rows }: { rows: readonly StepRow[] }) {
   useEffect(() => {
     if (open === null) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') move(-1)
-      else if (e.key === 'ArrowRight') move(1)
-      else if (e.key === 'Escape') setOpen(null)
+      const action = keyAction(e.key)
+      if (action === 'prev') move(-1)
+      else if (action === 'next') move(1)
+      else if (action === 'close') setOpen(null)
       else return
       e.preventDefault()
     }
@@ -78,24 +108,7 @@ export function UseCaseRow({ rows }: { rows: readonly StepRow[] }) {
           )
         })}
       </ol>
-      {shown === null || shown === undefined ? null : (
-        <div
-          className="lightbox"
-          role="dialog"
-          aria-modal="true"
-          aria-label={shown.caption}
-          onClick={() => setOpen(null)}
-        >
-          <figure onClick={(e) => e.stopPropagation()}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={shown.href} alt={shown.caption} />
-            <figcaption>{shown.caption}</figcaption>
-          </figure>
-          <button type="button" className="close" aria-label="close" onClick={() => setOpen(null)}>
-            ×
-          </button>
-        </div>
-      )}
+      {shown === null || shown === undefined ? null : <Lightbox image={shown} onClose={() => setOpen(null)} />}
     </>
   )
 }

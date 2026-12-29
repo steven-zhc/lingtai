@@ -3610,7 +3610,8 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .lightbox figure { margin: 0; max-width: 92vw; max-height: 92vh; display: flex; flex-direction: column; gap: 6px; align-items: center; }
 .lightbox img { max-width: 92vw; max-height: 82vh; object-fit: contain; background: var(--surface); }
 .lightbox figcaption { color: #fff; }
-.lightbox .close { position: absolute; top: 12px; right: 18px; font-size: var(--fs-xl); background: none; border: 0; color: #fff; cursor: pointer; }
+.lightbox .shot { position: relative; display: inline-block; line-height: 0; }
+.lightbox .close { position: absolute; top: 8px; right: 8px; line-height: 1; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
 
 .acc .passed > summary { color: var(--pass); cursor: pointer; }
 .acc .passed p { margin: 2px 0; color: var(--muted); }
