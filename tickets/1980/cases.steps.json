@@ -1,0 +1,102 @@
+[
+  {
+    "hash": "0f574ad42d20bf3713dd079c572fff020927ffd1e7d66f7f8d750727642ca420",
+    "sentence": "Open /p/demo/ticket/1/use-cases in a window 1440×900.",
+    "step": "do: open /p/demo/ticket/1/use-cases at 1440×900"
+  },
+  {
+    "hash": "9b4723b28aa01ae61eb35d77ed78af6d02212d792b41713cf481fba2f18c89c3",
+    "sentence": "Check that the stepper chip labelled \"Use cases\" says \"Use cases\".",
+    "step": "check: the stepper chip labelled \"Use cases\" = \"Use cases\""
+  },
+  {
+    "hash": "a6c1f8490362e6aac3d050e1e0465aaad1a9d9058180c58b7110a10195526cab",
+    "sentence": "Look at the chosen \"Use cases\" chip: is its whole label on a single line?",
+    "step": "look: is the whole label of the chosen \"Use cases\" chip on a single line?"
+  },
+  {
+    "hash": "7df478aff39968da4f1a3a486796c74a923ba6f9b3a848a9eed01a61e1ef706c",
+    "sentence": "Look at the chosen \"Use cases\" chip: does its label sit entirely inside the chip's edges?",
+    "step": "look: does the label of the chosen \"Use cases\" chip sit entirely inside the chip's edges?"
+  },
+  {
+    "hash": "68f2eb67bce77385e3c1b72ca8bd1b60a4440efd0f701a0436c7d4bd906fe47c",
+    "sentence": "Look at the chosen \"Use cases\" chip: is the chip's width fitted to its label?",
+    "step": "look: is the width of the chosen \"Use cases\" chip fitted to its label?"
+  },
+  {
+    "hash": "32325daa2c4c13c51f9ccfef0e67d7a5ca7d78ce4224185751b36935e851498c",
+    "sentence": "Look at the \"Use cases\" chip and the attempt chip \"1\": do they sit apart without overlapping?",
+    "step": "look: do the \"Use cases\" chip and the attempt chip \"1\" sit apart without overlapping?"
+  },
+  {
+    "hash": "70b5b73adaf4b315467ce89a30d079c84b2f99336aa9dc70890b6f09e4dafe40",
+    "sentence": "Look at the \"Use cases\" chip and the attempt chip \"1\": are they the same height?",
+    "step": "look: are the \"Use cases\" chip and the attempt chip \"1\" the same height?"
+  },
+  {
+    "hash": "540dc25839ac9740a9b65a29e22fddf3c03914d211fbfdf05a7949defc33f46a",
+    "sentence": "Look at the chosen \"Use cases\" chip: is its text light, like the page's surface colour, on a solid teal fill?",
+    "step": "look: is the text of the chosen \"Use cases\" chip light, like the page's surface colour, on a solid teal fill?"
+  },
+  {
+    "hash": "f533c9b37c98a2511897e95d179e53ed8c5d02195b76e0caf1bdc2c02a63fd10",
+    "sentence": "Look at the text of the chosen \"Use cases\" chip: is it clearly readable?",
+    "step": "look: is the text of the chosen \"Use cases\" chip clearly readable?"
+  },
+  {
+    "hash": "6dfba81266598f0100db2dd23cb420b91f227207ab0c7ad80244bf307d87a1f7",
+    "sentence": "Click the attempt chip \"1\" in the stepper.",
+    "step": "do: click the attempt chip \"1\" in the stepper"
+  },
+  {
+    "hash": "1b1cd8524f94ccca6165d02840614eec573f5176e6b0b6b5a0b88005b52bdb41",
+    "sentence": "Look at the \"Use cases\" chip, which is no longer chosen: is its label clearly readable?",
+    "step": "look: is the label of the \"Use cases\" chip, which is no longer chosen, clearly readable?"
+  },
+  {
+    "hash": "602002d6fd841ebb647035deb9fc21638d8046fe8d11d6172babcff6e85c79d8",
+    "sentence": "Look at the \"Use cases\" chip, which is no longer chosen: is its label on a single line inside the chip?",
+    "step": "look: is the label of the \"Use cases\" chip, which is no longer chosen, on a single line inside the chip?"
+  },
+  {
+    "hash": "62147560661e7c9528446d72427fcf6265d43690c5429c8b54d7a4cce9d54b37",
+    "sentence": "Click the \"Use cases\" chip in the stepper.",
+    "step": "do: click the \"Use cases\" chip in the stepper"
+  },
+  {
+    "hash": "404afacde998e83b38e0c446097426753f8148cf5779716b88f9f291722be2e5",
+    "sentence": "Look at the text of the chosen \"Use cases\" chip: is it clearly readable against its teal fill?",
+    "step": "look: is the text of the chosen \"Use cases\" chip clearly readable against its teal fill?"
+  },
+  {
+    "hash": "40706891f20f00e73db69fc7e8b2196f6bf62f699e71333a0cc91364c047142f",
+    "sentence": "Look at the attempt chip \"1\": is it still a small chip, only slightly wider than it is high, at about 26 by 22 pixels?",
+    "step": "look: is the attempt chip \"1\" still a small chip, only slightly wider than it is high, at about 26 by 22 pixels?"
+  },
+  {
+    "hash": "3ed06ce83c26a0e36a4f22e0db682f7bd05bdf94353b4425f358fe52d01184ad",
+    "sentence": "Look at the chosen attempt chip \"1\": is it still a small chip of about 26 by 22 pixels?",
+    "step": "look: is the chosen attempt chip \"1\" still a small chip of about 26 by 22 pixels?"
+  },
+  {
+    "hash": "f323eac109390c78044476ecbe8d37cbfa3a0112d395b9273de546f770550dd2",
+    "sentence": "Look at the chosen attempt chip \"1\": is its number clearly readable?",
+    "step": "look: is the number of the chosen attempt chip \"1\" clearly readable?"
+  },
+  {
+    "hash": "9fbfb901510f8eda9802769c26083eee94f96416801e6abbce0490bdd6123d1f",
+    "sentence": "Open /p/demo/ticket/1/use-cases in a window 360×800.",
+    "step": "do: open /p/demo/ticket/1/use-cases at 360×800"
+  },
+  {
+    "hash": "73602a22227b1b2c6ef41bd60292727fa6378643b10c52048f42a803e7dbc02b",
+    "sentence": "Look at the \"Use cases\" chip: is its label still on a single line inside the chip?",
+    "step": "look: is the label of the \"Use cases\" chip still on a single line inside the chip?"
+  },
+  {
+    "hash": "7e007ae0dbcdd1afb2f4b74ce70b041335bce945c051f84d92cbba8dabe990a7",
+    "sentence": "Look at the stepper: do all of its chips sit without overlapping one another, even if the row wraps?",
+    "step": "look: do all chips of the stepper sit without overlapping one another, even if the row wraps?"
+  }
+]
