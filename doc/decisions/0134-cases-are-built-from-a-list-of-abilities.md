@@ -101,7 +101,8 @@ Nothing says whether a change makes the checks more accurate or less.
 
    Until the list has what an ordinary case needs (open a page, make its data, click
    and type, read the page's text), this repository's recipe declares no acceptance.
-   No case is written, none runs, and a person looks at a page that changed.
+   No case is written, none runs, and a person looks at a page that changed. Its
+   `verify:` block is taken out before the code that reads §3's form is started.
 
 3. **Cases are written in four steps.**
    1. *List the claims.* Each thing the ticket asks to be true, with the ticket's
@@ -135,7 +136,7 @@ Nothing says whether a change makes the checks more accurate or less.
    A ticket with nothing to check on a page ends step 1 with an empty list and the
    reason.
 
-   **Steps 1 and 2 are a plugin of their own, `claims: <runtime>`, at `design`.**
+   **Steps 1 and 2 are a plugin of their own, `claims`, at `design`.**
    Acceptance is then three plugins, one for each step of the pipeline it takes part
    in:
 
@@ -145,10 +146,31 @@ Nothing says whether a change makes the checks more accurate or less.
    | `acceptance` | `implement` | writes the cases, from the claims |
    | `verify` | `build` | runs the cases |
 
-   A recipe declares all three or none. One without the others is refused by name
-   when the recipe resolves, since each needs what the one before it made. `claims`
-   is written before the `agent:` at `design`, which reads the names it chose. A
-   recipe that declares none has no acceptance, and nothing is listed.
+   **A recipe writes one block, `verify:`, and Lingtai puts the three in place.** The
+   block is what turns acceptance on; a recipe without it has none, and nothing is
+   listed. No step's list names any of the three.
+
+       verify:
+         agent: claude-code      # lists the claims and writes the cases
+         environments:
+           web: …                # as 0132 §6
+
+   | Plugin | Where it is put | Why there |
+   |---|---|---|
+   | `claims` | first at `design` | the design agent reads the names it chose |
+   | `acceptance` | at `implement`, beside the implementer | it adds no wall time |
+   | `verify` | last at `build` | a red check before it saves the cost of the cases |
+
+   - The three can only be in one order, so the recipe has no way to change it and no
+     way to leave one out.
+   - The resolved recipe holds all three, marked as added by `verify:`. `lingtai add`,
+     `lingtai doctor` and the board draw them, so nothing runs unseen.
+   - `verify:` with no `agent:` is refused by name, and so is an `acceptance:` or a
+     `verify:` written in a step's list. Each refusal says which lines to delete and
+     which to add, because every 0.17 recipe with acceptance meets it once on
+     upgrading. Nothing reads the old form, and Lingtai does not edit the file.
+   - A case runs in the environment of its claims' surface. `verify.checkModel` goes
+     with the translation.
 
    **The small model's translation is removed when this lands, with no old path
    kept.** A sentence a person writes by hand, or one the cases agent says was

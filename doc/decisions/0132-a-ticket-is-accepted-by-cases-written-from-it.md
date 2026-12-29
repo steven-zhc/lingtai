@@ -127,7 +127,10 @@ supplies it as **seeds** (§12).
    runs a file by hand; the other commands are §13. None is part of `pnpm test`:
    they start processes and a browser, so they are the integration half (0060 §1).
 
-6. **Where the cases run is declared in the recipe's `verify:` block.**
+6. **Where the cases run is declared in the recipe's `verify:` block.** Once
+   [0134](0134-cases-are-built-from-a-list-of-abilities.md) §3 is built, the block also names
+   the agent and is all a recipe writes to turn acceptance on: the plugins §7 names
+   are no longer written in a step's list.
    `verify.environments` names environments; each has `runs-on` (only `local` in
    0.17), `run: ai`, `workdir`, `ports`, `env`, `setup`, `start`, `ready`, `open`,
    `reset`, `clean` and `timeout`.
