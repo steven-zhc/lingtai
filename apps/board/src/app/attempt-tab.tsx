@@ -265,6 +265,7 @@ export function AttemptTab({
           detail.acceptance == null || detail.resultsAttempt !== run.attempt ? null : useCasesPath(detail.taskId)
         }
         fixRounds={detail.fixRounds ?? []}
+        blocked={run.blockedLines ?? []}
       />
 
       {deciding && standing.diagnosis?.raw?.trim() ? (
