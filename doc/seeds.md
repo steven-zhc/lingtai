@@ -107,7 +107,7 @@ The lowest seed may add `taken-when:`: what the page should show, which a model 
 
 ## When a seed does not take
 
-The line is red. A judge declared in the recipe may rule it `tooling`, and a seed's `tooling` failure is filed in your own project as a held `bug` naming the seed, with the `lingtai seed run … --name <seed> --here` that tries it. The attempt goes on, and the line counts as blocked, neither passed nor failed. With no judge declared, the line is answered as `red`.
+The line is red. A judge declared in the recipe may rule it `tooling`, and a seed's `tooling` failure is said on the task page and in the PR as *line N was not checked: the project's seed `<name>` failed*, and `lingtai seed run … --name <seed> --here` tries the seed again. The attempt goes on, and the line counts as blocked, neither passed nor failed. With no judge declared, the line is answered as `red`.
 
 Seeds run in the sandbox, which [Safety](safety.md) describes. Every option is in [the CLI guide](cli.md#lingtai-seed), and the environment is the one in [`verify:`](plugins/verify.md).
 
