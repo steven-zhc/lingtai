@@ -8,7 +8,7 @@ The ticket's own shape holds. Three facts in the worktree change how it gets bui
 
 **Decision:** relax that test to allow one more import, `./footer-tip.tsx`, named exactly, and change the header comment to match. Don't move the tip into a prop that each caller passes.
 
-The guarantee still holds because of where `footer-tip.tsx` sits. It starts with `'use client'`, so `unit/client-graph.test.ts` follows its value imports ("walks **value** imports … from every `'use client'` file", `:10-15`). Its imports must stay at `react`, `next/navigation` and `@/lib/tips`. `tips.ts` itself imports nothing at runtime. It may take types from `@/lib/search`, but it must never import a value from there.
+The guarantee still holds because of where `footer-tip.tsx` sits. It starts with `'use client'`, so `unit/client-graph.test.ts` follows its value imports ("walks **value** imports … from every `'use client'` file", `:10-15`). Its imports must stay at `react`, `next/navigation` and `@/lib/tips`. `tips.ts` imports one thing at runtime: the selectors `FILTER_SELECTOR` and `goSelector` from `@/lib/search`, which the palette already puts in the client graph. It must import no other value from there.
 
 `unit/footer-fetched.test.tsx:33-38` forbids value imports from `@/lib/` in `footer-fetched.tsx`. That file is not edited, so the rule stays satisfied.
 
@@ -18,10 +18,10 @@ The unit half has no DOM: *"the root `vitest.config.ts` sets no environment and 
 
 So the holding rule goes into `tips.ts` as a pure function, and the component only calls it:
 
-- `nextTip(held: { path: string; tip: Tip } | null, path: string, pick: () => Tip | null)`:
+- `nextTip(held: { path: string; tip: Tip | null } | null, path: string, pick: () => Tip | null)`:
   - returns `held` unchanged when `held?.path === path`;
-  - otherwise returns `{ path, tip: pick() }`, or `null` if `pick()` gives nothing.
-- `FooterTip` keeps that value in `useState`. A `useEffect` keyed on `usePathname()` calls `nextTip(held, path, () => pickTip(kindOf(path), has, Math.random))`, with `has = (s) => document.querySelector(s) !== null`. It renders nothing while the held value is `null`.
+  - otherwise returns `{ path, tip: pick() }`, where `tip` is `null` if `pick()` gives nothing.
+- `FooterTip` keeps that value in `useState`. A `useEffect` keyed on `usePathname()` calls `nextTip(held, path, () => pickTip(kindOf(path), has, Math.random))`, with `has = (s) => document.querySelector(s) !== null`. It renders nothing while the held tip is `null`.
 
 Tests:
 - **"Refresh keeps the tip":** call `nextTip` twice with the same path and a `pick` that would return a different tip. Assert that the second `pick` is never called.
@@ -36,9 +36,9 @@ The client tip survives a refresh only because `router.refresh()` keeps a client
 | Path | Kind |
 |---|---|
 | `/` and `/p/<project>/ticket` | `board` |
-| `/p/<project>/pr`, `/p/<project>/pr/<n>`, `/p/<project>/recipe` | `prs` |
+| `/p/<project>/pr`, `/p/<project>/pr/<n>`, `/p/<project>/pr/next`, `/p/<project>/recipe` | `prs` |
 | `/p/<project>/ticket/<n>` and `/p/<project>/ticket/<n>/attempt/<k>` | `ticket` |
-| `/p/<project>/ticket/<n>/use-cases` | `ticket` (the picture tip is still gated by its condition) |
+| `/p/<project>/ticket/<n>/use-cases` | `usecases` (the picture tip is on this kind only, and still gated by its condition) |
 | `/report` | `report` |
 | anything else | `other` |
 
@@ -48,7 +48,7 @@ Notes:
 - **Don't add a page-level `report` row for `/p/<project>/report`.** No such route exists in `src/app`.
 - **`ticket/landed` must not match `ticket/<n>`.** `<n>` must be digits.
 - **The ticket layout keeps its footer across tabs.** `FooterFetched` is in `ticket/[n]/layout.tsx:332`, so going from the ticket to *Use cases* changes the path without remounting. A new pick there is the effect's dependency working, not a remount.
-- **A filter change on `/` remounts the footer.** Its `Suspense` key holds `projectKey` (`page.tsx:1246-1254`: *"Choosing another project is a navigation to this same route … A live re-render of the same project keeps the key"*). Picking another project therefore remounts the footer and gives a new tip, even though the path may stay `/`. That counts as a navigation, not a refresh, and it is accepted. An append never changes the key, so an append never changes the tip.
+- **Choosing another project is a path change.** The project links go to distinct paths (`/p/<project>/…`), so the footer's `usePathname` changes and the effect picks again; that is a navigation, not a refresh. The footer's `Suspense` key also holds `projectKey` (`page.tsx:1246-1254`: *"A live re-render of the same project keeps the key"*), so an append never changes the key and never changes the tip.
 
 ## 4. Tie the conditions and keys to the code that reads them
 

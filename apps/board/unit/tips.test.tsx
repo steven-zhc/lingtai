@@ -32,6 +32,7 @@ describe('kindOf', () => {
     ['/p/x/ticket', 'board'],
     ['/p/x/pr', 'prs'],
     ['/p/x/pr/12', 'prs'],
+    ['/p/x/pr/next', 'prs'],
     ['/p/x/recipe', 'prs'],
     ['/p/x/ticket/5', 'ticket'],
     ['/p/x/ticket/5/attempt/2', 'ticket'],

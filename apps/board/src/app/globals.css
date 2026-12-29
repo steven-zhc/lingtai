@@ -457,7 +457,7 @@ html[data-os="pc"] .bar .search .k-mac { display: none; }
 /* The footer's tip (#1992): one line, never moves; gone under 1000px so it cannot wrap the footer. */
 .footer .tip { margin: 0 auto; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--muted); }
 .footer .tip svg { flex: none; }
-.footer .tip kbd { font-family: var(--mono); font-size: var(--fs-xs); padding: 1px 5px; border: 1px solid var(--rule); border-radius: var(--radius); color: var(--ink); }
+.footer .tip kbd { font-family: var(--mono); font-size: var(--fs-xs); padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px; color: var(--ink); }
 .footer .tip .k-pc { display: none; }
 html[data-os="pc"] .footer .tip .k-pc { display: inline; }
 html[data-os="pc"] .footer .tip .k-mac { display: none; }

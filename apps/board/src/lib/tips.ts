@@ -99,7 +99,7 @@ export function kindOf(pathname: string): PageKind {
   if (m === null) return 'other'
   const rest = (m[1] ?? '').replace(/\/$/, '')
   if (rest === 'ticket') return 'board'
-  if (rest === 'pr' || rest === 'recipe' || /^pr\/\d+$/.test(rest)) return 'prs'
+  if (rest === 'pr' || rest === 'recipe' || /^pr\/(\d+|next)$/.test(rest)) return 'prs'
   if (/^ticket\/\d+\/use-cases$/.test(rest)) return 'usecases'
   if (/^ticket\/\d+(\/attempt\/\d+)?$/.test(rest)) return 'ticket'
   return 'other'
