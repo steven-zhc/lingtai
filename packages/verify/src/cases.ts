@@ -92,8 +92,9 @@ export function subjectOf(description: string): 'page' | 'address' | 'thing' {
   return 'thing'
 }
 
-const ALIGN_FORM = `check: align <${EDGES.join('|')}> of <A> and <B>`
-const SPACE_FORM = 'check: same space left and right of <A> in <B> (or above and below), <B> an element or the window'
+export const ALIGN_FORM = `check: align <${EDGES.join('|')}> of <A> and <B>`
+export const SPACE_FORM =
+  'check: same space left and right of <A> in <B> (or above and below), <B> an element or the window'
 
 /** Where each character is outside a `"…"` span (the quotes themselves are not). */
 function outsideQuotes(text: string): boolean[] {
