@@ -16,7 +16,7 @@ const facts = (f: Partial<ElementFacts>): ElementFacts => ({
 describe('shownOf', () => {
   it('reads a text-like input and a textarea by value', () => {
     for (const type of ['text', 'search', 'email', 'number', 'url', 'tel', 'password']) {
-      expect(shownOf(facts({ tag: 'input', type, value: 'demo' }))).toEqual({ text: 'demo', state: false, aria: {} })
+      expect(shownOf(facts({ tag: 'input', type, value: 'demo' }))).toEqual({ text: 'demo', state: false, aria: null })
     }
     expect(shownOf(facts({ tag: 'textarea', type: 'textarea', value: 'a\nb' })).text).toBe('a\nb')
   })
@@ -28,9 +28,9 @@ describe('shownOf', () => {
     expect(shownOf(facts({ tag: 'input', type: 'checkbox', checked: true }))).toEqual({
       text: 'checked',
       state: true,
-      aria: {},
+      aria: null,
     })
-    expect(shownOf(facts({ tag: 'input', type: 'radio' }))).toEqual({ text: 'not checked', state: true, aria: {} })
+    expect(shownOf(facts({ tag: 'input', type: 'radio' }))).toEqual({ text: 'not checked', state: true, aria: null })
   })
   it('reads anything else by its text', () => {
     expect(shownOf(facts({}))).toEqual({ text: 'page text', state: false, aria: {} })
@@ -79,8 +79,14 @@ describe('shownOf: the state the page declares (#1984)', () => {
     expect(ariaOf({}, { selected: 'false' }, { current: 'page' })).toEqual({ selected: 'not selected' })
     expect(ariaOf({}, {}, { current: 'page' })).toEqual({ selected: 'selected' })
   })
-  it('a checkbox is unchanged and declares no ARIA state', () => {
-    expect(shownOf(facts({ tag: 'input', type: 'checkbox', aria: [attrs({ current: 'page' })] })).aria).toEqual({})
+  it('a state of another family does not hide the requested one', () => {
+    expect(ariaOf({ current: 'page' }, { expanded: 'true' })).toEqual({ selected: 'selected', expanded: 'expanded' })
+  })
+  it('a checkbox, a select and a text input are unchanged and declare no ARIA state', () => {
+    const aria = [attrs({ current: 'page' })]
+    expect(shownOf(facts({ tag: 'input', type: 'checkbox', aria })).aria).toBeNull()
+    expect(shownOf(facts({ tag: 'select', aria })).aria).toBeNull()
+    expect(shownOf(facts({ tag: 'textarea', aria })).aria).toBeNull()
   })
 })
 

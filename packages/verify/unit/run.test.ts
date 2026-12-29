@@ -27,7 +27,7 @@ import { ACT_SYSTEM, EXTRACT_SYSTEM, resolveOpen } from '../src/run.ts'
 const SNAP = '- heading "Merged" [ref=e1]\n- link "PR 2" [ref=e2]\n- link "PR 1" [ref=e3]'
 
 interface PageOpts {
-  elements?: Record<string, { text: string; href?: string; state?: boolean; aria?: AriaState }>
+  elements?: Record<string, { text: string; href?: string; state?: boolean; aria?: AriaState | null }>
   url?: string
   gotoFails?: string
   gotoUnsettled?: boolean
@@ -75,7 +75,12 @@ function fakePage(opts: PageOpts = {}) {
       const el = opts.elements?.[ref]
       return el === undefined
         ? Effect.fail(new PageError({ message: 'no such element' }))
-        : Effect.succeed({ text: el.text, href: el.href ?? '', state: el.state ?? false, aria: el.aria ?? {} })
+        : Effect.succeed({
+            text: el.text,
+            href: el.href ?? '',
+            state: el.state ?? false,
+            aria: el.aria === undefined ? {} : el.aria,
+          })
     },
     act: (ref, action, value) => {
       log.push(`act ${action} ${ref} ${value}`)
@@ -1190,6 +1195,20 @@ describe('check: on a form field', () => {
       const s = await status(state('not selected'), {})
       expect(s.status).toBe('failed')
       expect(s.message).toMatch(/declares no selected state/)
+    })
+    it('a native element (aria null) and an inherited key stay text checks', async () => {
+      const md = (w: string) => `## a\n- do: open /x\n- check: the box = ${w}`
+      const r = async (w: string, text: string) =>
+        (
+          await run(md(w), {
+            page: { elements: { e1: { text, aria: null } } },
+            answers: read(text),
+          })
+        ).summary.results[0]!.steps[1]!
+      expect((await r('Selected', 'Selected')).status).toBe('passed')
+      const c = await status(md('constructor').replace('the box', 'the chip'), {}, 'constructor')
+      expect(c.status).toBe('passed')
+      expect((await status(md('__proto__').replace('the box', 'the chip'), {}, '__proto__')).status).toBe('passed')
     })
     it('a quoted state word is page text', async () => {
       expect((await status(state('Selected', true), {}, 'Selected')).status).toBe('passed')
