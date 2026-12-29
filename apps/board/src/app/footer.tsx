@@ -4,7 +4,7 @@
  * never one sum; how many landed; the projections' currency; and the home. It
  * carries no links (#950): Report and Landed are reached from elsewhere.
  *
- * Pure, with no import but React and types: #906 mounts it in a
+ * Pure, with no import but React, types and `./footer-tip.tsx` (#1992): #906 mounts it in a
  * client component, and a server-only import reaching a `"use client"` graph is
  * seen only by the Next build. The rule that unknown is never `$0.00` stays in
  * `@lingtai/conductor`'s `dayFigure`; `DaySpendReading.figure` carries its
@@ -14,6 +14,8 @@ import type { ReactNode } from 'react'
 
 import type { DaySpendReading } from '@/lib/day-spend'
 import type { FooterLag } from '@/lib/footer'
+
+import { FooterTip } from './footer-tip.tsx'
 
 /** The Landed column's cards that landed, not the closed ones it also holds. */
 export const landedCount = (cards: readonly { closed: boolean }[]): number => cards.filter((c) => !c.closed).length
@@ -122,6 +124,7 @@ export function Footer({
         </span>
       )}
       <Currency lags={lags} />
+      <FooterTip />
       <span className="home-at mono" title={`${home.path} — the Lingtai home this board reads`}>
         home <b>{home.shown}</b>
       </span>
