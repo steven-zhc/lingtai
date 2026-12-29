@@ -228,6 +228,43 @@ const SID: Cookie = {
   secure: false,
 }
 
+describe('given: lines already run in the use case (#1963)', () => {
+  const two = (n: string) => `## ${n}\n- given: a —— one\n- given: b —— two\n- do: open /x`
+  const ran = (sentence: string) => ({ seed: 'a', sentence, params: { a: { k: sentence } } })
+  it('each line is handed the lines that took before it, and the next use case starts empty', async () => {
+    const seen: unknown[] = []
+    const r = await run(`${two('u1')}\n\n${two('u2')}`, {
+      seed: (n, sentence, before) =>
+        Effect.sync(() => {
+          seen.push([n, before])
+          return { note: null, cookies: [], takenWhen: null, ran: ran(sentence) }
+        }),
+    })
+    expect(r.summary.results.map((x) => x.status)).toEqual(['passed', 'passed'])
+    expect(seen).toEqual([
+      ['a', []],
+      ['b', [ran('one')]],
+      ['a', []],
+      ['b', [ran('one')]],
+    ])
+  })
+  it('a line that did not take is not handed on', async () => {
+    const seen: unknown[] = []
+    let n = 0
+    await run(`${two('u1')}\n\n${two('u2')}`, {
+      seed: (_s, sentence, before) =>
+        Effect.suspend(() => {
+          seen.push(before)
+          n += 1
+          return n === 2
+            ? Effect.fail(new SeedNotTaken({ message: 'the seed did not take' }))
+            : Effect.succeed({ note: null, cookies: [], takenWhen: null, ran: ran(sentence) })
+        }),
+    })
+    expect(seen[2]).toEqual([])
+  })
+})
+
 describe('given: cookies and taken-when: (#1699)', () => {
   const cases = '## a\n- given: account —— a signed-in user\n- do: open /x'
   const took = (over: { cookies?: Cookie[]; takenWhen?: string | null; usd?: number; now?: () => number } = {}) => ({

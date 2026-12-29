@@ -385,7 +385,11 @@ supplies it as **seeds** (§12).
       <sentence>`). Lingtai walks `needs` up from it; the order comes from
       `needs`, read by code. Then, before anything runs, one call of the build
       model is given every seed's `params` in that chain and the sentence, and
-      answers each seed's params (`project: {project: demo}`, `ticket:
+      the earlier `given:` lines of the same use case that took, each with its
+      expanded sentence and the params every seed of its chain ran with (a seed
+      one of them made keeps those params unless the sentence asks for another
+      one; the first line of a use case is given none, and the next use case
+      starts again with none), and answers each seed's params (`project: {project: demo}`, `ticket:
       {project: demo, number: 201}`); the chain and its params are printed. Then
       from the top, each seed is called as *The contract* says, with its params.
       A second `given: attempt …` in one case therefore does not make the same

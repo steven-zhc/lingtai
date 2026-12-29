@@ -503,3 +503,52 @@ describe('a proof of a seed (#1879) is the line with its lowest seed proved, not
     expect(failure(r as never).message).toMatch(/^step 1 — taken-if/)
   })
 })
+
+describe('the params call is given the given: lines before it (#1963)', () => {
+  const parent: SeedEntry = { ...seed, name: 'attempt', params: { results: 'yes or no' }, needs: [] }
+  const child: SeedEntry = { ...seed, name: 'wait', params: {}, needs: ['attempt'] }
+  const both = [parent, child]
+  const answers = { attempt: { results: 'yes' }, wait: {} }
+
+  const run = async (before: Parameters<ReturnType<typeof makeSeedPort>>[2]) => {
+    const prompts: string[] = []
+    const h = harness(
+      (command) => ({ stdout: command.startsWith('make') ? made() : taken(true) }),
+      {
+        model: {
+          ask: (q) =>
+            Effect.sync((): ModelAnswer => {
+              prompts.push(q.prompt)
+              return { answer: answers, costUsd: 0, failure: null }
+            }),
+        },
+      },
+      both,
+    )
+    const r = await Effect.runPromise(h.port('wait', 'wait for a person', before).pipe(Effect.result))
+    return { r, prompts, h }
+  }
+
+  it('the earlier line, its sentence and params are in the prompt, and what it returns names its chain', async () => {
+    const first = await run(undefined)
+    expect(first.r._tag).toBe('Success')
+    expect(first.prompts[0]).not.toContain('ran before this one')
+    const ran = (first.r as { success: { ran: unknown } }).success.ran
+    expect(ran).toEqual({
+      seed: 'wait',
+      sentence: 'wait for a person',
+      params: { attempt: { results: 'yes' }, wait: {} },
+    })
+    const second = await run([
+      { seed: 'attempt', sentence: 'an attempt that went red', params: { attempt: { results: 'yes' } } },
+    ])
+    expect(second.prompts[0]).toContain('- attempt — an attempt that went red\n  attempt: results="yes"')
+    expect(second.h.text()).toContain('before: attempt (attempt)')
+  })
+
+  it('with the parent’s params repeated, its taken-if: says it is there and its run: is not called', async () => {
+    const h = harness((command) => ({ stdout: command.startsWith('make') ? made() : taken(true) }), {}, both, answers)
+    await Effect.runPromise(h.port('wait', 'wait', []).pipe(Effect.result))
+    expect(h.calls.filter((c) => c.command.startsWith('make'))).toHaveLength(0)
+  })
+})
