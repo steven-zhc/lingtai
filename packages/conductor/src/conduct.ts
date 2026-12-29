@@ -143,7 +143,13 @@ import {
 } from '@lingtai/recipe'
 
 import { designedSeedsIn } from './designed-seeds.ts'
-import { buildTicketFile, parseTicketFileAnswer, type TicketFileAnswer, type TicketFacts } from './ticket-file.ts'
+import {
+  buildTicketFile,
+  parseTicketFileAnswer,
+  ticketFilePrompt,
+  type TicketFileAnswer,
+  type TicketFacts,
+} from './ticket-file.ts'
 
 /** The model that writes a landing's `TICKET.md` summary (#1724): its own constant, since no recipe key names it. */
 const TICKET_FILE_MODEL = 'claude-haiku-5-5'
@@ -4794,16 +4800,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           if (Result.isFailure(settings)) {
             return { written: false, why: `no settings: ${settings.failure.detail}` } as TicketFileAnswer
           }
-          const prompt = [
-            'You write the record of one landed ticket. Answer only with JSON of the shape {"summary": string, "domain": string[]}.',
-            '`summary`: one or two sentences — what changed and the decision taken. `domain`: a short list of the domain objects the change touched, by name.',
-            'Read nothing and run nothing: everything you need is below.',
-            '',
-            `# Title\n${about.title ?? '(none)'}`,
-            `# Body\n${about.body ?? '(none)'}`,
-            `# Design note\n${about.design ?? '(there is no note)'}`,
-            `# Diff stat\n${about.stat ?? '(unreadable)'}`,
-          ].join('\n')
+          const prompt = ticketFilePrompt(about)
           const callFor: SpentFor = { _tag: 'TicketFile' }
           const callId = `${runId}:ticket-file:${yield* Clock.currentTimeMillis}`
           const cwdForCall =

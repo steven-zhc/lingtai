@@ -108,6 +108,26 @@ export const PLACE_SCHEMA: JsonSchema = {
 export const JUDGE_SYSTEM = `You judge a screenshot for an acceptance test. Read the image file you are given with the Read tool,
 then answer the question about what it shows: YES, NO, or INVALID when the screenshot cannot answer it. Give the reason in one or two sentences, naming what you saw.`
 
+/** The act call's whole prompt: what to do, and the page as the snapshot shows it. */
+export const actPrompt = (input: { instruction: string; snapshot: string }): string =>
+  `${ACT_SYSTEM}\n\nInstruction: ${input.instruction}\n\nSnapshot:\n${input.snapshot}`
+
+/** The read call's whole prompt. `address` is the page's URL, given only when the value is read off the address. */
+export const extractPrompt = (input: { description: string; snapshot: string; address: string | null }): string =>
+  `${EXTRACT_SYSTEM}\n\nDescribe: ${input.description}\n\n${input.address === null ? '' : `Page address: ${input.address}\n\n`}Snapshot:\n${input.snapshot}`
+
+/** The listing call's whole prompt, for a `count =` check. */
+export const countPrompt = (input: { description: string; snapshot: string }): string =>
+  `${COUNT_SYSTEM}\n\nDescribe: ${input.description}\n\nSnapshot:\n${input.snapshot}`
+
+/** The naming call's whole prompt, for `align` and `space`. `b` is null where the second element is the window. */
+export const placePrompt = (input: { a: string; b: string | null; snapshot: string }): string =>
+  `${PLACE_SYSTEM}\n\nDescription A: ${input.a}\n${input.b === null ? '' : `Description B: ${input.b}\n`}\nSnapshot:\n${input.snapshot}`
+
+/** The screenshot call's whole prompt, for `look:` and a seed's `taken-when:`: one question and the file to read. */
+export const lookPrompt = (input: { question: string; path: string }): string =>
+  `${JUDGE_SYSTEM}\n\nQuestion: ${input.question}\n\nScreenshot: ${input.path}`
+
 export const JUDGE_SCHEMA: JsonSchema = {
   type: 'object',
   properties: { verdict: { enum: ['YES', 'NO', 'INVALID'] }, reason: { type: 'string' } },
@@ -411,13 +431,7 @@ function runSteps(
           return { failed: `no screenshot: ${stashed.failure.message}`, screenshot: shot.success }
         }
         const where = { path: stashed.success.path, source: stashed.success.source }
-        const got = yield* call(
-          `${JUDGE_SYSTEM}\n\nQuestion: ${question}\n\nScreenshot: ${where.path}`,
-          JUDGE_SCHEMA,
-          tag,
-          LOOK_MODEL,
-          where.path,
-        )
+        const got = yield* call(lookPrompt({ question, path: where.path }), JUDGE_SCHEMA, tag, LOOK_MODEL, where.path)
         return { where, got }
       })
 
@@ -581,12 +595,7 @@ function runSteps(
         for (let tries = 1; ; tries++) {
           const snapshot = yield* page.snapshot().pipe(Effect.result)
           if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
-          const got = yield* ask(
-            `${ACT_SYSTEM}\n\nInstruction: ${instruction}\n\nSnapshot:\n${snapshot.success}`,
-            ACT_SCHEMA,
-            line,
-            tries,
-          )
+          const got = yield* ask(actPrompt({ instruction, snapshot: snapshot.success }), ACT_SCHEMA, line, tries)
           let act = asAct(got.answer)
           if (act === null) {
             // Only an answer that never came is asked again; a ref the model named is not.
@@ -639,7 +648,7 @@ function runSteps(
           if (step.op === 'count =') {
             // The model lists refs; code checks each is in the snapshot, drops repeats and counts (0132 §2).
             const listed = yield* ask(
-              `${COUNT_SYSTEM}\n\nDescribe: ${step.description}\n\nSnapshot:\n${snapshot.success}`,
+              countPrompt({ description: step.description, snapshot: snapshot.success }),
               COUNT_SCHEMA,
               callLine(step),
               tries,
@@ -670,7 +679,11 @@ function runSteps(
           }
           // The expected value is not in this prompt: the model reads, code compares.
           const got = yield* ask(
-            `${EXTRACT_SYSTEM}\n\nDescribe: ${step.description}\n\n${subject === 'address' ? `Page address: ${page.url()}\n\n` : ''}Snapshot:\n${snapshot.success}`,
+            extractPrompt({
+              description: step.description,
+              snapshot: snapshot.success,
+              address: subject === 'address' ? page.url() : null,
+            }),
             EXTRACT_SCHEMA,
             callLine(step),
             tries,
@@ -774,7 +787,7 @@ function runSteps(
           const snapshot = yield* page.snapshot().pipe(Effect.result)
           if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
           const got = yield* ask(
-            `${PLACE_SYSTEM}\n\nDescription A: ${step.a}\n${inWindow ? '' : `Description B: ${step.b}\n`}\nSnapshot:\n${snapshot.success}`,
+            placePrompt({ a: step.a, b: inWindow ? null : step.b, snapshot: snapshot.success }),
             PLACE_SCHEMA,
             callLine(step),
             tries,

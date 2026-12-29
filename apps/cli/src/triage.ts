@@ -1445,16 +1445,13 @@ const waitTriageWithin = (
                 break
               }
 
-              const prompt =
-                triageBrief({
-                  evidence,
-                  served,
-                  roundsLeft: full ? 0 : MAX_READ_ROUNDS - round,
-                  ...(request.triage.prompt === undefined ? {} : { prompt: request.triage.prompt }),
-                }) +
-                (full
-                  ? '\n\nInspect the checked-out files directly with your CLI tools before answering. This checkout is disposable; give one final triage answer without requesting mirror-served files.'
-                  : '')
+              const prompt = triageBrief({
+                evidence,
+                served,
+                roundsLeft: full ? 0 : MAX_READ_ROUNDS - round,
+                reading: full ? 'checkout' : 'served',
+                ...(request.triage.prompt === undefined ? {} : { prompt: request.triage.prompt }),
+              })
 
               const runId = `${containmentId(request.waitId)}:${attempt}:${round}`
               // Decided before the `Prompted` record, so a failing port leaves no prompt without a `RunSpent`. A failure

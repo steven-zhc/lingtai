@@ -177,7 +177,11 @@ const asParams = (
   return { params }
 }
 
-const paramsPrompt = (chain: readonly SeedEntry[], sentence: string): string =>
+/**
+ * The params call's whole prompt. `refused` is why the last answer was refused, when this is the ask-again: the text is
+ * then the first prompt and one more paragraph, and what an eval grades is the first (no `refused`).
+ */
+export const paramsPrompt = (chain: readonly SeedEntry[], sentence: string, refused?: string): string =>
   [
     `You choose the params for a chain of seeds, from one sentence. A seed is instructions for making one kind of state; the seeds are listed parents first and each is run in that order with the params you choose here.`,
     `Answer with an object keyed by seed name, each an object of the params that seed declares, every value a string.`,
@@ -194,6 +198,9 @@ const paramsPrompt = (chain: readonly SeedEntry[], sentence: string): string =>
       return `Seed: ${s.name} — ${s.description}\n${params.length === 0 ? '  (no params)' : `  Params:\n${[...params, ...groups].join('\n')}`}`
     }),
     `The sentence: ${sentence}`,
+    ...(refused === undefined
+      ? []
+      : [`Your last answer was refused: ${refused}. Answer again, setting at most one param of each one-of group.`]),
   ].join('\n\n')
 
 /** The `Seed` port over a model and a shell. Its `n` is how many lines it has been asked to run. */
@@ -275,15 +282,15 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
       // One call chooses every seed's params.
       if (deps.signal.aborted) return yield* refuse('interrupted')
       if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
-      const basePrompt = paramsPrompt(chain, expand(sentence, deps.vars))
+      const expanded = expand(sentence, deps.vars)
       // An answer that sets two of a one-of is asked for again once, told which: the schema permits it, so the
       // model's own schema retry never sees it.
-      let again = ''
+      let refused: string | undefined
       let checked: ReturnType<typeof asParams>
       for (let attempt = 1; ; attempt++) {
         const t0 = now()
         const chosen = yield* deps.model.ask({
-          prompt: again === '' ? basePrompt : `${basePrompt}\n\n${again}`,
+          prompt: paramsPrompt(chain, expanded, refused),
           schema: paramsSchema(chain),
           model: deps.seedModel,
           signal: deps.signal,
@@ -309,7 +316,7 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
         checked = asParams(chosen.answer, chain)
         if ('why' in checked) {
           if ('conflict' in checked && attempt < 2 && now() < deadline) {
-            again = `Your last answer was refused: ${checked.why}. Answer again, setting at most one param of each one-of group.`
+            refused = checked.why
             continue
           }
           return yield* didNotTake(

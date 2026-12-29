@@ -50,7 +50,8 @@ const EVIDENCE: TriageEvidence = {
 
 describe('triageBrief', () => {
   it('says a run was cut off, with its limit and step, only for a run that met one (#1260)', () => {
-    const brief = (reason: WaitReason) => triageBrief({ evidence: { ...EVIDENCE, reason }, served: [], roundsLeft: 4 })
+    const brief = (reason: WaitReason) =>
+      triageBrief({ evidence: { ...EVIDENCE, reason }, served: [], reading: 'served', roundsLeft: 4 })
     const run = { runId: 'run-1' }
     const proposed = (kind: 'out-of-turns' | 'out-of-usd'): WaitReason => ({
       _tag: 'ProposedEscalated',
@@ -68,7 +69,7 @@ describe('triageBrief', () => {
   })
 
   it("labels the stopping step's words and the judge's reply as claims, before quoting them", () => {
-    const brief = triageBrief({ evidence: EVIDENCE, served: [], roundsLeft: 4 })
+    const brief = triageBrief({ evidence: EVIDENCE, served: [], reading: 'served', roundsLeft: 4 })
 
     const reasonLabel = brief.indexOf('its claim, not something established')
     const reasonWords = brief.indexOf('was merged in first')
@@ -95,6 +96,7 @@ describe('triageBrief', () => {
         diffStat: '2 files changed, 10 insertions(+), 2 deletions(-)',
       },
       served: [],
+      reading: 'served',
       roundsLeft: 4,
     })
 
@@ -124,6 +126,7 @@ describe('triageBrief', () => {
         },
       },
       served: [],
+      reading: 'served',
       roundsLeft: 4,
     })
 
@@ -145,6 +148,7 @@ describe('triageBrief', () => {
         },
       },
       served: [],
+      reading: 'served',
       roundsLeft: 4,
     })
 
@@ -173,6 +177,7 @@ describe('triageBrief', () => {
         },
       },
       served: [],
+      reading: 'served',
       roundsLeft: 4,
     })
 
@@ -193,6 +198,7 @@ describe('triageBrief', () => {
         },
       },
       served: [],
+      reading: 'served',
       roundsLeft: 4,
     })
 
@@ -215,6 +221,7 @@ describe('triageBrief', () => {
         },
       },
       served: [],
+      reading: 'served',
       roundsLeft: 4,
     })
 
@@ -236,6 +243,7 @@ describe('triageBrief', () => {
         },
       },
       served: [],
+      reading: 'served',
       roundsLeft: 4,
     })
 
@@ -258,6 +266,7 @@ describe('triageBrief', () => {
         },
       },
       served: [],
+      reading: 'served',
       roundsLeft: 4,
     })
 
@@ -278,6 +287,7 @@ describe('triageBrief', () => {
         },
       },
       served: [],
+      reading: 'served',
       roundsLeft: 4,
     })
 
@@ -285,7 +295,7 @@ describe('triageBrief', () => {
   })
 
   it('says so explicitly when nothing was published or no diff stat could be read, rather than a blank section', () => {
-    const brief = triageBrief({ evidence: EVIDENCE, served: [], roundsLeft: 4 })
+    const brief = triageBrief({ evidence: EVIDENCE, served: [], reading: 'served', roundsLeft: 4 })
 
     expect(brief).toContain('evidence and not proof')
     expect(brief).toContain('No diff stat could be read')
@@ -298,7 +308,7 @@ describe('triageBrief', () => {
    * and `want`.
    */
   it('states the strict key set, the character bound, and the >20-hunk rule', () => {
-    const brief = triageBrief({ evidence: EVIDENCE, served: [], roundsLeft: 4 })
+    const brief = triageBrief({ evidence: EVIDENCE, served: [], reading: 'served', roundsLeft: 4 })
 
     expect(brief).toContain('cause`, `summary`, `want`')
     expect(brief).toMatch(/and no\s+others/)
@@ -309,7 +319,7 @@ describe('triageBrief', () => {
   })
 
   it('asks for a cause and never an action, and says a resolution key is refused', () => {
-    const brief = triageBrief({ evidence: EVIDENCE, served: [], roundsLeft: 4 })
+    const brief = triageBrief({ evidence: EVIDENCE, served: [], reading: 'served', roundsLeft: 4 })
     expect(brief).toMatch(/A cause, never an action/)
     expect(brief).toMatch(/a\s+`resolution` key is refused/)
     expect(brief).not.toMatch(/GrantFixRound|EditBodyAndRequeue/)
@@ -716,7 +726,7 @@ describe("a split's children take the parent's kind (#1271)", () => {
   })
 
   it('names no kind in the brief for a split', () => {
-    const brief = triageBrief({ evidence: EVIDENCE, served: [], roundsLeft: 4 })
+    const brief = triageBrief({ evidence: EVIDENCE, served: [], reading: 'served', roundsLeft: 4 })
     const line = brief.slice(brief.indexOf('`TicketTooBig`'), brief.indexOf('`SetupBroken`'))
     expect(line).not.toContain('"kind"')
   })
