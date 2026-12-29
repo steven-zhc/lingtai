@@ -96,7 +96,7 @@ describe('prSummaryPrompt', () => {
       outsideMerged: [],
       summary: { title: 'Title', text: 'Text' } as never,
     })
-    expect(text).toContain('# The current text\n\n\nTitle\n\nText\n')
+    expect(text).toContain('# The current text\n\nTitle\n\nText\n')
     expect(text).toContain('(the body could not be read: boom)')
     expect(text).toContain('(the diffstat could not be read: git exited 128)')
   })
