@@ -1,0 +1,72 @@
+[
+  {
+    "hash": "e0b902c3b051950d7d72328d2c74d6b7736a411f8ae842b8ec3b26366afb2ee1",
+    "sentence": "Open /p/demo/ticket/1/use-cases.",
+    "step": "do: open /p/demo/ticket/1/use-cases"
+  },
+  {
+    "hash": "ecf76153ac96141fa47d9fe03b63d0d6776ca1795ad7172d88cac3072dcd3cab",
+    "sentence": "Check that the title line of the use case \"Red then green\" has 3 squares.",
+    "step": "check: the squares on the title line of the use case \"Red then green\" count = 3"
+  },
+  {
+    "hash": "a8d81dccd1bd465b867a96877b9b01b2fa8ff0908db000454943b69dafdd5c99",
+    "sentence": "Check that the first square on the title line of the use case \"Red then green\" is red.",
+    "step": "look: is the first square on the title line of the use case \"Red then green\" red?"
+  },
+  {
+    "hash": "cfe857c0e3dc4473d5e9ec97998b165484be25df56b5268472cf0cb8ba23c0a4",
+    "sentence": "Check that the last square on the title line of the use case \"Red then green\" is green.",
+    "step": "look: is the last square on the title line of the use case \"Red then green\" green?"
+  },
+  {
+    "hash": "d7e4ba0b8ddd094c302811b175f791cb3cb9a57c735368ba488f01dfc60d8ec6",
+    "sentence": "Hover over the first square on the title line of \"Red then green\".",
+    "step": "do: hover over the first square on the title line of \"Red then green\""
+  },
+  {
+    "hash": "0c44730673c65f921dbd66901b11197738069980f6ace2617dcf8c99edec2b54",
+    "sentence": "Look at the text that appears on hover: does it name the round that square stands for?",
+    "step": "look: does the text that appears on hover over the first square on the title line of \"Red then green\" name the round that square stands for?"
+  },
+  {
+    "hash": "9e527dddb2ad2aaf1bb65f749d72faa4d21772e7de2be51bbac12ab699f8b01f",
+    "sentence": "Look at the squares on the title line of \"Red then green\": are they small, in a row at the end of the line, with the red one before the green ones?",
+    "step": "look: are the squares on the title line of \"Red then green\" small, in a row at the end of the line, with the red one before the green ones?"
+  },
+  {
+    "hash": "0d48c919ed1a44d403e8f7e3975cbe4d0993d6c3abb8d21d8b3de8da98acf7d7",
+    "sentence": "Check that the title line of the use case \"Added later\" has 3 squares.",
+    "step": "check: the squares on the title line of the use case \"Added later\" count = 3"
+  },
+  {
+    "hash": "5563a077c57d1134ab806f762b214f3d221f6532e7d399485f5281cfd133cc6f",
+    "sentence": "Check that the first square on the title line of the use case \"Added later\" is hollow.",
+    "step": "look: is the first square on the title line of the use case \"Added later\" hollow?"
+  },
+  {
+    "hash": "2dd4a021c3adf602fc73a3eedfd760337f26d5edc80f6d0d59ffe223312f8dad",
+    "sentence": "Look at the first square on the title line of \"Added later\": is it an empty outline, clearly different from a red square?",
+    "step": "look: is the first square on the title line of \"Added later\" an empty outline, clearly different from a red square?"
+  },
+  {
+    "hash": "8b60cbdcaa10a3ec93356b41894111b332cf82d59de6fdf0ed080f1a02510fa1",
+    "sentence": "Check that the title line of the use case \"Broken once\" has 3 squares.",
+    "step": "check: the squares on the title line of the use case \"Broken once\" count = 3"
+  },
+  {
+    "hash": "8e5a24e5de600adde21f5184cb957daaff1940ff8ac7dfed3940e6c4f83fb0e4",
+    "sentence": "Check that the second square on the title line of the use case \"Broken once\" is hollow.",
+    "step": "look: is the second square on the title line of the use case \"Broken once\" hollow?"
+  },
+  {
+    "hash": "4275b2a89c77dce00e276cb1d54dee2273a6005de0c4700ddf93668f926e3177",
+    "sentence": "Look at the second square on the title line of \"Broken once\": is it an empty outline, clearly different from a red square?",
+    "step": "look: is the second square on the title line of \"Broken once\" an empty outline, clearly different from a red square?"
+  },
+  {
+    "hash": "a6ab47808b735543587644e49a64fecb0c4de1a159f90012d36ee126bec1165c",
+    "sentence": "Look at the title line of each use case: does it end with exactly one small square, and is none of them missing?",
+    "step": "look: does the title line of each use case end with exactly one small square, and is none of them missing?"
+  }
+]

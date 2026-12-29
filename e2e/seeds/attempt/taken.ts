@@ -8,7 +8,7 @@ import { resultsWritten } from './results.ts'
 import { attemptTakenWithResults } from './results-taken.ts'
 
 const LINE =
-  'node taken.ts --project <name> --ticket <n> (--until <step> | --red <step>) [--evidence <e>] [--worktree <path>] [--results yes]'
+  'node taken.ts --project <name> --ticket <n> (--until <step> | --red <step>) [--evidence <e>] [--worktree <path>] [--results yes] [--rounds yes]'
 
 const parsed = attemptWithResults(process.argv.slice(2))
 if ('refused' in parsed) usage(parsed.refused, LINE, 'taken-if')
@@ -18,7 +18,7 @@ else {
       attemptTakenWithResults(parsed, {
         store,
         hasRecipe: (p) => existsSync(join(home, p, 'recipe.yml')),
-        hasResults: (p, runId) => resultsWritten(home, p, runId),
+        hasResults: (p, runId, rounds) => resultsWritten(home, p, runId, rounds),
       }),
     undefined,
     'taken-if',

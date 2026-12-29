@@ -8,6 +8,7 @@ import { currentRecipe } from '@lingtai/conductor/projects'
 import { readProjectTicket } from '@lingtai/conductor/read-ticket'
 import { lastBeat, readControl, readStatus } from '@lingtai/daemon/control'
 import {
+  acceptanceRounds,
   agentBranchOf,
   emptyControl,
   chatStream,
@@ -112,8 +113,15 @@ import { mirrorBranchSha, mirrorPathFor, refSha } from '@lingtai/repo'
 import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { cache } from 'react'
 
-import { readAcceptance, resultsExist } from './acceptance-read.ts'
-import { type AcceptanceView, currentBuildVerdicts, onThisCommit } from './acceptance-view.ts'
+import { readAcceptance, readRoundSquares, resultsExist } from './acceptance-read.ts'
+import {
+  type AcceptanceView,
+  currentBuildVerdicts,
+  onThisCommit,
+  roundOf,
+  type RoundSquares,
+  roundsOf,
+} from './acceptance-view.ts'
 import { previousOf, type PreviousAttempt } from './attempt-why.ts'
 import {
   emptyIfUnbuilt,
@@ -155,7 +163,7 @@ import {
   type SpendCurrency,
 } from './spend.ts'
 import { resultsAttemptOf } from './tabs.ts'
-import { timed, traced, tracedSync } from './timing.ts'
+import { measure, timed, traced, tracedSync } from './timing.ts'
 import { triageHeadLine } from './triage-head.ts'
 import { realVerifyIo } from './verify-io.ts'
 
@@ -2804,6 +2812,10 @@ export interface UseCasesDetail {
   attempt: number
   acceptance: AcceptanceView | null
   acceptanceProblem: string | null
+  /** The attempt's acceptance rounds, oldest first (#1962): known at render, so the squares' skeleton has the true count. */
+  rounds: number[]
+  /** The lower rounds' result statuses, arriving after the page; it never rejects (`Deferred`'s contract). */
+  squares: Promise<RoundSquares>
 }
 
 /**
@@ -2817,8 +2829,33 @@ export async function loadUseCasesTab(taskId: string): Promise<UseCasesDetail | 
   if (attempt === null) return null
   const run = runs[attempt - 1]
   if (run === undefined) return null
-  const { acceptance, acceptanceProblem } = await acceptanceOf(run, streams[attempt - 1] ?? [], states[attempt - 1])
-  return { taskId, project: parseTicketStream(taskId)?.project ?? '', attempt, acceptance, acceptanceProblem }
+  const events = streams[attempt - 1] ?? []
+  const { acceptance, acceptanceProblem } = await acceptanceOf(run, events, states[attempt - 1])
+  const rounds = acceptance === null ? [] : roundsOf(acceptance.listed, acceptanceRounds(events))
+  const top = acceptance === null ? null : roundOf(acceptance.round)
+  // Started here and never awaited: the page is sent without it (#1962). It is its own `measure`, so the `/task tab` span
+  // times only the page, and it turns a throw into a sentence because a rejection would replace the page (`Deferred`).
+  const squares: Promise<RoundSquares> =
+    acceptance === null || top === null || rounds.length < 2
+      ? Promise.resolve({ rounds: [] })
+      : measure(
+          () => readRoundSquares(realVerifyIo(), { runId: run.runId, events, listed: acceptance.listed, rounds, top }),
+          { label: '/task squares' },
+        ).then(
+          ([read]): RoundSquares => ({ rounds: read }),
+          (err): RoundSquares => ({
+            problem: `The earlier rounds could not be read: ${err instanceof Error ? err.message : String(err)}`,
+          }),
+        )
+  return {
+    taskId,
+    project: parseTicketStream(taskId)?.project ?? '',
+    attempt,
+    acceptance,
+    acceptanceProblem,
+    rounds,
+    squares,
+  }
 }
 
 /**

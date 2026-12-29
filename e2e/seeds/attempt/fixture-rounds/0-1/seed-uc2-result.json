@@ -1,0 +1,25 @@
+{
+  "uuid": "seed-uc2",
+  "historyId": "seed-uc2",
+  "name": "Broken once",
+  "fullName": "cases/books.uc: Broken once",
+  "status": "passed",
+  "stage": "finished",
+  "start": 300,
+  "stop": 1200,
+  "statusDetails": {},
+  "labels": [
+    {
+      "name": "suite",
+      "value": "cases/books.uc"
+    }
+  ],
+  "links": [],
+  "parameters": [
+    {
+      "name": "line",
+      "value": "12"
+    }
+  ],
+  "steps": []
+}
