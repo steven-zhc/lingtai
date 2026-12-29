@@ -75,7 +75,7 @@ A red is `acceptance-red`. A judge declared in the recipe gives each failed line
 
 - `code`: the implementer fixes it.
 - `cases`: the cases agent changes the line.
-- `tooling`: no agent, and the attempt goes on. Nothing is filed. The task page and the PR say which line was not checked and whose fault it is: for a seed, *line N was not checked: the project's seed `<name>` failed: "<quote>"*, for you to repair; for a translation or runner fault, *line N was not checked. This is a fault in Lingtai, not in your code: "<quote>"*, with a **Report it to Lingtai** link that opens Lingtai's bug form already filled in and sends nothing until you submit it. The line counts as blocked and the ticket lands.
+- `tooling`: no agent, and the attempt goes on. The task page and PR say *line N was not checked*, naming your seed to repair, or *This is a fault in Lingtai, not in your code* with a **Report it to Lingtai** link that sends nothing until you submit it. The line counts as blocked; the ticket lands.
 - `flaky`: the cases run once more.
 
 With no judge declared, both agents go round, as for any red. [One ticket, start to finish](tutorial/index.md) walks a real one.
