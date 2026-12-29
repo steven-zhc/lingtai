@@ -189,7 +189,7 @@ attempt's panel under it: `←` and `→` as small bordered buttons, *Attempt N*
 in 14px/700 with *of M* in `--fs-2xs` mono `--muted`, the attempt's state in
 its state colour, then its cost and time in mono `--muted`; at the right, one
 26×22px chip per attempt with its number in mono, bordered in its outcome's
-colour, the chosen one filled. A step row in the attempt is 12px: the step's
+colour, the chosen one filled; the *Use cases* chip before them is as wide as its label, on one line, and as tall. A step row in the attempt is 12px: the step's
 name in 600 mono in its verdict's colour, one line of what it says, and its
 actions as `--fs-2xs` mono chips at the right, a refusing action's chip
 outlined in `--fail`. The record row closes the attempt's panel: its label a
