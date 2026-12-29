@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+
 import { describe, expect, it } from 'vitest'
 
 import { type BlockedLine, REPORT_URL_MAX, reportLink } from '../src/blocked-line.ts'
@@ -56,7 +57,10 @@ describe('reportLink', () => {
   })
 
   it('writes a path under a home as ~', () => {
-    const link = reportLink(line({ quote: 'ENOENT /Users/alice/proj/a.ts and /home/bob/x and C:\\Users\\carol\\y' }), 'v')!
+    const link = reportLink(
+      line({ quote: 'ENOENT /Users/alice/proj/a.ts and /home/bob/x and C:\\Users\\carol\\y' }),
+      'v',
+    )!
     const ev = param(link, 'evidence')!
     expect(ev).toContain('~/proj/a.ts')
     expect(ev).toContain('~/x')

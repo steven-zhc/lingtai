@@ -809,22 +809,27 @@ describe('the two about-an-earlier-commit lines (#1849)', () => {
   })
 })
 
-describe('the build row says the lines read as the tooling\'s, with a way to report them (#1991)', () => {
+describe("the build row says the lines read as the tooling's, with a way to report them (#1991)", () => {
   const progress = { steps: [{ step: 'build', state: 'failed' }] } as never
-  it('opens the bug form in a new tab for Lingtai\'s fault and has no anchor for a seed', () => {
+  it("opens the bug form in a new tab for Lingtai's fault and has no anchor for a seed", () => {
     const html = renderToStaticMarkup(
       <StepRows
         verdicts={[]}
         progress={progress}
         acceptanceProblem="x"
         blocked={[
-          { words: 'line 3 was not checked. This is a fault in Lingtai', link: 'https://github.com/steven-zhc/lingtai/issues/new?template=bug.yml&title=t' },
+          {
+            words: 'line 3 was not checked. This is a fault in Lingtai',
+            link: 'https://github.com/steven-zhc/lingtai/issues/new?template=bug.yml&title=t',
+          },
           { words: "line 4 was not checked: a seed of the project's failed", link: null },
         ]}
       />,
     )
     expect(html).toContain('line 3 was not checked')
-    expect(html).toMatch(/<a href="https:\/\/github\.com\/steven-zhc\/lingtai\/issues\/new\?template=bug\.yml&amp;title=t" target="_blank" rel="noreferrer">Report it to Lingtai<\/a>/)
+    expect(html).toMatch(
+      /<a href="https:\/\/github\.com\/steven-zhc\/lingtai\/issues\/new\?template=bug\.yml&amp;title=t" target="_blank" rel="noreferrer">Report it to Lingtai<\/a>/,
+    )
     expect(html.match(/Report it to Lingtai/g)).toHaveLength(1)
   })
 })

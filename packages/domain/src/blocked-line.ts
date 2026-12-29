@@ -167,7 +167,10 @@ const encode = (s: string): string =>
 
 /** A path under a person's home is written `~/`: the report is public and the host is not this process's to read. */
 const unhome = (s: string): string =>
-  s.replace(/\/Users\/[^/\s"'`]+\//g, '~/').replace(/\/home\/[^/\s"'`]+\//g, '~/').replace(/[A-Za-z]:\\Users\\[^\\\s"'`]+\\/g, '~/')
+  s
+    .replace(/\/Users\/[^/\s"'`]+\//g, '~/')
+    .replace(/\/home\/[^/\s"'`]+\//g, '~/')
+    .replace(/[A-Za-z]:\\Users\\[^\\\s"'`]+\\/g, '~/')
 
 /** A fence one backtick longer than the longest run in the text, so Markdown inside it stays text. */
 const fenced = (text: string): string => {
