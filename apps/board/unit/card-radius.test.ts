@@ -34,6 +34,7 @@ const MARKS: { selector: string; why: string }[] = [
   { selector: '.sbx-skeleton', why: 'the shape of the shield it stands in for' },
   { selector: '.mode-skeleton::after', why: 'the glyph’s trunk, a bar' },
   { selector: '.ld-head p', why: 'the highlighter behind inline text' },
+  { selector: '.footer .tip kbd', why: 'a keycap, drawn at the 4px the footer tip’s mock (#1992) prescribes' },
   { selector: 'a.ti:focus-visible', why: 'the focus ring around a title’s text' },
 ]
 
