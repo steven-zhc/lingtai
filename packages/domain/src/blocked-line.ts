@@ -167,10 +167,17 @@ const encode = (s: string): string =>
 
 /** A path under a person's home is written `~/`: the report is public and the host is not this process's to read. */
 const unhome = (s: string): string =>
-  s
-    .replace(/\/Users\/[^/\s"'`]+\//g, '~/')
-    .replace(/\/home\/[^/\s"'`]+\//g, '~/')
-    .replace(/[A-Za-z]:\\Users\\[^\\\s"'`]+\\/g, '~/')
+  wellFormed(s)
+    .replace(/\/Users\/[^/\r\n"'`]+\//g, '~/')
+    .replace(/\/home\/[^/\r\n"'`]+\//g, '~/')
+    .replace(/[A-Za-z]:\\Users\\[^\\\r\n"'`]+\\/g, '~/')
+
+/**
+ * A quote cut at a fixed number of UTF-16 units can end on half an emoji, and `encodeURIComponent` throws on that: a lone
+ * surrogate is written U+FFFD, as `String.prototype.toWellFormed` does.
+ */
+const wellFormed = (s: string): string =>
+  s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
 
 /** A fence one backtick longer than the longest run in the text, so Markdown inside it stays text. */
 const fenced = (text: string): string => {

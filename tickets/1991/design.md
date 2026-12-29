@@ -19,11 +19,11 @@ So the page needs new plumbing. Do not parse the `<pre>` text.
 - In the build row (`evidence.tsx`, beside `<AcceptanceBlock>` at `:279`), draw one line per blocked line: `blockedWords(b)` and, where the function gives one, `<a href target="_blank" rel="noreferrer">Report it to Lingtai</a>`. That is the same anchor pattern as `on-your-branch.tsx:24` and `page.tsx:170`.
 - Leave the `<pre>` alone. The sentence will appear twice in the build row; that is the price of not editing what an old event's evidence says.
 
-Whether a given attempt actually folds lines into `blockedLines` is settled by the log, not by this note. Look for a `StepRedone` or route event whose `data.blockedLines` is non-empty on the run stream; `attempt.ts:716–775` folds those. The page test does not need the log: it hands `presentAttempt` a state that has `blockedLines`.
+Whether a given attempt actually folds lines into `blockedLines` is settled by the log, not by this note. Look for a `StepRedone` or route event whose `data.blockedLines` is non-empty on the run stream; `attempt.ts:716–775` folds those. The page test does not need the log: it hands `StepRows` the `{ useCase, words, link }` lines directly, so it covers the anchor and not the `presentAttempt` mapping; `attempt-tab.tsx` passes only the lines whose use case is still not passed in this attempt's newest, non-stale results, because the reducer accumulates every line ever blocked.
 
 ## The function
 
-Put it in `packages/domain/src/blocked-line.ts`, beside `blockedWords`. It is already exported through `index.ts:2`, and both the board and `pr-description.ts` import from there. Name it something like `reportLink(b: BlockedLine): string | null`. It returns `null` in two cases:
+Put it in `packages/domain/src/blocked-line.ts`, beside `blockedWords`. It is already exported through `index.ts:2`, and both the board and `pr-description.ts` import from there. It is `reportLink(b: BlockedLine, version: string): string | null`. It returns `null` in two cases:
 
 - `b.part === 'seed'`;
 - `b.ticket` is set (an old line; `blockedWords` already appends ` — #N` at `:148`).
@@ -32,7 +32,7 @@ Nothing branches on the project, so Lingtai's own project gets the link with no 
 
 ### Decisions to write down
 
-- **The version.** Import the root `package.json` the same way `apps/cli/src/version.ts:3` does (`import workspace from '../../../package.json' with { type: 'json' }`). `resolveJsonModule` is on in `tsconfig.base.json:7`. This keeps the function's only argument the line, so it stays pure.
+- **The version.** Import the root `package.json` the same way `apps/cli/src/version.ts:3` does (`import workspace from '../../../package.json' with { type: 'json' }`). `resolveJsonModule` is on in `tsconfig.base.json:7`. `lingtai-version.ts` exports it as `LINGTAI_VERSION`, and callers pass it as the second argument, so `reportLink` stays pure.
 - **The base URL.** `LINGTAI_URL` is in `packages/github/src/manifest.ts:42`. If `packages/domain/package.json` does not already depend on `@lingtai/github`, do not add that dependency for one string. Write `https://github.com/steven-zhc/lingtai/issues/new` in domain, and add a line in a github unit test that holds the two equal.
 - **The full quote, not the display quote.** The form gets `b.quote` as written, line breaks kept. It does not get `blockedWords`' 200-character, whitespace-collapsed copy (`QUOTE_MAX`, `:90`, `:146–147`); the 20,000-character test only means something against the full quote. In `evidence`, put the quote in a fenced block whose fence is one backtick longer than the longest run of backticks in the quote. Then Markdown inside it stays text once the issue is filed.
 - **Home paths.** Replace them by pattern, not with `os.homedir()`. A pure function cannot read the home directory, and the board may run on a different host from the conductor whose path it shows. Rewrite `/Users/<name>/`, `/home/<name>/` and `C:\Users\<name>\` to `~/`.

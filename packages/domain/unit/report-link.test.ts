@@ -67,6 +67,15 @@ describe('reportLink', () => {
     expect(ev).not.toMatch(/alice|bob|carol/)
   })
 
+  it('writes a home path whose user name has a space as ~, and survives half an emoji', () => {
+    const link = reportLink(line({ quote: 'x C:\\Users\\Alice Smith\\project\\a.ts and /Users/Bob Jones/p' }), 'v')!
+    const ev = param(link, 'evidence')!
+    expect(ev).not.toMatch(/Alice|Smith|Bob|Jones/)
+    expect(ev).toContain('~/project\\a.ts')
+    const split = `${'a'.repeat(1199)}😀`.slice(0, 1200)
+    expect(() => reportLink(line({ quote: split }), 'v')).not.toThrow()
+  })
+
   it('fills only fields the bug form has', () => {
     const form = readFileSync(new URL('../../../.github/ISSUE_TEMPLATE/bug.yml', import.meta.url), 'utf8')
     const ids = [...form.matchAll(/^\s+id: (\S+)$/gm)].map((m) => m[1])
