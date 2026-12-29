@@ -311,6 +311,10 @@ export function isHashKey(k: KeyLike, t: TargetLike): boolean {
   return !composing(k) && k.key === '#' && !modified(k) && !inField(t)
 }
 
+/** What `G S` opens and what `G P`/`G T` click: the palette follows them and the footer's tips are gated on them. */
+export const FILTER_SELECTOR = '.bar details.filter'
+export const goSelector = (where: 't' | 'p' | 's'): string => `[data-go="${where}"]`
+
 /** How long `g` waits for its second key. */
 export const GO_WINDOW_MS = 1500
 

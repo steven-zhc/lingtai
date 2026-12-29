@@ -20,7 +20,9 @@ import {
   type Entry,
   type GoState,
   type Index,
+  FILTER_SELECTOR,
   goKey,
+  goSelector,
   inField,
   isHashKey,
   isOpenKey,
@@ -163,14 +165,14 @@ export function Palette() {
     let go: GoState = { armedAt: null }
     const follow = (where: 't' | 'p' | 's') => {
       if (where === 's') {
-        const f = document.querySelector<HTMLDetailsElement>('.bar details.filter')
+        const f = document.querySelector<HTMLDetailsElement>(FILTER_SELECTOR)
         if (f === null) return false
         f.open = true
         f.querySelector<HTMLElement>('a')?.focus()
         return true
       }
       const el =
-        document.querySelector<HTMLElement>(`[data-go="${where}"]`) ??
+        document.querySelector<HTMLElement>(goSelector(where)) ??
         (where === 't' ? document.querySelector<HTMLElement>('.bar .brand') : null)
       if (el === null) return false
       el.click()

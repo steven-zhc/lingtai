@@ -131,10 +131,12 @@ describe('Footer currency line', () => {
 describe('footer source', () => {
   const src = readFileSync(new URL('../src/app/footer.tsx', import.meta.url), 'utf8')
 
-  it('imports only react and types', () => {
+  it('imports only react, types and the tip', () => {
     const imports = src.match(/^import .*$/gm) ?? []
     for (const line of imports) {
-      expect(line.startsWith('import type') || /from 'react'/.test(line)).toBe(true)
+      expect(
+        line.startsWith('import type') || /from 'react'/.test(line) || line.endsWith("from './footer-tip.tsx'"),
+      ).toBe(true)
     }
     expect(src).not.toMatch(/from '@lingtai\//)
   })
