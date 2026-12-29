@@ -81,6 +81,17 @@ export const EXTRACT_SCHEMA: JsonSchema = {
   required: ['found', 'value', 'ref'],
 }
 
+export const COUNT_SYSTEM = `You list elements on a web page for an acceptance test.
+You get a description of a kind of thing and an accessibility snapshot where elements carry [ref=eN].
+Return the ref of every element that is one of the things described, once each, taking the outermost element of each thing.
+If there are none on the page, return an empty list. Never answer with a number: code counts the refs.`
+
+export const COUNT_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { refs: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' } },
+  required: ['refs'],
+}
+
 export const JUDGE_SYSTEM = `You judge a screenshot for an acceptance test. Read the image file you are given with the Read tool,
 then answer the question about what it shows: YES, NO, or INVALID when the screenshot cannot answer it. Give the reason in one or two sentences, naming what you saw.`
 
@@ -136,7 +147,7 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
     case 'matches':
       return new RegExp(expected).test(a)
     case 'count =':
-      return a.split(', ').filter(Boolean).length === Number(expected)
+      return Number(a) === Number(expected)
   }
 }
 
@@ -212,6 +223,16 @@ function asRead(a: unknown): Read | null {
   if (ref !== null && typeof ref !== 'string') return null
   if (reason !== undefined && typeof reason !== 'string') return null
   return { found: a['found'], value, ref: ref === '' ? null : ref, reason: reason ?? '' }
+}
+
+/** A `count =` answer: a list of refs, nothing else. */
+function asRefs(a: unknown): { refs: string[]; reason: string } | null {
+  if (!isRecord(a)) return null
+  const refs = a['refs']
+  const reason = a['reason']
+  if (!Array.isArray(refs) || !refs.every((r): r is string => typeof r === 'string')) return null
+  if (reason !== undefined && typeof reason !== 'string') return null
+  return { refs, reason: reason ?? '' }
 }
 
 /** Every part, in order, each after the one before it: a reordered or repeated list is not in the text. */
@@ -560,6 +581,38 @@ function runSteps(
         for (let tries = 1; tries <= 2; tries++) {
           const snapshot = yield* page.snapshot().pipe(Effect.result)
           if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
+          if (step.op === 'count =') {
+            // The model lists refs; code checks each is in the snapshot, drops repeats and counts (0132 §2).
+            const listed = yield* ask(
+              `${COUNT_SYSTEM}\n\nDescribe: ${step.description}\n\nSnapshot:\n${snapshot.success}`,
+              COUNT_SCHEMA,
+              callLine(step),
+              tries,
+            )
+            const r = asRefs(listed.answer)
+            if (r === null) {
+              last = fail(`the model did not answer${listed.failure === null ? '' : `: ${listed.failure}`}`)
+              continue
+            }
+            const missing = r.refs.find((x) => !inSnapshot(snapshot.success, x))
+            if (missing !== undefined) {
+              last = fail(`ref ${missing} is not in the snapshot`)
+              continue
+            }
+            const found = [...new Set(r.refs)]
+            if (compare(step.op, String(found.length), step.expected)) {
+              return found.length === 0 ? { status: 'passed', message: `nothing found: ${r.reason}` } : ok
+            }
+            const lines = found.map((x) => `  ${snapshotLine(snapshot.success, x) ?? x}`).join('\n')
+            last = fail(
+              `found ${found.length}, want count = ${step.expected}${lines === '' ? '' : `:\n${lines}`}${
+                found.length < Number(step.expected)
+                  ? '\nOnly elements with text or a name (a title, a label) are in the snapshot.'
+                  : ''
+              }`,
+            )
+            continue
+          }
           // The expected value is not in this prompt: the model reads, code compares.
           const got = yield* ask(
             `${EXTRACT_SYSTEM}\n\nDescribe: ${step.description}\n\n${subject === 'address' ? `Page address: ${page.url()}\n\n` : ''}Snapshot:\n${snapshot.success}`,
@@ -574,9 +627,6 @@ function runSteps(
             continue
           }
           if (!read.found) {
-            // `count = 0` is how cases say "this is not on the page".
-            if (step.op === 'count =' && Number(step.expected) === 0)
-              return { status: 'passed', message: `nothing found: ${read.reason}` }
             last = fail(`not found: ${read.reason}`)
             continue
           }
