@@ -23,6 +23,13 @@ export class SeedNotTaken extends Data.TaggedError('SeedNotTaken')<{ readonly me
 export class WriteFailed extends Data.TaggedError('WriteFailed')<{ readonly message: string }> {}
 
 /** What one model call gave back. `answer` is null when nothing usable came; `failure` says why. */
+/** The page's own state of an element, each key absent when the element declares none of it. */
+export interface AriaState {
+  selected?: 'selected' | 'not selected'
+  pressed?: 'pressed' | 'not pressed' | 'mixed'
+  expanded?: 'expanded' | 'collapsed'
+}
+
 export interface ModelAnswer {
   answer: unknown | null
   costUsd: number | null
@@ -148,9 +155,12 @@ export interface Page {
    * What the element shows, by its kind, and its `href`: a text-like `<input>` or a `<textarea>` its value; a `<select>` the
    * text of its chosen option (a multiple select's, joined by `, `); a checkbox or radio `checked` or `not checked`, with
    * `state` true (a state is compared whole, not searched); anything else its `textContent` (not `innerText`: CSS
-   * `text-transform` changes that).
+   * `text-transform` changes that). `aria` is the state the page declares for anything else, from `aria-current`,
+   * `aria-selected` (`selected`, `not selected`), `aria-pressed` (`pressed`, `not pressed`, `mixed`) and `aria-expanded`
+   * (`expanded`, `collapsed`); a key is absent when the element declares none. `aria` is null for an element read natively
+   * (text input, textarea, select, checkbox, radio), whose check is never an ARIA one.
    */
-  shown(ref: string): Effect.Effect<{ text: string; href: string; state: boolean }, PageError>
+  shown(ref: string): Effect.Effect<{ text: string; href: string; state: boolean; aria: AriaState | null }, PageError>
   /**
    * The page's whole visible text: `document.body.innerText`. Unlike `shown` this is `innerText` on purpose: it leaves
    * out hidden nodes, so `contains` means visible, and it applies `text-transform`, the page's own words as shown (0132 §2).

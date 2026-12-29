@@ -20,7 +20,7 @@ export type Step =
   | { kind: 'given'; line: number; seed: string; sentence: string }
   | ({ kind: 'open'; line: number; path: string; viewport?: { width: number; height: number } } & From)
   | ({ kind: 'do'; line: number; instruction: string } & From)
-  | ({ kind: 'check'; line: number; description: string; op: CheckOp; expected: string } & From)
+  | ({ kind: 'check'; line: number; description: string; op: CheckOp; expected: string; quoted?: true } & From)
   | ({ kind: 'style'; line: number; property: string; description: string; expected: string; op?: '=' | '!=' } & From)
   | ({ kind: 'look'; line: number; question: string } & From)
   /** A sentence with no (readable) entry in `cases.steps.json`: the runner fails it, naming the sentence. */
@@ -59,14 +59,14 @@ function findOperator(text: string): { op: CheckOp; start: number; end: number }
   return found
 }
 
-function expectedValue(raw: string): { value: string } | { reason: string } {
+function expectedValue(raw: string): { value: string; quoted?: true } | { reason: string } {
   const v = raw.trim()
   if (v === '') return { reason: 'the check has no expected value after its operator' }
   if (v.startsWith('"')) {
     if (v.length < 2 || !v.endsWith('"')) {
       return { reason: 'a quoted expected value must close with a " at the end of the line' }
     }
-    return { value: v.slice(1, -1) }
+    return { value: v.slice(1, -1), quoted: true }
   }
   return { value: v }
 }
@@ -134,7 +134,14 @@ function parseCheck(line: number, rest: string): Parsed {
     }
   }
   return {
-    step: { kind: 'check', line, description: before, op: found.op, expected: exp.value },
+    step: {
+      kind: 'check',
+      line,
+      description: before,
+      op: found.op,
+      expected: exp.value,
+      ...(exp.quoted ? { quoted: true as const } : {}),
+    },
   }
 }
 
