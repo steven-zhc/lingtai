@@ -32,11 +32,11 @@ Nothing says whether a change makes the checks more accurate or less.
 
     ticket
       │
-    design ───── 1 list the claims → 2 choose an ability for each, and name the elements
+    design ───── 1 list the claims → 2 choose a surface and an ability for each, name the elements
       │          → the design note, where the recipe declares an agent for it
       │          a doubt that changes a result: asked here, all at once
       │
-    implement ── the implementer  │  the cases agent: 3 fill the slots → 4 check by code
+    implement ── the implementer  │  the cases agent: 3 build the cases → 4 check by code
       │
     build ────── start the application → make the data → match the elements → run → code decides
       │
@@ -44,24 +44,38 @@ Nothing says whether a change makes the checks more accurate or less.
 
 ## Decision
 
-1. **Three layers: a surface, its tools, and abilities.**
+1. **A surface owns its tools and its abilities.** A *surface* is how an application
+   is reached: a browser, a terminal, a phone. Everything that can be done or checked
+   there belongs to it.
 
-   | Layer | What it is | Pages | A command line (on paper only) |
-   |---|---|---|---|
-   | Surface | how the application is reached | a browser | a terminal |
-   | Tool | one basic act, which judges nothing | open, screenshot, read text, find an element, measure, click, type | run a command, read its output and exit code, read a file, list and search a directory |
-   | Ability | a check made of tools, with a right answer and eval cases | a count, a state, an alignment | the output contains a phrase, a file was made, the exit code is right |
+       surface: browser                         surface: terminal (on paper only)
+         tools                                    tools
+           open, screenshot, read text,             run a command, read its output and
+           find an element, measure,                exit code, read a file, list and
+           click, type                              search a directory
+         abilities                                abilities
+           a count, a state, an alignment, …        the output contains a phrase, a file
+                                                    was made, the exit code is right
 
+   - A *tool* is one basic act and judges nothing. An *ability* uses its own surface's
+     tools, and code, to answer whether one thing is so. An ability's eval is what
+     measures it, and is not part of it.
+   - Two surfaces may each have an ability that sounds the same, such as *contains a
+     phrase*. They are two entries, each with its own eval, since what they read
+     differs. The code that compares may be shared.
+   - The tools are the runner's. The agents that write cases are shown a surface's
+     abilities and never its tools.
    - It is not called an environment. That word is the recipe's, for starting the
      application (0132 §6).
    - Code calls the tools in a fixed order. A model does not choose the next act,
      because then one case could take a different path on each run.
    - Only pages are built. No code is written ahead for another surface.
 
-2. **There is one list of abilities.** An entry says what the ability can check,
-   what it cannot, the slots to fill, how it is run, and examples that are right
-   and wrong. The cases agent, the runner and the evals read the same entry. The
-   list belongs to `@lingtai/verify`, which does not know Lingtai (0132 §5).
+2. **There is one list of abilities for each surface.** An entry says what the
+   ability can check, what it cannot, the slots to fill, how it is run, and examples
+   that are right and wrong. The cases agent, the runner and the evals read the same entry. The
+   list belongs to `@lingtai/verify`, which does not know Lingtai (0132 §5). The
+   browser's:
 
    | Ability | Finds | Decides |
    |---|---|---|
@@ -92,17 +106,29 @@ Nothing says whether a change makes the checks more accurate or less.
 3. **Cases are written in four steps.**
    1. *List the claims.* Each thing the ticket asks to be true, with the ticket's
       own words quoted. A claim with no quotation is not one.
-   2. *Choose an ability for each.* One that code decides comes first.
-      *Appearance* says why no other fits. A claim no ability fits is marked
-      *cannot be tested*, with the reason.
-   3. *Fill the slots*, given only the short rules of the abilities chosen. Code
-      builds the step. The sentence a person reads is kept beside it.
+   2. *Choose a surface for each claim, then one of that surface's abilities.* One
+      that code decides comes first. *Appearance* says why no other fits. A claim no
+      ability fits is marked *cannot be tested*, with the reason.
+   3. *Build the cases.* Claims that one visit can check are put in one case. The
+      case is given its data, the page to open and the actions that lead there, each
+      an action on the list, and then the slots of each claim's ability are filled.
+      The agent is given only the short rules of what was chosen. Code builds each
+      step, and the sentence a person reads is kept beside it. Every claim is in a
+      case or is marked *cannot be tested*; code checks that none was lost.
    4. *Check by code.* Only an item that fails goes back, once. A second failure
       ends as 0132 §7 says.
 
    Steps 1 and 2 run at `design`, before any code is written. Steps 3 and 4 run at
    `implement`, beside the implementer. Each step that asks a model asks once for
    the whole ticket, not once for each case.
+
+   **The surface is chosen for each claim, not for the ticket**, since one ticket may
+   change a command and a page. The choice is among the surfaces the project has set
+   up. An environment under the recipe's `verify:` is one surface, and today every
+   one is a browser; the field that names it is added with the second surface. A claim
+   that needs a surface the project has not set up is marked *cannot be tested*,
+   naming it. One case stays on one surface; what it needs from
+   elsewhere is made by a seed.
 
    **`design` runs steps 1 and 2 for every ticket, whether or not the recipe
    declares an agent that writes a design note.** The path is the same each time.
@@ -115,7 +141,7 @@ Nothing says whether a change makes the checks more accurate or less.
 
    | Plugin | Step | What it does |
    |---|---|---|
-   | `claims` (new) | `design` | lists the claims, chooses the abilities, names the elements |
+   | `claims` (new) | `design` | lists the claims, chooses each one's surface and ability, names the elements |
    | `acceptance` | `implement` | writes the cases, from the claims |
    | `verify` | `build` | runs the cases |
 
@@ -128,8 +154,17 @@ Nothing says whether a change makes the checks more accurate or less.
    kept.** A sentence a person writes by hand, or one the cases agent says was
    built wrongly, goes through steps 2 to 4.
 
-   A claim marked *cannot be tested* is shown on the ticket's page and in the PR.
-   It is never dropped in silence.
+   **A claim marked *cannot be tested* does not stop the ticket.** It lands, and the
+   ticket's page and the PR list each such claim with its reason. Where no claim was
+   tested at all, they say *not accepted: nothing could be tested*, and never
+   *passed*.
+
+   **The claims and the cases are events.** The claims, with their quotations,
+   surfaces, abilities, names, questions and assumptions, are appended to the
+   attempt's stream when `design` has chosen them. The cases are appended when they
+   are committed, whole, at each round that changes them. The files in the ticket's
+   folder stay what `build` runs (0132 §1); the event is the record of what they
+   were. Today the log holds only the cases' path.
 
 4. **A doubt is asked about before any code is written.**
    - Only a doubt that changes an expected result is asked: two readings, two
@@ -149,24 +184,29 @@ Nothing says whether a change makes the checks more accurate or less.
    what the page does, not what the ticket asks.
    - *Agreed:* step 2 writes a table of the elements the ticket touches, with each
      one's name, what it is, and where it is. The agent that writes the design note,
-     the implementer and the cases agent all work from it.
+     the implementer and the cases agent all work from it. A name is the ticket's own
+     word where it has one. Where it has none, the name is only what we call the
+     element, and not a label the page must show.
    - *Matched:* at `build`, a step that needs one element first asks how many on
      the page fit.
 
    | How many fit | What happens |
    |---|---|
    | one | the step goes on |
-   | several | the description is unclear: it alone goes back, and the expected result may not change |
+   | several | evidence for `cases`: the description is unclear, and the cases agent may change it but not the expected result |
    | none, and the name is in the table | evidence for `code` |
    | none, and the name is not in the table | evidence for `cases` |
 
-   The last two are evidence for the judge of a red line and never its answer
-   (0108 §25), since the model may have missed the element. A count is outside
+   All three are evidence for the judge of a red line and never its answer (0108
+   §25), since the model may have missed an element or miscounted. The line goes back
+   the way any red line does. A count is outside
    this table: none or several is its answer.
 
 6. **The implementer sees neither the claims nor the cases.** It is given the table
    of names and the design note. The claims and the abilities chosen are in neither.
-   The implementer builds to the ticket, not to its exam.
+   The implementer builds to the ticket, not to its exam. The claims are on the
+   attempt's stream (§3) and not in the worktree. After a red, the fixer is given the
+   failing lines, as today (0132 §7).
 
 7. **Checking and writing are measured apart.**
    - *Checking:* given a page and a step, is the answer right?
@@ -206,18 +246,22 @@ Nothing says whether a change makes the checks more accurate or less.
 A command line or a phone; showing the cases agent the page as it was before the
 change, which would start the old application once more for each ticket and is
 looked at again if agreed names are not enough; appearance that can fail a ticket;
-writing tickets on the board (0.19).
+writing tickets on the board (0.19); posting the claims or the cases as a comment on
+the ticket, which would follow the events of §3 and changes nothing here.
 
 ## Order of work
 
 1. Acceptance is taken out of this repository's recipe.
 2. The list of abilities, with every entry off.
 3. The eval runner, and the layout eval.
-4. What an ordinary case needs: actions, the seed's params, text on the page.
-5. The table of names, writing in four steps, asking early, and their evals.
-6. Acceptance goes back into the recipe, with the abilities that have passed.
-7. The rest, one at a time: values, counts, states, styles. Each is used by the next
+4. A cheap trial of the riskiest part: steps 1 and 2 of §3 run once on five tickets
+   that have landed, and a person reads the claims and the abilities chosen. If they
+   are not good enough, this ADR changes before more is built.
+5. What an ordinary case needs: actions, the seed's params, text on the page.
+6. The table of names, writing in four steps, asking early, and their evals.
+7. Acceptance goes back into the recipe, with the abilities that have passed.
+8. The rest, one at a time: values, counts, states, styles. Each is used by the next
    ticket once it passes.
-8. Appearance compared with people.
+9. Appearance compared with people.
 
 Tickets are opened for 2 and 3 only. The rest wait for the first score.
