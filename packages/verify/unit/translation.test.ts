@@ -233,6 +233,8 @@ function runResolved(cases: string, entries: StepEntry[], answers: ModelAnswer[]
     url: () => 'http://x/b',
     text: () => Effect.succeed(''),
     shown: () => Effect.succeed({ text: 'Due next week', href: '', state: false, aria: {} }),
+    seen: () => Effect.succeed({ left: 0, top: 0, right: 10, bottom: 10 }),
+    window: () => Effect.succeed({ width: 1280, height: 720 }),
     act: () => Effect.succeed(null),
     screenshot: () => Effect.succeed(new Uint8Array([1])),
     addCookies: () => Effect.void,

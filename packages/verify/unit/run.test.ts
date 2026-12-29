@@ -21,7 +21,7 @@ import {
   parseCases,
   runCases,
 } from '../src/index.ts'
-import type { AriaState } from '../src/ports.ts'
+import type { AriaState, Seen } from '../src/ports.ts'
 import { ACT_SYSTEM, EXTRACT_SYSTEM, resolveOpen } from '../src/run.ts'
 
 const SNAP = '- heading "Merged" [ref=e1]\n- link "PR 2" [ref=e2]\n- link "PR 1" [ref=e3]'
@@ -41,6 +41,10 @@ interface PageOpts {
   snapshot?: string
   /** One snapshot per call, in order (the last repeats); calls are counted in `snapshotCalls`. */
   snapshots?: string[]
+  /** Where each ref is (`seen`); a ref with no entry answers an error. */
+  places?: Record<string, Seen>
+  /** The window `window()` answers; default 1280×720. */
+  window?: { width: number; height: number }
 }
 
 function fakePage(opts: PageOpts = {}) {
@@ -82,6 +86,12 @@ function fakePage(opts: PageOpts = {}) {
             aria: el.aria === undefined ? {} : el.aria,
           })
     },
+    seen: (ref) => {
+      log.push(`seen ${ref}`)
+      const at = opts.places?.[ref]
+      return at === undefined ? Effect.fail(new PageError({ message: 'no such element' })) : Effect.succeed(at)
+    },
+    window: () => Effect.succeed(opts.window ?? { width: 1280, height: 720 }),
     act: (ref, action, value) => {
       log.push(`act ${action} ${ref} ${value}`)
       return opts.actFails === undefined ? Effect.succeed(null) : Effect.fail(new PageError({ message: opts.actFails }))
@@ -501,6 +511,125 @@ describe('check:', () => {
     const addr = await run('## a\n- check: the address contains "demo"', { answers: [u] })
     expect(addr.prompts[0]).toContain('Page address:')
     expect(EXTRACT_SYSTEM).toContain('Only when the description names the address or the URL')
+  })
+
+  describe('align and same space (#1988)', () => {
+    const SNAPSHOT = '- link "Logo" [ref=e1]\n- heading "Title" [ref=e2]\n- main "Content" [ref=e3]'
+    const named = (a: string | null, b: string | null = null, reason = '') => answer({ a, b, reason })
+    const rect = (left: number, top = 0, width = 100, height = 20) => ({
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+    })
+    const alignCase = '## a\n- do: open /x\n- check: align left of the title and the logo'
+    const spaceIn = (b: string) => `## a\n- do: open /x\n- check: same space left and right of the content in ${b}`
+    const places = (e2: number, e1 = 16) => ({ e1: rect(e1), e2: rect(e2) })
+
+    it('passes within 1 px, reads each element once and asks one question that names both', async () => {
+      const r = await run(alignCase, {
+        page: { snapshot: SNAPSHOT, places: places(17) },
+        answers: [named('e2', 'e1')],
+      })
+      expect(r.summary.results[0]!.steps[1]).toMatchObject({ status: 'passed', message: null })
+      expect(r.asks).toHaveLength(1)
+      expect(r.log.filter((l) => l.startsWith('seen'))).toEqual(['seen e2', 'seen e1'])
+      expect(r.prompts[0]).toContain('Description A: the title')
+      expect(r.prompts[0]).toContain('Description B: the logo')
+    })
+    it('is red at 2 px, with both numbers and both elements’ own lines', async () => {
+      const r = await run(alignCase, { page: { snapshot: SNAPSHOT, places: places(18) }, answers: [named('e2', 'e1')] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toBe('left of "the title" is 18, left of "the logo" is 16')
+      expect(step.readFrom).toContain('heading "Title"')
+      expect(step.readFrom).toContain('link "Logo"')
+    })
+    it('never shows the model the edge, a number or a pixel', async () => {
+      const r = await run(alignCase, { page: { snapshot: SNAPSHOT, places: places(18) }, answers: [named('e2', 'e1')] })
+      expect(r.prompts[0]).not.toMatch(/\bleft of\b|\d+ ?px/)
+    })
+    it('the same element for both fails the try, asks again, and is never a pass', async () => {
+      const r = await run(alignCase, {
+        page: { snapshot: SNAPSHOT, places: places(16) },
+        answers: [named('e2', 'e2'), named('e2', 'e2')],
+      })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toBe('the model named ref e2 for both "the title" and "the logo"')
+      expect(r.asks).toHaveLength(2)
+      expect(r.log.some((l) => l.startsWith('seen'))).toBe(false)
+    })
+    it('a second try can find them', async () => {
+      const r = await run(alignCase, {
+        page: { snapshot: SNAPSHOT, places: places(16) },
+        answers: [named('e2', 'e2'), named('e2', 'e1')],
+      })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+    })
+    it('an element not found, or a ref not in the snapshot, is two tries and then red', async () => {
+      const missing = await run(alignCase, {
+        page: { snapshot: SNAPSHOT },
+        answers: [named('e2', null, 'no logo'), named('e2', null, 'no logo')],
+      })
+      expect(missing.summary.results[0]!.steps[1]!.message).toContain('not found: no logo')
+      expect(missing.summary.results[0]!.steps[1]!.message).toContain('(a title, a label)')
+      expect(missing.asks).toHaveLength(2)
+      const stray = await run(alignCase, {
+        page: { snapshot: SNAPSHOT },
+        answers: [named('e2', 'e99'), named('e2', 'e99')],
+      })
+      expect(stray.summary.results[0]!.steps[1]!.message).toBe('ref e99 is not in the snapshot')
+    })
+    it('a hidden element is red at once, naming its description and ref, with no second try', async () => {
+      const r = await run(alignCase, {
+        page: { snapshot: SNAPSHOT, places: { e1: rect(16), e2: { hidden: true } } },
+        answers: [named('e2', 'e1')],
+      })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('"the title" (ref e2) is hidden')
+      expect(r.asks).toHaveLength(1)
+    })
+    it('a read that errors fails the try', async () => {
+      const r = await run(alignCase, { page: { snapshot: SNAPSHOT }, answers: [named('e2', 'e1'), named('e2', 'e1')] })
+      expect(r.summary.results[0]!.steps[1]!.message).toBe('ref e2: no such element')
+      expect(r.asks).toHaveLength(2)
+    })
+    it('the model did not answer: two tries, then red', async () => {
+      const r = await run(alignCase, { page: { snapshot: SNAPSHOT }, answers: [none, none] })
+      expect(r.summary.results[0]!.steps[1]!.message).toContain('the model did not answer')
+    })
+
+    it('same space in an element compares the gaps to its box', async () => {
+      const places = { e3: rect(16, 0, 368), e1: rect(0, 0, 400) }
+      const r = await run(spaceIn('the bar'), { page: { snapshot: SNAPSHOT, places }, answers: [named('e3', 'e1')] })
+      expect(r.summary.results[0]!.steps[1]!).toMatchObject({ status: 'passed' })
+      const red = await run(spaceIn('the bar'), {
+        page: { snapshot: SNAPSHOT, places: { e3: rect(16, 0, 353), e1: rect(0, 0, 400) } },
+        answers: [named('e3', 'e1')],
+      })
+      expect(red.summary.results[0]!.steps[1]!.message).toContain('left 16, right 31')
+    })
+    it('in the window it asks for A alone and measures from the width without the scrollbar', async () => {
+      const content = { e3: rect(16, 0, 1265 - 32) }
+      const r = await run(spaceIn('the window'), {
+        page: { snapshot: SNAPSHOT, places: content, window: { width: 1265, height: 700 } },
+        answers: [named('e3')],
+      })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+      expect(r.prompts[0]).not.toContain('Description B')
+      expect(r.log.filter((l) => l.startsWith('seen'))).toEqual(['seen e3'])
+      const crooked = await run(spaceIn('the window'), {
+        page: { snapshot: SNAPSHOT, places: content, window: { width: 1280, height: 700 } },
+        answers: [named('e3')],
+      })
+      expect(crooked.summary.results[0]!.steps[1]!.message).toContain('left 16, right 31')
+    })
+    it('a step is named by its line', async () => {
+      const r = await run(spaceIn('the window'), { page: { snapshot: SNAPSHOT }, answers: [named(null)] })
+      expect(r.summary.results[0]!.steps[1]!.name).toBe('check: same space left and right of the content in the window')
+    })
   })
 
   describe('count =', () => {

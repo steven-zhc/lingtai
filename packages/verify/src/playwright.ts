@@ -12,7 +12,7 @@ import { stateDir } from '@lingtai/env'
 import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
-import { type AriaState, type Browser, type Page, PageError } from './ports.ts'
+import { type AriaState, type Browser, type Page, PageError, type Seen } from './ports.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
 
 type Pw = typeof import('playwright-core')
@@ -97,6 +97,59 @@ const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts>
         text: el.textContent ?? '',
         aria: aria as unknown as ElementFacts['aria'],
       }
+    },
+    undefined,
+    { timeout: 2000 },
+  )
+
+/**
+ * Where an element is, as a person sees it (`align`, `same space`, #1988); self-contained, because Playwright serialises it.
+ * Never `locator.boundingBox()`: that is the border box, and a heading's box is as wide as its parent with its padding
+ * inside, so boxes alone pass a crooked page and fail a straight one. An element that draws something itself (a
+ * background, a border, or a replaced element) is its box; any other is the rectangle of its contents, which is the union
+ * of its text's line boxes and its children's boxes, padding left out. A contents range with no size falls back to the box.
+ */
+const seenOf = (loc: ReturnType<PwPage['locator']>): Promise<Seen> =>
+  loc.evaluate(
+    (el) => {
+      type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number }
+      // No DOM lib here: the element and the window are typed by the fields read.
+      const e = el as unknown as {
+        tagName: string
+        ownerDocument: { createRange(): { selectNodeContents(n: unknown): void; getBoundingClientRect(): Box } }
+        getBoundingClientRect(): Box
+        checkVisibility?: (o?: { visibilityProperty?: boolean; contentVisibilityAuto?: boolean }) => boolean
+      }
+      const style = (
+        globalThis as unknown as { getComputedStyle(n: unknown): Record<string, string> }
+      ).getComputedStyle(el)
+      const box = e.getBoundingClientRect()
+      if (
+        box.width === 0 ||
+        box.height === 0 ||
+        (e.checkVisibility !== undefined &&
+          !e.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true }))
+      )
+        return { hidden: true as const }
+      const replaced = ['img', 'svg', 'video', 'canvas', 'input', 'select', 'textarea', 'button', 'iframe']
+      const clear = /^(transparent|rgba?\([^)]*[,/]\s*0(\.0+)?\s*\))$/
+      const draws =
+        replaced.includes(e.tagName.toLowerCase()) ||
+        !clear.test(style['backgroundColor'] ?? 'transparent') ||
+        (style['backgroundImage'] ?? 'none') !== 'none' ||
+        ['Top', 'Right', 'Bottom', 'Left'].some(
+          (side) =>
+            parseFloat(style[`border${side}Width`] ?? '0') > 0 &&
+            !['none', 'hidden'].includes(style[`border${side}Style`] ?? 'none'),
+        )
+      let r = box
+      if (!draws) {
+        const range = e.ownerDocument.createRange()
+        range.selectNodeContents(el)
+        const inside = range.getBoundingClientRect()
+        if (inside.width > 0 || inside.height > 0) r = inside
+      }
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
     },
     undefined,
     { timeout: 2000 },
@@ -314,6 +367,14 @@ function adapt(first: PwPage): Page {
         const { text, state, aria } = shownOf(facts)
         return { text: norm(text), href: href ?? '', state, aria }
       }),
+    seen: (ref) => pw(() => seenOf(locate(ref))),
+    // `clientWidth` leaves out the scrollbar, where `innerWidth` includes it: a long page's right-hand space is not off by it.
+    window: () =>
+      pw(() =>
+        page.evaluate<{ width: number; height: number }>(
+          '({ width: document.documentElement.clientWidth, height: document.documentElement.clientHeight })',
+        ),
+      ),
     act: (ref, action, value) =>
       Effect.gen(function* () {
         if (action === 'tab') {
