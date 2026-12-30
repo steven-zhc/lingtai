@@ -122,6 +122,13 @@ Nothing says whether a change makes the checks more accurate or less.
    One that passed and later fails its eval stays on until a person turns it off or
    makes it record-only. **Nothing lowers it by itself.**
 
+   **The list keeps what an entry passed with: the prompt's version and the model's
+   full name.** Where either is now another, the entry is *not measured since it
+   changed*. The list, `lingtai doctor` and the eval's summary say so, and a person
+   decides whether to run the eval again or turn it off. A step's model is named in
+   full for this, and not by an alias such as `haiku`, which moves to a new model with
+   no change here.
+
    Until the list has what an ordinary case needs (open a page, make its data, click
    and type, read the page's text), this repository's recipe declares no acceptance.
    No case is written, none runs, and a person looks at a page that changed. Its
@@ -209,6 +216,16 @@ Nothing says whether a change makes the checks more accurate or less.
    **The small model's translation is removed when this lands, with no old path
    kept.** A sentence a person writes by hand, or one the cases agent says was
    built wrongly, goes through steps 2 to 4.
+
+   **A new attempt keeps the claims it can.** Where the ticket's text and the list's
+   entries are what they were, the last attempt's claims, abilities and names are used
+   again and no model is asked. In the trial two runs on one ticket did not list the
+   same claims, so listing them again would move the target. A changed ticket, an answer
+   written on it included, or a changed list is read from the start.
+
+   **Where the claims cannot be listed, the ticket goes on.** After the second failure of
+   a call at `design`, no case is written, and the ticket's page and the PR say *not
+   accepted: the claims could not be listed*, with the reason.
 
    **A claim marked *cannot be tested* does not stop the ticket.** It lands, and the
    ticket's page and the PR list each such claim with its reason. Where no claim was
@@ -353,10 +370,13 @@ the ticket, which would follow the events of §3 and changes nothing here.
    that have landed, and a person reads the claims and the abilities chosen. If they
    are not good enough, this ADR changes before more is built. Done (*The trial*).
 5. What an ordinary case needs: actions, the seed's params, text on the page.
-6. The table of names, writing in four steps, asking early, and their evals.
+6. Writing in four steps, as functions with their own evals, and nothing in the pipeline
+   calls them until they have passed. Then the one `verify:` block, the `claims` plugin,
+   asking early, the names, and the translation taken out.
 7. Acceptance goes back into the recipe, with the abilities that have passed.
 8. The rest, one at a time: values, counts, states, styles. Each is used by the next
    ticket once it passes.
 9. Appearance compared with people.
 
-Tickets are opened for 2 and 3 only. The rest wait for the first score.
+Tickets are opened for 2 and 3, and for the marks on a screenshot (§2), which come with
+the first ability. The rest wait for the first score.
