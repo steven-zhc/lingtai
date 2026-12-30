@@ -89,22 +89,27 @@ describe('a red, then not tested (#2001)', () => {
     expect(result.evidence).toContain('left of "the title" is 40')
   })
 
-  it('is matched by the use case’s place, never its title', async () => {
+  it('is matched by the use case’s place, never its title: a red twin that is untested stands', async () => {
     const at = (uc: VerifyUseCaseRead, line: number): VerifyUseCaseRead => ({ ...uc, line })
+    const green: VerifyStepRead = { ...redStep, status: 'passed', message: null }
     const { action, asked } = build([
-      read(
-        at(useCase('failed', [open, redStep], 'same'), 3),
-        at(useCase('passed', [open, { ...redStep, status: 'passed' }], 'same'), 8),
-      ),
-      read(
-        at(useCase('passed', [open, { ...redStep, status: 'passed' }], 'same'), 3),
-        at(useCase('passed', [open, untested], 'same'), 8),
-      ),
+      read(at(useCase('passed', [open, green], 'same'), 3), at(useCase('failed', [open, redStep], 'same'), 8)),
+      read(at(useCase('passed', [open, green], 'same'), 3), at(useCase('passed', [open, untested], 'same'), 8)),
     ])
     const result = await Effect.runPromise(action.run(context()))
-    // The red use case is the first, and the first of the rerun has nothing untested: the flaky question is asked.
+    expect(asked).toHaveLength(0)
+    expect(result.verdict).toBe('failed')
+  })
+
+  it('a red twin whose own place is green on the rerun, beside an untested twin, is a flake question', async () => {
+    const at = (uc: VerifyUseCaseRead, line: number): VerifyUseCaseRead => ({ ...uc, line })
+    const green: VerifyStepRead = { ...redStep, status: 'passed', message: null }
+    const { action, asked } = build([
+      read(at(useCase('failed', [open, redStep], 'same'), 3), at(useCase('passed', [open, green], 'same'), 8)),
+      read(at(useCase('passed', [open, green], 'same'), 3), at(useCase('passed', [open, untested], 'same'), 8)),
+    ])
+    await Effect.runPromise(action.run(context()))
     expect(asked).toHaveLength(1)
-    expect(result.verdict).toBe('passed')
   })
 
   it('red then plainly green still asks the flaky question', async () => {

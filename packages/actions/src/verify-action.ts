@@ -298,7 +298,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           // Keyed by the use case's place in the run, never its title: two use cases may share one.
           const hits = new Map<number, BlockedLine[]>()
           const keys = caseKeysOf(useCases)
-          const red: (VerifyUseCaseRead & { caseKey: string })[] = []
+          const red: (VerifyUseCaseRead & { caseKey: string; index: number })[] = []
           for (const [i, u] of useCases.entries()) {
             if (u.status !== 'failed') continue
             const failing = u.steps.filter((st) => st.status === 'failed')
@@ -326,6 +326,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               ...u,
               steps: u.steps.map((st) => (held.includes(st) ? { ...st, status: 'skipped' as const } : st)),
               caseKey: keys[i]!,
+              index: i,
             })
           }
           return { hits, red }
@@ -545,7 +546,8 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         // turn green, and nobody is asked whether it is flaky. Matched by the use case's place and the step's, never by title.
         const secondKeys = caseKeysOf(second.useCases)
         for (const r of redFirst) {
-          const there = second.useCases[secondKeys.indexOf(r.caseKey)]
+          // The same place in the rerun, and only if what stands there is the same case: identical twins share a key.
+          const there = secondKeys[r.index] === r.caseKey ? second.useCases[r.index] : undefined
           if (there === undefined) continue
           for (const [k, st] of r.steps.entries()) {
             const again = there.steps[k]

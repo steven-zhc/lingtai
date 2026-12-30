@@ -29,7 +29,7 @@ In `placeValue`, call `page.unstyled()` once, **before** `for (let tries = 1; â€
 
 Put the check between `if (redSecond.length > 0)` and the flaky question (`verify-action.ts:542-548`).
 
-Match lines by place, never by title. `splitOf` already uses that rule (`verify-action.ts:296`: *"Keyed by the use case's place in the run, never its title"*). For each `r` in `redFirst`, take each step `r.steps[k]` with status `failed`. Find the use case in `second.useCases` whose `caseKeysOf(second.useCases)` key equals `r.caseKey`, and look at its `steps[k]`. If **any** such step has `notTested`, return the first run's red without calling `deps.flaky`. Use the same shape as the branch where the flaky answer refused (`verify-action.ts:549-562`):
+Match lines by place, never by title. `splitOf` already uses that rule (`verify-action.ts:296`: *"Keyed by the use case's place in the run, never its title"*). For each `r` in `redFirst`, take each step `r.steps[k]` with status `failed`. Take the use case at the same index in `second.useCases` (a red entry carries its `index`; `caseKeysOf` hashes words without position, so identical twins share a key and a key lookup would find the first twin), only if its key equals `r.caseKey`, and look at its `steps[k]`. If **any** such step has `notTested`, return the first run's red without calling `deps.flaky`. Use the same shape as the branch where the flaky answer refused (`verify-action.ts:549-562`):
 
 ```
 red, then not tested on the rerun: <step>: <reason>
