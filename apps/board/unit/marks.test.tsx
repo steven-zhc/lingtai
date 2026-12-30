@@ -222,7 +222,7 @@ describe('the drawing (#1999)', () => {
     expect(d.labels.map((l) => l.text)).toEqual(['100 px', '440 px'])
     expect(d.lines).toHaveLength(2)
     const noWithin = drawingOf({ ...space, compared: { ...space.compared!, within: null } as never })
-    expect(noWithin.labels).toEqual([])
+    expect(noWithin.labels.map((l) => l.text)).toEqual(['card'])
   })
   it('labels a lone action box with its element, and gives labels a background that follows the theme', () => {
     const a = MARK_FILES['uc4-before-marks-attachment.json'] as StepMarks
