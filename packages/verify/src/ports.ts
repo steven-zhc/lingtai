@@ -5,10 +5,10 @@
 import { Data, type Effect } from 'effect'
 
 /** The cheap, fast model `do:` and `check:` use. The recipe key that overrides it arrives with #1644. */
-export const STEP_MODEL = 'haiku'
+export const STEP_MODEL = 'claude-haiku-5-5'
 
 /** The stronger model `look:` uses: 022's judge was Sonnet. */
-export const LOOK_MODEL = 'sonnet'
+export const LOOK_MODEL = 'claude-sonnet-5-6'
 
 export type JsonSchema = Record<string, unknown>
 
