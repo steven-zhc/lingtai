@@ -1,0 +1,9 @@
+{
+  "step": "check: align left of the heading \"Add retry to the importer\" and the status icon",
+  "expect": "pass",
+  "a": "heading \"Add retry to the importer\"",
+  "b": "img \"Status\"",
+  "from": "apps/board/src/app/object-title.tsx",
+  "heldOut": true,
+  "why": "the heading's text starts at 40 px, where the status icon does, whatever its padding"
+}

@@ -1,0 +1,9 @@
+{
+  "step": "check: align right of the button \"Hold\" in the Held section and the heading \"Held\"",
+  "expect": "fail",
+  "a": "button \"Hold\" #2",
+  "b": "heading \"Held\"",
+  "from": "apps/board/src/app/ticket-panels.tsx",
+  "heldOut": true,
+  "why": "the button \"Hold\" in the Held section ends 8 px right of the heading, while the one in the Waiting section ends at it"
+}

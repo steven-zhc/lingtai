@@ -1,0 +1,9 @@
+{
+  "step": "check: same space left and right of the spend meter in the region \"Footer\"",
+  "expect": "fail",
+  "a": "img \"Spend meter\"",
+  "b": "region \"Footer\"",
+  "from": "apps/board/src/app/footer.tsx",
+  "heldOut": true,
+  "why": "the meter has 4 px more space on its left than on its right inside the footer"
+}
