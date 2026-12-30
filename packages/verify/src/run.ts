@@ -394,6 +394,7 @@ function runSteps(
           signal: deps.signal,
           callId: `verify:${deps.runStamp}:${uc.line}:${callTag}`,
           ...(read === undefined ? {} : { read }),
+          misfit: 'end',
         })
         const t1 = yield* Clock.currentTimeMillis
         yield* deps.spent({
@@ -419,9 +420,10 @@ function runSteps(
     const shoot = (
       tag: string,
       question: string,
+      again: (spentSoFar: number) => boolean,
     ): Effect.Effect<
       | { failed: string; screenshot: Uint8Array | null; where?: { path: string | null; source: string | null } }
-      | { where: { path: string; source: string }; got: ModelAnswer }
+      | { where: { path: string; source: string }; got: ModelAnswer; costUsd: number }
     > =>
       Effect.gen(function* () {
         const shot = yield* page.screenshot().pipe(Effect.result)
@@ -432,8 +434,15 @@ function runSteps(
           return { failed: `no screenshot: ${stashed.failure.message}`, screenshot: shot.success }
         }
         const where = { path: stashed.success.path, source: stashed.success.source }
-        const got = yield* call(lookPrompt({ question, path: where.path }), JUDGE_SCHEMA, tag, LOOK_MODEL, where.path)
-        return { where, got }
+        const prompt = lookPrompt({ question, path: where.path })
+        let got = yield* call(prompt, JUDGE_SCHEMA, tag, LOOK_MODEL, where.path)
+        let costUsd = got.costUsd ?? 0
+        // An answer that did not fit ends the call; asked once more, from the start, on the same screenshot.
+        if (got.answer === null && got.misfit === true && again(costUsd)) {
+          got = yield* call(prompt, JUDGE_SCHEMA, `${tag}:2`, LOOK_MODEL, where.path)
+          costUsd += got.costUsd ?? 0
+        }
+        return { where, got, costUsd }
       })
 
     /**
@@ -462,7 +471,7 @@ function runSteps(
           },
         })
         const none = { path: null, source: null }
-        const taken = yield* shoot(`${callLine(step)}:look`, step.question)
+        const taken = yield* shoot(`${callLine(step)}:look`, step.question, () => !deps.signal.aborted)
         if ('failed' in taken) return invalid(taken.failed, taken.screenshot, taken.where ?? none, null)
         const { where, got } = taken
         if (deps.signal.aborted) return { done: broken('interrupted'), screenshot: null }
@@ -515,7 +524,14 @@ function runSteps(
               const went = yield* page.goto(url).pipe(Effect.result)
               if (went._tag === 'Failure') return broken(`taken-when: ${went.failure.message}`)
               state.reached = true
-              const asked = yield* shoot(`${callLine(step)}:taken`, takenWhen.description)
+              const asked = yield* shoot(
+                `${callLine(step)}:taken`,
+                takenWhen.description,
+                (spentSoFar) =>
+                  !deps.signal.aborted &&
+                  takenWhen.now() < takenWhen.deadline &&
+                  takenWhen.usd + spentSoFar < takenWhen.maxUsd,
+              )
               if ('failed' in asked) return broken(`taken-when: ${asked.failed}`)
               if (deps.signal.aborted) return broken('interrupted')
               const judged = asLook(asked.got.answer)
@@ -530,7 +546,7 @@ function runSteps(
                       : `answer outside the schema: ${JSON.stringify(asked.got.answer).slice(0, 200)}`
                 return broken(`taken-when "${takenWhen.description}" could not be checked: ${why}`)
               }
-              const usd = takenWhen.usd + (asked.got.costUsd ?? 0)
+              const usd = takenWhen.usd + asked.costUsd
               if (usd >= takenWhen.maxUsd) return notTaken(`$${takenWhen.maxUsd.toFixed(2)}`)
               if (takenWhen.now() >= takenWhen.deadline) return notTaken(takenWhen.timeoutLabel)
               if (judged.verdict === 'NO') {

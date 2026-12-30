@@ -552,3 +552,39 @@ describe('the params call is given the given: lines before it (#1963)', () => {
     expect(h.calls.filter((c) => c.command.startsWith('make'))).toHaveLength(0)
   })
 })
+
+describe('the params call ends at a misfit and is asked once more (#2002)', () => {
+  const misfit: ModelAnswer = { answer: null, costUsd: null, failure: 'no-structured-answer: ended', misfit: true }
+  const good: ModelAnswer = { answer: { ticket: { title: 'Foundation' } }, costUsd: 0.01, failure: null }
+  const conflict: ModelAnswer = { answer: { ticket: { title: 'Foundation', both: 'x' } }, costUsd: 0.01, failure: null }
+  const go = async (replies: ModelAnswer[]) => {
+    const seen: { callId: string; misfit?: string }[] = []
+    const h = harness((command) => ({ stdout: command.startsWith('make') ? made() : taken(true) }), {
+      model: {
+        ask: (q) =>
+          Effect.sync((): ModelAnswer => {
+            seen.push({ callId: q.callId, ...(q.misfit === undefined ? {} : { misfit: q.misfit }) })
+            return replies.shift() ?? good
+          }),
+      },
+    })
+    const r = await Effect.runPromise(h.port('ticket', 'a ticket called Foundation', undefined).pipe(Effect.result))
+    return { r, seen, spent: h.spent }
+  }
+  it('asks to end, and goes on with the second answer, each call given to spent', async () => {
+    const { r, seen, spent } = await go([misfit, good])
+    expect(r._tag).toBe('Success')
+    expect(seen.map((s) => s.callId)).toEqual(['verify:stamp:seed:1:params', 'verify:stamp:seed:1:2:params'])
+    expect(seen.every((s) => s.misfit === 'end')).toBe(true)
+    expect(spent).toHaveLength(2)
+  })
+  it('two misfits end as no answer, and any other failure is not asked again', async () => {
+    const two = await go([misfit, misfit, good])
+    expect(two.seen).toHaveLength(2)
+    expect(two.r._tag).toBe('Failure')
+    const mixed = await go([misfit, conflict, good])
+    expect(mixed.seen).toHaveLength(2)
+    const other = await go([{ answer: null, costUsd: 0, failure: 'timeout' }, good])
+    expect(other.seen).toHaveLength(1)
+  })
+})
