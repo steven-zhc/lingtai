@@ -18,7 +18,17 @@ type El = {
 }
 type Win = {
   document: { documentElement: El & { clientWidth: number; clientHeight: number }; body: El | null }
-  getComputedStyle(e: El): { overflowX: string; overflowY: string }
+  getComputedStyle(e: El): {
+    overflowX: string
+    overflowY: string
+    position: string
+    transform: string
+    filter: string
+    perspective: string
+    contain: string
+    willChange: string
+    backdropFilter: string
+  }
   scrollX: number
   scrollY: number
   devicePixelRatio: number
@@ -45,15 +55,29 @@ export interface Placed {
 export const PREPARE = (els: El[]): Placed => {
   const w = globalThis as unknown as Win
   const doc = w.document.documentElement
-  // An ancestor that clips, and on which axes. The body is one only when the root's overflow is not visible: otherwise its
-  // overflow went to the viewport and the window is what scrolls.
+  // The ancestors whose overflow clips `e`: those of its containing-block chain, not of its DOM parents. A fixed element
+  // escapes every overflow up to an ancestor that makes a containing block for fixed ones (a transform, a filter, ...); an
+  // absolute one escapes those that are not positioned. The body is one only when the root's overflow is not visible:
+  // otherwise its overflow went to the viewport and the window is what scrolls.
   const root = w.getComputedStyle(doc)
   const bodyOwn = !(root.overflowX === 'visible' && root.overflowY === 'visible')
   const scrollers = (e: El): { el: El; x: boolean; y: boolean }[] => {
     const out: { el: El; x: boolean; y: boolean }[] = []
+    let cur = e
     for (let p = e.parentElement; p !== null && p !== doc; p = p.parentElement) {
-      if (p === w.document.body && !bodyOwn) continue
       const s = w.getComputedStyle(p)
+      const fixedBlock =
+        s.transform !== 'none' ||
+        s.filter !== 'none' ||
+        s.perspective !== 'none' ||
+        s.backdropFilter !== 'none' ||
+        /paint|layout|strict|content/.test(s.contain) ||
+        /transform|perspective|filter/.test(s.willChange)
+      const pos = w.getComputedStyle(cur).position
+      if (pos === 'fixed' && !fixedBlock) continue
+      if (pos === 'absolute' && s.position === 'static' && !fixedBlock) continue
+      cur = p
+      if (p === w.document.body && !bodyOwn) continue
       const x = /auto|scroll|hidden|overlay|clip/.test(s.overflowX)
       const y = /auto|scroll|hidden|overlay|clip/.test(s.overflowY)
       if (x || y) out.push({ el: p, x, y })
@@ -118,14 +142,36 @@ export const CLIP = (arg: { el: El; inWindow: boolean }): Box | null => {
   let c: Box = arg.inWindow
     ? { left: 0, top: 0, right: doc.clientWidth, bottom: doc.clientHeight }
     : { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }
+  // The ancestors whose overflow clips `e`: those of its containing-block chain, not of its DOM parents. A fixed element
+  // escapes every overflow up to an ancestor that makes a containing block for fixed ones (a transform, a filter, ...); an
+  // absolute one escapes those that are not positioned. The body is one only when the root's overflow is not visible:
+  // otherwise its overflow went to the viewport and the window is what scrolls.
   const root = w.getComputedStyle(doc)
   const bodyOwn = !(root.overflowX === 'visible' && root.overflowY === 'visible')
-  for (let p = arg.el.parentElement; p !== null && p !== doc; p = p.parentElement) {
-    if (p === w.document.body && !bodyOwn) continue
-    const s = w.getComputedStyle(p)
-    const x = /auto|scroll|hidden|overlay|clip/.test(s.overflowX)
-    const y = /auto|scroll|hidden|overlay|clip/.test(s.overflowY)
-    if (!x && !y) continue
+  const scrollers = (e: El): { el: El; x: boolean; y: boolean }[] => {
+    const out: { el: El; x: boolean; y: boolean }[] = []
+    let cur = e
+    for (let p = e.parentElement; p !== null && p !== doc; p = p.parentElement) {
+      const s = w.getComputedStyle(p)
+      const fixedBlock =
+        s.transform !== 'none' ||
+        s.filter !== 'none' ||
+        s.perspective !== 'none' ||
+        s.backdropFilter !== 'none' ||
+        /paint|layout|strict|content/.test(s.contain) ||
+        /transform|perspective|filter/.test(s.willChange)
+      const pos = w.getComputedStyle(cur).position
+      if (pos === 'fixed' && !fixedBlock) continue
+      if (pos === 'absolute' && s.position === 'static' && !fixedBlock) continue
+      cur = p
+      if (p === w.document.body && !bodyOwn) continue
+      const x = /auto|scroll|hidden|overlay|clip/.test(s.overflowX)
+      const y = /auto|scroll|hidden|overlay|clip/.test(s.overflowY)
+      if (x || y) out.push({ el: p, x, y })
+    }
+    return out
+  }
+  for (const { el: p, x, y } of scrollers(arg.el)) {
     const b = p.getBoundingClientRect()
     c = {
       left: x ? Math.max(c.left, b.left + p.clientLeft) : c.left,

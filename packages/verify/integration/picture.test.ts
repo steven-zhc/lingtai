@@ -14,14 +14,27 @@ import type { Page } from '../src/ports.ts'
 
 const chromiumInstalled = await Effect.runPromise(loadPlaywright.pipe(Effect.flatMap(isInstalled)))
 
-const HTML = `<!doctype html><title>p</title><style>
+/**
+ * The page counts every scroll it is asked for, by wrapping the calls that scroll, so a scroll that is undone before the
+ * next frame (and so fires no `scroll` event) is still seen. `start` is where the window is put on load: 0 is the page's own.
+ */
+const html = (start: number): string => `<!doctype html><title>p</title><style>
 body{margin:0} .gap{height:2400px} h2{margin:0;height:40px;width:300px;background:#cde}
 </style><h2 id="top">Top</h2><div class="gap"></div><h2 id="middle">Middle</h2><div class="gap"></div><h2 id="bottom">Bottom</h2>
 <h3 id="n" style="position:fixed;top:0;right:0;margin:0">Scrolls 0</h3>
 <script>
 var n = 0
-addEventListener('scroll', function () { n++; document.getElementById('n').textContent = 'Scrolls ' + n })
-addEventListener('load', function () { scrollTo(0, 100); setTimeout(function () { n = 0; document.getElementById('n').textContent = 'Scrolls 0' }, 300) })
+function bump () { n++; document.getElementById('n').textContent = 'Scrolls ' + n }
+var si = Element.prototype.scrollIntoView
+Element.prototype.scrollIntoView = function () { bump(); return si.apply(this, arguments) }
+var st = Element.prototype.scrollTo
+Element.prototype.scrollTo = function () { bump(); return st.apply(this, arguments) }
+var wt = window.scrollTo
+window.scrollTo = function () { bump(); return wt.apply(window, arguments) }
+addEventListener('load', function () {
+  ${start === 0 ? '' : `wt.call(window, 0, ${start});`}
+  setTimeout(function () { n = 0; document.getElementById('n').textContent = 'Scrolls 0' }, 300)
+})
 </script>`
 
 const refOf = (snapshot: string, name: string): string => {
@@ -36,8 +49,8 @@ const sizeOf = (png: Uint8Array) => {
   return { width: v.getUint32(16), height: v.getUint32(20) }
 }
 
-/** The PNG's pixels as [r, g, b] at (x, y), in device pixels: decoded here so a test sees the picture and not its header. */
-const pixelAt = (png: Uint8Array, x: number, y: number): [number, number, number] => {
+/** The PNG decoded once: its rows of bytes and bytes per pixel, in device pixels, so a test sees the picture and not its header. */
+const decode = (png: Uint8Array) => {
   const v = new DataView(png.buffer, png.byteOffset, png.byteLength)
   const width = v.getUint32(16)
   const height = v.getUint32(20)
@@ -67,26 +80,59 @@ const pixelAt = (png: Uint8Array, x: number, y: number): [number, number, number
     }
     rows.push(line)
   }
-  const row = rows[y]!
-  return [row[x * bpp]!, row[x * bpp + 1]!, row[x * bpp + 2]!]
+  return { width, height, bpp, rows }
 }
 
-/** Whether the picture, at the CSS pixel (x, y) and given the page's device pixel ratio, is the headings' colour #cde. */
-const isHeadingColour = (png: Uint8Array, ratio: number, x: number, y: number): boolean => {
-  const [r, g, b] = pixelAt(png, Math.floor(x * ratio), Math.floor(y * ratio))
-  return r === 0xcc && g === 0xdd && b === 0xee
+/** Whether the decoded picture has the headings' colour #cde at the device pixel (x, y). */
+const isHeading = (d: ReturnType<typeof decode>, x: number, y: number): boolean => {
+  const row = d.rows[y]
+  if (row === undefined || x < 0 || x >= d.width) return false
+  return row[x * d.bpp] === 0xcc && row[x * d.bpp + 1] === 0xdd && row[x * d.bpp + 2] === 0xee
+}
+
+/**
+ * The extent of the heading colour around the CSS point (x, y), in CSS pixels, found by walking the picture's pixels
+ * outwards in each direction: the rectangle the picture really has there, to compare with a box's edges.
+ */
+const painted = (png: Uint8Array, ratio: number, x: number, y: number) => {
+  const d = decode(png)
+  const px = Math.floor(x * ratio)
+  const py = Math.floor(y * ratio)
+  if (!isHeading(d, px, py)) return null
+  let l = px
+  while (isHeading(d, l - 1, py)) l--
+  let r = px
+  while (isHeading(d, r + 1, py)) r++
+  let t = py
+  while (isHeading(d, px, t - 1)) t--
+  let b = py
+  while (isHeading(d, px, b + 1)) b++
+  return { left: l / ratio, top: t / ratio, right: (r + 1) / ratio, bottom: (b + 1) / ratio }
+}
+
+/** A box's four edges are the painted rectangle's, to 1 CSS px. */
+const expectBoxIsPainted = (
+  png: Uint8Array,
+  ratio: number,
+  box: { left: number; top: number; right: number; bottom: number },
+) => {
+  const p = painted(png, ratio, (box.left + box.right) / 2, (box.top + box.bottom) / 2)
+  expect(p).not.toBeNull()
+  for (const k of ['left', 'top', 'right', 'bottom'] as const) {
+    expect(Math.abs(p![k] - box[k])).toBeLessThanOrEqual(1)
+  }
 }
 
 describe.skipIf(!chromiumInstalled)('Page.picture in a real browser', () => {
-  const inPage = <A>(body: (page: Page) => Effect.Effect<A, unknown>): Promise<A> =>
+  const inPage = <A>(body: (page: Page) => Effect.Effect<A, unknown>, doc: string = html(100)): Promise<A> =>
     Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const browser = yield* launchBrowser()
           const r = yield* browser.useCase('picture', (page) =>
             Effect.gen(function* () {
-              yield* page.goto(`data:text/html,${encodeURIComponent(HTML)}`)
-              // The page scrolls itself to y=100 on load and zeroes its counter after that.
+              yield* page.goto(`data:text/html,${encodeURIComponent(doc)}`)
+              // The page may scroll itself on load and zeroes its counter after that.
               yield* Effect.sleep('600 millis')
               return yield* body(page)
             }).pipe(Effect.orDie),
@@ -116,13 +162,28 @@ describe.skipIf(!chromiumInstalled)('Page.picture in a real browser', () => {
     expect(Math.abs(box!.bottom - r.win.height)).toBeLessThanOrEqual(1)
     expect(Math.abs(box!.bottom - box!.top - 40)).toBeLessThanOrEqual(1)
     expect(Math.abs(box!.right - box!.left - 300)).toBeLessThanOrEqual(1)
-    // The pixels: the heading's colour inside the box, and the page's white just above it.
+    // The pixels: the painted rectangle around the box's middle has the box's four edges, to 1 px.
     const ratio = sizeOf(r.pic.png).height / r.pic.height
-    const mid = { x: (box!.left + box!.right) / 2, y: (box!.top + box!.bottom) / 2 }
-    expect(isHeadingColour(r.pic.png, ratio, mid.x, mid.y)).toBe(true)
-    expect(isHeadingColour(r.pic.png, ratio, mid.x, box!.top - 5)).toBe(false)
+    expectBoxIsPainted(r.pic.png, ratio, box!)
     // Back exactly where it was (window at y=100), not at zero and not near it.
     expect('hidden' in r.before || 'hidden' in r.after).toBe(false)
+    expect(r.after).toEqual(r.before)
+  })
+
+  it.each([0, 100])('the window is put back where it was (y=%i), and the target is seen as before', async (start) => {
+    const r = await inPage(
+      (page) =>
+        Effect.gen(function* () {
+          const snapshot = yield* page.snapshot()
+          const bottom = refOf(snapshot, 'Bottom')
+          const top = refOf(snapshot, 'Top')
+          const before = [yield* page.seen(bottom), yield* page.seen(top)]
+          yield* page.picture([{ ref: bottom }])
+          const after = [yield* page.seen(bottom), yield* page.seen(top)]
+          return { before, after }
+        }),
+      html(start),
+    )
     expect(r.after).toEqual(r.before)
   })
 
@@ -130,15 +191,34 @@ describe.skipIf(!chromiumInstalled)('Page.picture in a real browser', () => {
     const r = await inPage((page) =>
       Effect.gen(function* () {
         const snapshot = yield* page.snapshot()
-        // The counter is fixed to the window's corner: wholly in view, so nothing may scroll.
+        // The counter is fixed to the window's corner: wholly in view, so no scroll call of any kind may be made,
+        // including one that is undone at once and fires no scroll event.
         const counter = refOf(snapshot, 'Scrolls \\d+')
         yield* page.picture([{ ref: counter }])
         yield* Effect.sleep('300 millis')
         return yield* page.snapshot()
       }),
     )
-    // No scroll event ran: an element wholly in view was left alone.
     expect(r).toContain('Scrolls 0')
+  })
+
+  it('a fixed button outside a scrolling body is still wholly in the window, and has a box', async () => {
+    const doc = `<!doctype html><title>f</title><style>html{overflow:hidden} body{margin:0;height:200px;overflow:auto}
+      button{position:fixed;top:300px;left:20px;width:120px;height:40px;background:#cde;border:0}</style>
+      <p>x</p><button id="b">Fixed</button>`
+    const r = await inPage(
+      (page) =>
+        Effect.gen(function* () {
+          const snapshot = yield* page.snapshot()
+          return yield* page.picture([{ ref: /button "Fixed"[^\n]*\[ref=([a-z0-9]+)\]/.exec(snapshot)![1]! }])
+        }),
+      doc,
+    )
+    const box = r.boxes[0]
+    expect(box).not.toBeNull()
+    expect(Math.abs(box!.top - 300)).toBeLessThanOrEqual(1)
+    expect(Math.abs(box!.bottom - 340)).toBeLessThanOrEqual(1)
+    expectBoxIsPainted(r.png, sizeOf(r.png).height / r.height, box!)
   })
 
   it('two elements further apart than a window give a whole-page picture, boxes at their place in the document', async () => {
@@ -156,11 +236,9 @@ describe.skipIf(!chromiumInstalled)('Page.picture in a real browser', () => {
     // The document is 40 + 2400 + 40 + 2400 + 40 tall: the last heading is at 4880.
     expect(Math.abs(r.pic.boxes[1]!.top - 4880)).toBeLessThanOrEqual(1)
     expect(Math.abs(r.pic.boxes[0]!.top)).toBeLessThanOrEqual(1)
-    // The pixels of the whole-page picture: the heading's colour in each box, in document coordinates.
+    // The pixels of the whole-page picture: each box is the painted rectangle, edge for edge, in document coordinates.
     const ratio = sizeOf(r.pic.png).height / r.pic.height
-    for (const b of r.pic.boxes) {
-      expect(isHeadingColour(r.pic.png, ratio, (b!.left + b!.right) / 2, (b!.top + b!.bottom) / 2)).toBe(true)
-    }
+    for (const b of r.pic.boxes) expectBoxIsPainted(r.pic.png, ratio, b!)
   })
 
   it('a ref that has gone has no box, and the picture is still taken', async () => {
