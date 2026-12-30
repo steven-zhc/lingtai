@@ -110,7 +110,14 @@ Nothing says whether a change makes the checks more accurate or less.
    - The rectangles are measured again with the picture, so that a mark is not beside
      what it marks. The verdict stays the one the check gave.
    - An element that was not found has no rectangle, and the picture says so in words.
-   - No model is asked for any of this.
+   - No model is asked for any of this. How it is drawn is
+     [the board's style](../design/the-board-style.md#a-steps-screenshot).
+
+   **A page whose stylesheet did not load is not checked for how it looks.** Layout,
+   order, style and appearance on it are *cannot be tested*, naming the stylesheet, and
+   not a failure. Many applications fetch one from another server: both LocalLibrary
+   examples fetch Bootstrap. This has not happened yet. In the saved traces of seven
+   LocalLibrary projects, every one of 127 requests for Bootstrap was answered.
 
    One that passed and later fails its eval stays on until a person turns it off or
    makes it record-only. **Nothing lowers it by itself.**
@@ -272,7 +279,8 @@ Nothing says whether a change makes the checks more accurate or less.
    alarms; for layout it is one case. *Element not found* is reported on its own.
 
    **The eval cases.** Some should pass and some should fail. Some are small pages
-   made for the purpose, and some are real pages that were saved. About a third are
+   made for the purpose, and some are real pages that were saved, each with its
+   stylesheets, so that an eval needs no other server. About a third are
    held out: not looked at while a prompt is being changed, and run at the end. Every
    miss found in real use is added.
 

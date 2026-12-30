@@ -205,6 +205,40 @@ are on `--accent-soft`, right-aligned; the agent's are under a 2px
 
 A block that has nothing to say is not drawn. An empty panel is never drawn.
 
+## A step's screenshot
+
+Agreed on a mock on 2026-12-29 and not built yet. What an ability gives to draw
+is [0134](../decisions/0134-cases-are-built-from-a-list-of-abilities.md) §2.
+
+**Open large**, over the dark cover, from top to bottom:
+
+- One line: a pill, *passed* on `--pass` or *failed* on `--fail`, then the result as
+  one sentence in `--fs-lg` (*The heading starts 6 px to the right of the logo.*). At
+  its right, a *Hide marks* button.
+- The screenshot with its marks. The file is never changed; the marks are a layer.
+- The step's sentence and its line number, `--fs-sm`.
+
+**The marks** are `--fail` on a failed step and `--pass` on a passed one. A passed step
+has them too, so that a person sees what was checked. Each has a 2px white edge, since
+the page under it may be any colour.
+
+| What was checked | Marks |
+|---|---|
+| layout | a 2px box round each element, a dashed line along each edge compared, a label with the difference |
+| layout, equal space | a box round the element, and each side's distance |
+| a value, a state, a style | a box, and a label beside it with what was expected and what was read |
+| a count, an order | a box round each, numbered as they stand on the page |
+| an action | a box round what was clicked or typed into, labelled |
+| an element not found | none, and no *Hide marks*; the sentence at the top says what was not found |
+
+- A difference under 8 px also gets a small enlarged view of the two edges beside it,
+  because two dashed lines that close look like one.
+- A label never covers the element it is about.
+
+**The thumbnail** is the part of the screenshot round the marks, not the whole window
+made small. It carries the boxes and no labels. Its caption is the result's sentence. An
+element that was not found has the top left of the window.
+
 ## The bar's icons
 
 The right rail carries icons without words, each with its sentence as tooltip
