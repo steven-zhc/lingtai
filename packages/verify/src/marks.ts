@@ -108,6 +108,8 @@ export const elementOf = (action: string, instruction: string, value: string): s
 /** `Clicked "the first book".`, `Typed "Dune" into "the title".`; a failed act: `Clicking "the first book" failed.` */
 export const saysAct = (action: string, instruction: string, value: string, failed: boolean): string => {
   const name = elementOf(action, instruction, value)
+  // The adapter presses Enter when the key is empty.
+  const key = value === '' ? 'Enter' : value
   if (failed) {
     const ing: Record<string, string> = {
       click: 'Clicking',
@@ -115,6 +117,8 @@ export const saysAct = (action: string, instruction: string, value: string, fail
       press: 'Pressing a key on',
       hover: 'Hovering over',
     }
+    if (action === 'fill') return `Typing "${value}" into "${name}" failed.`
+    if (action === 'press') return `Pressing "${key}" on "${name}" failed.`
     return `${ing[action] ?? 'Acting on'} "${name}" failed.`
   }
   switch (action) {
@@ -123,7 +127,7 @@ export const saysAct = (action: string, instruction: string, value: string, fail
     case 'fill':
       return `Typed "${value}" into "${name}".`
     case 'press':
-      return `Pressed "${value}" on "${name}".`
+      return `Pressed "${key}" on "${name}".`
     case 'hover':
       return `Hovered over "${name}".`
     default:

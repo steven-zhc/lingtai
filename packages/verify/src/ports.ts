@@ -232,8 +232,9 @@ export interface Page {
   /**
    * The picture of a check that named elements (#1998): scrolls to `targets` only when one is not wholly in the window,
    * measures each as `seen` does (`box` as the check asked), takes the picture (the whole page where they do not fit in
-   * one window) and puts every scroll position back. Called after the verdict is decided, never before: `same space … in
-   * the window` is measured against the window as it stood. `boxes` lines up with `targets`; an entry is null when the
+   * one window) and puts every scroll position back (unless `opts.restore` is false: then the page stays scrolled where the
+   * picture needed it, for the picture just before an act, #2003). A check's picture is taken after the verdict is decided:
+   * `same space … in the window` is measured against the window as it stood. `boxes` lines up with `targets`; an entry is null when the
    * element is gone, hidden or not visible in the picture. `window` is the window in the picture's coordinates.
    */
   picture(

@@ -101,6 +101,11 @@ describe('toAllure', () => {
     const plain = toAllure(outcome, 'e2e/a.md', () => `id${++m}`)
     const same = toAllure({ ...outcome, steps: outcome.steps.map((s) => ({ ...s })) }, 'e2e/a.md', () => `id${++k}`)
     expect(JSON.stringify(plain.result)).toBe(JSON.stringify(same.result))
+    expect(plain.result.steps[0]!.attachments).toEqual([
+      { name: 'screenshot', source: 'id1-attachment.png', type: 'image/png' },
+    ])
+    expect(plain.files.find((f) => f.name === 'id1-attachment.png')!.content).toEqual(new Uint8Array([3]))
+    expect(plain.result.steps[0]).toMatchObject({ name: 'do: open /x', status: 'passed' })
     expect(JSON.stringify(plain.result.steps)).not.toContain('"name":"before')
   })
   it('keeps one historyId per cases and use case, so repeated runs line up', () => {

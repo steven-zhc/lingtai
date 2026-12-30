@@ -50,7 +50,7 @@ addEventListener('load', function () {
 </script>`
 
 const refOf = (snapshot: string, name: string): string => {
-  const m = new RegExp(`heading "${name}"[^\\n]*\\[ref=([a-z0-9]+)\\]`).exec(snapshot)
+  const m = new RegExp(`(?:heading|button) "${name}"[^\\n]*\\[ref=([a-z0-9]+)\\]`).exec(snapshot)
   if (m === null) throw new Error(`no ${name} in ${snapshot}`)
   return m[1]!
 }
@@ -192,15 +192,19 @@ describe.skipIf(!chromiumInstalled)('Page.picture in a real browser', () => {
           const go = refOf(snapshot, 'Remove me')
           const pic = yield* page.picture([{ ref: go }], { restore: false })
           const scrolled = yield* page.seen(go)
+          const win = yield* page.window()
           yield* page.act(go, 'click', '')
           const after = yield* page.snapshot()
-          return { pic, scrolled, gone: !JSON.stringify(after).includes('Remove me') }
+          return { pic, scrolled, win, gone: !JSON.stringify(after).includes('Remove me') }
         }),
       doc,
     )
     // The button was below the fold: it is scrolled to, and stays where the picture put it.
     expect(r.pic.boxes[0]).not.toBeNull()
-    expect('hidden' in r.scrolled).toBe(false)
+    // Seen relative to the window: it is inside it only because the page stayed scrolled (not restored to the top).
+    if ('hidden' in r.scrolled) throw new Error('hidden')
+    expect(r.scrolled.top).toBeGreaterThanOrEqual(0)
+    expect(r.scrolled.bottom).toBeLessThanOrEqual(r.win.height)
     // The click took it off the page, and `before` still has it boxed.
     expect(r.gone).toBe(true)
   })

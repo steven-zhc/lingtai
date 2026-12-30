@@ -23,6 +23,11 @@ describe('saysAct', () => {
   it('keeps the whole instruction when no verb of the act leads it', () => {
     expect(saysAct('click', 'remove "Dune"', '', false)).toBe('Clicked "remove "Dune"".')
   })
+  it('says the key the adapter presses, and the value typed, even when the act failed', () => {
+    expect(saysAct('press', 'press the search', '', false)).toBe('Pressed "Enter" on "the search".')
+    expect(saysAct('fill', 'type "Dune" into the title', 'Dune', true)).toBe('Typing "Dune" into "the title" failed.')
+    expect(saysAct('press', 'press the search', '', true)).toBe('Pressing "Enter" on "the search" failed.')
+  })
   it('says a failed act failed, without the error', () => {
     expect(saysAct('click', 'click the first book', '', true)).toBe('Clicking "the first book" failed.')
   })
