@@ -25,16 +25,18 @@ import {
   staleRound,
 } from '../src/lib/acceptance-view.ts'
 import { defaultTabOf, resultsAttemptOf, sameTab, selectedOf, shownAttemptOf, stepperOf } from '../src/lib/tabs.ts'
+import uc4 from './fixture-uc4/seed-uc4-result.json'
+import { MARK_FILES } from './uc4-marks.ts'
 
 const RUN = 'pass-0123abcd-0123-4abc-8def-0123456789ab'
 
 /** The committed fixture, read the way the board reads a results directory: each file through `parseResult`. */
 const fixture = (): AcceptanceView => {
-  const files = { 'seed-uc1': uc1, 'seed-uc2': uc2, 'seed-uc3': uc3 }
+  const files = { 'seed-uc1': uc1, 'seed-uc2': uc2, 'seed-uc3': uc3, 'seed-uc4': uc4 }
   const parsed = Object.values(files).map((f) => {
     const r = parseResult(
       JSON.stringify(f),
-      () => null,
+      (source) => (source in MARK_FILES ? JSON.stringify(MARK_FILES[source]) : null),
       (source) => `/api/verify/${RUN}/0-1/${source}`,
     )
     if (!r.ok) throw new Error(r.why)
@@ -209,16 +211,17 @@ describe('the committed fixture, through the view model', () => {
   const view = fixture()
   const models = useCasesOf(view)
 
-  it('is three use cases in cases order: green, red at a check, red at a seed step', () => {
+  it('is four use cases in cases order: green, red at a check, red at a seed step, and the marks', () => {
     expect(models.map((m) => [m.name, m.pill])).toEqual([
       ['The list opens on the seven books', 'green'],
       ['Adding a book raises the count', 'red'],
       ['A removed book leaves the list', 'red'],
+      ['Marks', 'red'],
     ])
   })
 
   it('folds the green one and opens the red ones', () => {
-    expect(models.map((m) => m.folded)).toEqual([true, false, false])
+    expect(models.map((m) => m.folded)).toEqual([true, false, false, false])
   })
 
   it('draws one thumbnail per page step with an image, and a seed step is a label with no image', () => {

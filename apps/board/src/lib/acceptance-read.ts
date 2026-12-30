@@ -98,7 +98,7 @@ async function readExecution(
   io: VerifyIo,
   dir: string,
   route: string,
-  /** Whether the `.txt` attachments are read: the squares need statuses only (#1962). */
+  /** Whether the `.txt` and marks (`-attachment.json`) attachments are read: the squares need statuses only (#1962). */
   withText = true,
 ): Promise<Execution | null> {
   const results = join(dir, 'allure-results')
@@ -115,7 +115,7 @@ async function readExecution(
     if (f === null || !f.isFile()) continue
     newest = Math.max(newest, f.mtimeMs ?? 0)
     if (name.endsWith('-result.json')) resultFiles.push(name)
-    else if (withText && name.endsWith('.txt')) {
+    else if (withText && (name.endsWith('.txt') || name.endsWith('-attachment.json'))) {
       const body = await orNull(() => io.readFile(path))
       if (body !== null) texts.set(name, decode(body))
     }

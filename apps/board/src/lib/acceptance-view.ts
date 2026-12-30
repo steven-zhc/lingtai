@@ -9,6 +9,81 @@
 
 import { caseKeyOf, sentenceOfStep } from '@lingtai/domain'
 
+/**
+ * What a step's marks file says (#1998), as the board reads it: a copy of `Marks` in `@lingtai/verify`, which the board
+ * does not depend on. `marksOf` below sets aside a file that is not this shape; a unit test holds the copy to the writer.
+ */
+export interface StepMarks {
+  picture: { width: number; height: number }
+  says: string
+  expected: string | null
+  found: string | null
+  boxes: { name: string; left: number; top: number; right: number; bottom: number }[]
+  compared:
+    | null
+    | { kind: 'align'; edge: string; by: number }
+    | {
+        kind: 'space'
+        axis: string
+        first: number
+        second: number
+        within: { left: number; top: number; right: number; bottom: number } | null
+      }
+}
+
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const strOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string'
+const rectOf = (v: unknown): v is { left: number; top: number; right: number; bottom: number } =>
+  isObject(v) && num(v.left) && num(v.top) && num(v.right) && num(v.bottom)
+
+/**
+ * A marks file read, or null: text that does not parse, a shape that is wrong, or a box outside its picture. The writer
+ * clamps every box to the picture, so one outside it means the file is broken, and the whole file goes with it: its
+ * sentence kept without its boxes would read as an element that was not found.
+ */
+export function marksOf(text: string | null): StepMarks | null {
+  if (text === null) return null
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!isObject(raw) || !isObject(raw.picture) || !Array.isArray(raw.boxes)) return null
+  const { width, height } = raw.picture
+  if (!num(width) || !num(height) || width <= 0 || height <= 0) return null
+  if (typeof raw.says !== 'string' || !strOrNull(raw.expected) || !strOrNull(raw.found)) return null
+  for (const b of raw.boxes) {
+    if (!rectOf(b) || typeof (b as { name?: unknown }).name !== 'string') return null
+    if (b.left < 0 || b.top < 0 || b.left >= b.right || b.top >= b.bottom || b.right > width || b.bottom > height)
+      return null
+  }
+  const c = raw.compared
+  let compared: StepMarks['compared'] = null
+  if (c !== null) {
+    if (!isObject(c)) return null
+    if (c.kind === 'align' && typeof c.edge === 'string' && num(c.by))
+      compared = { kind: 'align', edge: c.edge, by: c.by }
+    else if (
+      c.kind === 'space' &&
+      typeof c.axis === 'string' &&
+      num(c.first) &&
+      num(c.second) &&
+      (c.within === null || rectOf(c.within))
+    )
+      compared = { kind: 'space', axis: c.axis, first: c.first, second: c.second, within: c.within }
+    else return null
+  }
+  return {
+    picture: { width, height },
+    says: raw.says,
+    expected: raw.expected,
+    found: raw.found,
+    boxes: raw.boxes as StepMarks['boxes'],
+    compared,
+  }
+}
+
 export interface AcceptanceStep {
   name: string
   status: string
@@ -19,6 +94,10 @@ export interface AcceptanceStep {
   readFrom: string | null
   /** This step's own screenshot, as the board route that serves it; null where it is not servable. */
   screenshot: string | null
+  /** The marks beside the screenshot (#1998); null where there is no file or it could not be read. */
+  marks?: StepMarks | null
+  /** A `do:` on an element's picture from before the act, with its marks (#2003); null unless both are there. */
+  before?: { screenshot: string | null; marks: StepMarks | null } | null
   /** A `look:` step's observation, read from this step's own attachments. */
   look: { verdict: string; reason: string } | null
 }
@@ -193,6 +272,15 @@ export function parseResult(
     const verdict = attach(s.attachments, 'verdict')
     const reason = attach(s.attachments, 'reason')
     const v = verdict === null ? null : readText(verdict)
+    const readTextOf = (name: string): string | null => {
+      const source = attach(s.attachments, name)
+      return source === null ? null : readText(source)
+    }
+    const beforeOf = (): AcceptanceStep['before'] => {
+      const shot = hrefOf(attach(s.attachments, 'before'), href)
+      const marks = marksOf(readTextOf('before marks'))
+      return shot === null || marks === null ? null : { screenshot: shot, marks }
+    }
     return {
       name: str(s.name) ?? '',
       status: str(s.status) ?? 'unknown',
@@ -200,6 +288,8 @@ export function parseResult(
       line: lineOf(s.parameters),
       readFrom: param(s.parameters, 'read from'),
       screenshot: hrefOf(attach(s.attachments, 'screenshot'), href),
+      marks: marksOf(readTextOf('marks')),
+      before: beforeOf(),
       look:
         v === null ? null : { verdict: v.trim(), reason: (reason === null ? null : readText(reason))?.trim() ?? '' },
     }
@@ -368,6 +458,11 @@ export type StepRow =
       red: boolean
       /** What the check read (*got "…"*) or the reason there is no image; null where nothing is to be said. */
       note: string | null
+      /**
+       * What the lightbox opens for this step: the picture before the act where there is one, else the screenshot, with
+       * its marks and the step's own verdict for the pill. Null where there is no image.
+       */
+      open: { href: string; caption: string; pill: 'passed' | 'failed'; marks: StepMarks | null } | null
     }
   | {
       kind: 'seed'
@@ -415,13 +510,26 @@ export function rowOf(s: AcceptanceStep): StepRow {
   const where = s.line === null ? '' : ` ${s.line}`
   // A red step's caption carries what the check read, so the lightbox says it too.
   const read = kind !== 'look' && s.status === 'failed' ? gotLine(s.message) : null
+  const caption = `${kind === 'step' ? 'step' : kind}${where} · ${sentence}${look === null ? '' : ` — ${look}`}${read === null ? '' : ` — ${read}`}`
+  const href = notReached ? null : s.screenshot
+  const before = s.before ?? null
+  const openHref = before?.screenshot ?? href
   return {
     kind: 'page',
     step: kind,
     line: s.line,
     sentence,
-    caption: `${kind === 'step' ? 'step' : kind}${where} · ${sentence}${look === null ? '' : ` — ${look}`}${read === null ? '' : ` — ${read}`}`,
-    href: notReached ? null : s.screenshot,
+    caption,
+    href,
+    open:
+      openHref === null
+        ? null
+        : {
+            href: openHref,
+            caption,
+            pill: s.status === 'passed' ? 'passed' : 'failed',
+            marks: before === null ? (s.marks ?? null) : before.marks,
+          },
     frame,
     red: kind !== 'look' && s.status === 'failed',
     note: notReached
@@ -512,9 +620,15 @@ export function useCasesNotes(v: AcceptanceView): { tone: 'hold' | 'no' | 'muted
 }
 
 /** What a lightbox opens: one use case's page steps that have an image, each with its caption. */
-export function lightboxOf(m: UseCaseModel): { href: string; caption: string }[] {
-  return m.rows.flatMap((r) => (r.kind === 'page' && r.href !== null ? [{ href: r.href, caption: r.caption }] : []))
+export function lightboxOf(m: UseCaseModel): OpenImage[] {
+  return lightboxOfRows(m.rows)
 }
+
+export type OpenImage = NonNullable<Extract<StepRow, { kind: 'page' }>['open']>
+
+/** The images of a row list in step order: what the arrow keys walk. */
+export const lightboxOfRows = (rows: readonly StepRow[]): OpenImage[] =>
+  rows.flatMap((r) => (r.kind === 'page' && r.href !== null && r.open !== null ? [r.open] : []))
 
 /**
  * One square per acceptance round on a use case's title line (#1962). Everything it says is decided here, from what the

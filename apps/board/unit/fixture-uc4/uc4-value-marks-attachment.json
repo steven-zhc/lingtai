@@ -1,0 +1,1 @@
+{"picture":{"width":640,"height":400},"says":"\"the heading\" reads \"Book List (7)\", wanted \"Book List (8)\".","expected":"Book List (8)","found":"Book List (7)","boxes":[{"name":"the heading","left":40,"top":100,"right":300,"bottom":140}],"compared":null}

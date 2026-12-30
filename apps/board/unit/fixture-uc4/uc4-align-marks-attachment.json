@@ -1,0 +1,1 @@
+{"picture":{"width":640,"height":400},"says":"\"the heading\" starts 6 px right of \"the logo\" (left edges).","expected":null,"found":null,"boxes":[{"name":"the logo","left":40,"top":30,"right":120,"bottom":70},{"name":"the heading","left":46,"top":100,"right":300,"bottom":140}],"compared":{"kind":"align","edge":"left","by":6}}

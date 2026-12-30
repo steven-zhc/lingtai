@@ -1,0 +1,1 @@
+{"picture":{"width":640,"height":400},"says":"\"the title\" reads \"A new book\".","expected":"A new book","found":"A new book","boxes":[{"name":"the title","left":40,"top":180,"right":300,"bottom":220}],"compared":null}
