@@ -103,6 +103,7 @@ describe('reading a marks file (#1999)', () => {
       message: null,
       line: 1,
       readFrom: null,
+      notTested: null,
       screenshot: '/s.png',
       look: null,
     })

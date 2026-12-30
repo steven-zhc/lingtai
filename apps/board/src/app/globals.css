@@ -717,6 +717,7 @@ html[data-os="pc"] .footer .tip .k-mac { display: none; }
 }
 .pill.pass { color: var(--pass); border-color: var(--pass); background: var(--pass-soft); }
 .pill.fail { color: var(--fail); border-color: var(--fail); background: var(--fail-soft); }
+.pill.muted { color: var(--muted); border-color: var(--muted); background: transparent; }
 .pill.run { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
 .pill.hold {
   color: var(--held);

@@ -92,6 +92,8 @@ export interface AcceptanceStep {
   line: number | null
   /** The snapshot line of the element a failed `check:` read its value from; null where none was recorded. */
   readFrom: string | null
+  /** Why the step could not be tested (#2001), from the `not tested` parameter; null for a result without one. */
+  notTested: string | null
   /** This step's own screenshot, as the board route that serves it; null where it is not servable. */
   screenshot: string | null
   /** The marks beside the screenshot (#1998); null where there is no file or it could not be read. */
@@ -287,6 +289,7 @@ export function parseResult(
       message: str(s.statusDetails?.message),
       line: lineOf(s.parameters),
       readFrom: param(s.parameters, 'read from'),
+      notTested: param(s.parameters, 'not tested'),
       screenshot: hrefOf(attach(s.attachments, 'screenshot'), href),
       marks: marksOf(readTextOf('marks')),
       before: beforeOf(),
@@ -456,6 +459,8 @@ export type StepRow =
       frame: 'image' | 'not-reached' | 'no-screenshot'
       /** The failed step: a red border. Never a `look:`, whose verdict is not a failure (0132 §9). */
       red: boolean
+      /** The step could not be tested (#2001): its use case starts unfolded though its pill is green. */
+      notTested: boolean
       /** What the check read (*got "…"*) or the reason there is no image; null where nothing is to be said. */
       note: string | null
       /**
@@ -465,7 +470,7 @@ export type StepRow =
       open: {
         href: string
         caption: string
-        pill: 'passed' | 'failed'
+        pill: 'passed' | 'failed' | 'not tested'
         marks: StepMarks | null
         after: string | null
       } | null
@@ -510,7 +515,8 @@ export function rowOf(s: AcceptanceStep): StepRow {
         s.status === 'passed' ? 'ok' : s.status === 'failed' ? 'failed' : s.status === 'skipped' ? 'skipped' : 'broken',
       note: s.status === 'passed' ? null : gotLine(s.message),
     }
-  const notReached = s.status === 'skipped'
+  const untested = s.status === 'skipped' && s.notTested !== null
+  const notReached = s.status === 'skipped' && !untested
   const frame = notReached ? 'not-reached' : s.screenshot === null ? 'no-screenshot' : 'image'
   const look = s.look === null ? null : `${s.look.verdict}${s.look.reason === '' ? '' : `: ${s.look.reason}`}`
   const where = s.line === null ? '' : ` ${s.line}`
@@ -533,22 +539,25 @@ export function rowOf(s: AcceptanceStep): StepRow {
         : {
             href: openHref,
             caption,
-            pill: s.status === 'passed' ? 'passed' : 'failed',
+            pill: untested ? 'not tested' : s.status === 'passed' ? 'passed' : 'failed',
             marks: before === null ? (s.marks ?? null) : before.marks,
             // The picture after the act, where the open one is the page before it.
             after: before === null ? null : href,
           },
     frame,
     red: kind !== 'look' && s.status === 'failed',
+    notTested: untested,
     note: notReached
       ? 'not reached'
-      : kind === 'look'
-        ? null
-        : s.status === 'passed'
-          ? frame === 'no-screenshot'
-            ? 'no screenshot'
-            : null
-          : (gotLine(s.message) ?? (frame === 'no-screenshot' ? 'no screenshot' : null)),
+      : untested
+        ? s.notTested
+        : kind === 'look'
+          ? null
+          : s.status === 'passed'
+            ? frame === 'no-screenshot'
+              ? 'no screenshot'
+              : null
+            : (gotLine(s.message) ?? (frame === 'no-screenshot' ? 'no screenshot' : null)),
   }
 }
 
@@ -564,7 +573,7 @@ export function useCaseOf(c: AcceptanceCase, earlier: AcceptanceCase | undefined
     name: c.name,
     line: c.line,
     pill,
-    folded: pill === 'green' && earlierRed === null,
+    folded: pill === 'green' && earlierRed === null && !all.some((r) => r.kind === 'page' && r.notTested),
     earlierRed,
     message: [...c.steps, ...(kept === null ? [] : [kept])].some((s) => s.message === c.message) ? null : c.message,
     rows: all,

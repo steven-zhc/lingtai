@@ -43,6 +43,8 @@ export interface VerifyStepRead {
   readonly name: string
   readonly status: 'passed' | 'failed' | 'broken' | 'skipped'
   readonly message: string | null
+  /** Why the step could not be tested (#2001), as `StepOutcome.notTested` has it. */
+  readonly notTested?: string
   /** Absolute path of that step's screenshot, where there is one. */
   readonly screenshot: string | null
   /** Only a `look:` that got as far as an answer (#1649): what the model saw, as `StepOutcome.look` has it. */
@@ -296,7 +298,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           // Keyed by the use case's place in the run, never its title: two use cases may share one.
           const hits = new Map<number, BlockedLine[]>()
           const keys = caseKeysOf(useCases)
-          const red: (VerifyUseCaseRead & { caseKey: string })[] = []
+          const red: (VerifyUseCaseRead & { caseKey: string; index: number })[] = []
           for (const [i, u] of useCases.entries()) {
             if (u.status !== 'failed') continue
             const failing = u.steps.filter((st) => st.status === 'failed')
@@ -324,6 +326,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               ...u,
               steps: u.steps.map((st) => (held.includes(st) ? { ...st, status: 'skipped' as const } : st)),
               caseKey: keys[i]!,
+              index: i,
             })
           }
           return { hits, red }
@@ -539,6 +542,31 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             hitsOfBoth,
           )
         }
+        // A red that is *not tested* on the rerun stands (#2001): the rerun said nothing about the line, so it did not
+        // turn green, and nobody is asked whether it is flaky. Matched by the use case's place and the step's, never by title.
+        const secondKeys = caseKeysOf(second.useCases)
+        for (const r of redFirst) {
+          // The same place in the rerun, and only if what stands there is the same case: identical twins share a key.
+          const there = secondKeys[r.index] === r.caseKey ? second.useCases[r.index] : undefined
+          if (there === undefined) continue
+          for (const [k, st] of r.steps.entries()) {
+            const again = there.steps[k]
+            if (st.status !== 'failed' || again?.notTested === undefined) continue
+            return landed(
+              {
+                verdict: 'failed',
+                evidence: [
+                  `red, then not tested on the rerun: ${st.name}: ${again.notTested}`,
+                  'The first run:',
+                  evidenceOfRed(path, redFirst, false, false, spec.environment),
+                ].join('\n'),
+                findings: [],
+              },
+              first.useCases,
+              hitsOfBoth,
+            )
+          }
+        }
         // Red, then green (0108 §17): the second run being green is the first of two conditions. The other —
         // no red use case's cases are in this diff — is asked of the port, and the answer decides. Without one, or when a read failed, it is red.
         const answer: VerifyFlakyAnswer =
@@ -639,10 +667,15 @@ function passed(
   useCases: readonly VerifyUseCaseRead[],
   findings: ReadonlyArray<ActionResult['findings'][number]>,
 ): ActionResult {
-  const lines = useCases.map((u) => `${u.status === 'skipped' ? 'skipped' : 'passed'}  ${u.name} (line ${u.line})`)
+  const lines = useCases.flatMap((u) => [
+    `${u.status === 'skipped' ? 'skipped' : 'passed'}  ${u.name} (line ${u.line})`,
+    ...u.steps.flatMap((st) => (st.notTested === undefined ? [] : [`not tested  ${st.name}: ${st.notTested}`])),
+  ])
+  const checks = useCases.flatMap((u) => u.steps.filter((st) => st.name.startsWith('check:')))
+  const none = checks.length > 0 && checks.every((st) => st.notTested !== undefined)
   return {
     verdict: 'passed',
-    evidence: [`${path}`, ...lines].join('\n'),
+    evidence: [...(none ? ['nothing could be tested'] : []), `${path}`, ...lines].join('\n'),
     findings: [...findings],
   }
 }
