@@ -1,0 +1,9 @@
+{
+  "step": "check: align left of the heading \"Board\" and the button \"Save\"",
+  "expect": "fail",
+  "a": "heading \"Board\"",
+  "b": null,
+  "absent": "button \"Save\"",
+  "why": "the Save button is hidden, so the step is red as not found",
+  "heldOut": false
+}

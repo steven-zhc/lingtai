@@ -1,0 +1,8 @@
+{
+  "step": "check: align center of the heading \"Totals\" and the button \"Close\"",
+  "expect": "fail",
+  "a": "heading \"Totals\"",
+  "b": "button \"Close\"",
+  "why": "the button is centred 2 px right of the heading",
+  "heldOut": true
+}

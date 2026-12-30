@@ -1,5 +1,5 @@
 /**
- * `pnpm evals layout --dry` against the four real cases, in a real Chromium (#1995): every case grades right.
+ * `pnpm evals layout --dry` against the twenty real cases, in a real Chromium (#1995): every case grades right.
  * Written, not run, by the attempt that made it: Chromium and a local port are not in an attempt's sandbox.
  *
  * Run only this file: `pnpm exec vitest run --project integration apps/cli/integration/evals-layout.test.ts`.
@@ -31,7 +31,7 @@ describe.skipIf(!hasChromium)('pnpm evals layout --dry', () => {
         installed: chromiumReady,
       }),
     )
-    expect(out.join('\n')).toContain('4 of 4 right')
+    expect(out.join('\n')).toContain('20 of 20 right')
     expect(code).toBe(0)
   }, 300_000)
 })
