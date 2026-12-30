@@ -38,6 +38,7 @@ const page: Page = {
   window: () => Effect.succeed({ width: 1280, height: 720 }),
   act: () => Effect.succeed(null),
   screenshot: () => Effect.succeed(new Uint8Array([1, 2, 3])),
+  unstyled: () => Effect.succeed(null),
   addCookies: () => Effect.void,
 }
 

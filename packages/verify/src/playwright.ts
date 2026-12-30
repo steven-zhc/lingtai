@@ -13,6 +13,7 @@ import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
 import { type AriaState, type Browser, type Page, PageError, type Seen } from './ports.ts'
+import { replacesDocument, styleRecorder, unstyledOf } from './stylesheets.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
 
 type Pw = typeof import('playwright-core')
@@ -293,6 +294,31 @@ const settlingOf = (page: PwPage): Settling => ({
     ),
 })
 
+/** Runs in the page: the stylesheets the document uses, in its order, with `@import`s after their parent, and its origin. */
+const USES_SCRIPT = `(() => {
+  const uses = []
+  const media = (m) => { try { return matchMedia(m || 'all').matches } catch { return true } }
+  const imports = (sheet) => {
+    let rules
+    try { rules = sheet.cssRules } catch { return }
+    for (const r of rules) {
+      if (r.type !== CSSRule.IMPORT_RULE) continue
+      if (!media(r.media && r.media.mediaText)) continue
+      uses.push(r.href)
+      if (r.styleSheet) imports(r.styleSheet)
+    }
+  }
+  for (const el of document.querySelectorAll('link[rel~="stylesheet"], style')) {
+    if (el.localName === 'style') { if (el.sheet && media(el.media)) imports(el.sheet); continue }
+    if (el.disabled || !media(el.media)) continue
+    // An alternate sheet is applied only once script enabled it; until then its sheet is disabled.
+    if (/(^|\\s)alternate(\\s|$)/i.test(el.rel) && el.sheet && el.sheet.disabled) continue
+    uses.push(el.href)
+    if (el.sheet) imports(el.sheet)
+  }
+  return { uses, origin: location.origin }
+})()`
+
 /**
  * The tab a `tab` step moves to: the newest page still open, the case's first one not counted. `pages` lists open pages in
  * the order they were created, so a closed one is already gone. Null when the page opened none.
@@ -372,6 +398,33 @@ function adapt(first: PwPage): Page {
     // Any frame of the first page (an iframe too) is the first page's, not a new tab's.
     if (owner !== first) inFlight.set(req, { url: req.url(), page: owner })
   })
+  const styles = styleRecorder<PwPage, object>()
+  context.on('request', (req) => {
+    if (req.resourceType() !== 'stylesheet') return
+    try {
+      const frame = req.frame()
+      const owner = frame.page()
+      if (frame !== owner.mainFrame()) return
+      styles.request(owner, req, req.url(), req.redirectedFrom())
+    } catch {
+      // A frame Playwright has not listed yet may throw: the answer can only be null, never a wrong name.
+    }
+  })
+  context.on('response', (res) => {
+    const req = res.request()
+    if (req.isNavigationRequest()) {
+      try {
+        const frame = req.frame()
+        const owner = frame.page()
+        if (frame === owner.mainFrame() && replacesDocument(res.status(), res.headers())) styles.navigated(owner)
+      } catch {
+        // See above.
+      }
+      return
+    }
+    styles.response(req, res.status(), res.headers()['content-type'], res.headers()['location'])
+  })
+  context.on('requestfailed', (req) => styles.failed(req))
   context.on('requestfinished', (req) => inFlight.delete(req))
   context.on('requestfailed', (req) => inFlight.delete(req))
   const locate = (ref: string) => (page as unknown as Ref).getByRef(ref)
@@ -403,6 +456,18 @@ function adapt(first: PwPage): Page {
           settle(settlingOf(page)).pipe(Effect.map((note) => ({ note, status: response?.status() ?? null }))),
         ),
       ),
+    unstyled: () =>
+      Effect.gen(function* () {
+        const at = page
+        const doc = styles.document(at)
+        const read = yield* pw(() => at.evaluate<{ uses: string[]; origin: string }>(USES_SCRIPT))
+        if (styles.document(at) !== doc) {
+          return yield* Effect.fail(
+            new PageError({ message: 'the page navigated while its stylesheets were being read' }),
+          )
+        }
+        return unstyledOf(styles.requests(at), read.uses, read.origin)
+      }),
     setViewport: (width, height) => pw(() => page.setViewportSize({ width, height })),
     snapshot: () => pw(() => page.ariaSnapshot({ mode: 'ai' } as never)),
     url: () => page.url(),

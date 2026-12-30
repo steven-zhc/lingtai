@@ -158,6 +158,7 @@ describe('the runner with the entered port', () => {
       goto: () => Effect.succeed({ note: null, status: null }),
       url: () => 'http://x/',
       screenshot: () => Effect.succeed(new Uint8Array([1])),
+      unstyled: () => Effect.succeed(null),
       addCookies: (c: readonly Cookie[]) => Effect.sync(() => void added.push(c)),
     } as unknown as Page
     const browser: Browser = {
