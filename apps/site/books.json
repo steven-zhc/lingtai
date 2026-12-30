@@ -1,133 +1,137 @@
 {
   "version": 1,
   "window": {
-    "from": "2026-11-01",
-    "to": "2026-11-30"
+    "from": "2026-12-01",
+    "to": "2026-12-22"
   },
-  "capturedAt": "2026-12-01T19:23:15.550Z",
-  "commit": "dd6f2eb48",
+  "capturedAt": "2026-12-22T20:55:52.309Z",
+  "commit": "dde5538ce",
   "outcomes": {
-    "landed": 743,
+    "landed": 284,
     "closed": 6,
-    "open": 0,
+    "open": 1,
     "landedByKind": [
       {
         "kind": "bug",
-        "count": 181
+        "count": 73
       },
       {
         "kind": "documentation",
-        "count": 77
+        "count": 49
       },
       {
         "kind": "feature",
-        "count": 287
+        "count": 106
       },
       {
         "kind": "lingtai:pr-fix",
-        "count": 2
+        "count": 9
       },
       {
         "kind": "tech-debt",
-        "count": 196
+        "count": 47
       }
     ]
   },
   "fixRounds": {
-    "median": 0,
-    "zeroOrOneShare": 0.7711978465679677,
-    "fiveOrMoreShare": 0.04441453566621804
+    "median": 1,
+    "zeroOrOneShare": 0.7323943661971831,
+    "fiveOrMoreShare": 0.06690140845070422
   },
   "cost": {
-    "median": 4.07,
-    "mean": 6.552584118438759,
-    "p90": 12.32,
+    "median": 5.09,
+    "mean": 8.05637323943662,
+    "p90": 15.65,
     "includesEstimates": true,
-    "costUnknown": 14
+    "costUnknown": 37
   },
   "machineMinutes": {
-    "median": 15.050133333333333,
-    "mean": 21.219542754598475
+    "median": 25.091416666666667,
+    "mean": 37.17913838028169
   },
   "elapsedMinutes": {
-    "median": 15.358816666666666,
-    "mean": 55.54161962763576,
-    "withinHourShare": 0.892328398384926
+    "median": 28.132641666666665,
+    "mean": 128.94525880281685,
+    "withinHourShare": 0.7605633802816901
   },
-  "waitedShare": 0.0847913862718708,
+  "waitedShare": 0.1795774647887324,
   "spendShare": [
     {
       "purpose": "Work",
-      "share": 0.5889699154861946
+      "share": 0.5704849575526258
     },
     {
       "purpose": "Answering",
-      "share": 0.35176422782222927
+      "share": 0.3814342773773244
     },
     {
       "purpose": "Judge",
-      "share": 0.022783226189322065
+      "share": 0.024400955493690386
     },
     {
       "purpose": "Triage",
-      "share": 0.03638609387160395
+      "share": 0.023408833534695632
     },
     {
       "purpose": "Discussion",
-      "share": 0.0000965366306500359
+      "share": 0.00027097604166376573
+    },
+    {
+      "purpose": "TicketFile",
+      "share": 0
     }
   ],
   "receipts": [
     {
       "median": true,
-      "fixRounds": 0,
-      "machineMinutes": 15.050133333333333,
+      "fixRounds": 1,
+      "machineMinutes": 25.091416666666667,
       "waits": 0,
-      "cost": 4.07
+      "cost": 5.09
     },
     {
       "median": false,
-      "number": 924,
-      "title": "fix(domain): a WaitResolved that wrote a wait's answers into the body carries the picks and the section on the log",
-      "kind": "bug",
+      "number": 1636,
+      "title": "feat(pr): Lingtai opens at most two pr-fixes for a PR's red CI, then the PR waits on you naming both",
+      "kind": "feature",
       "outcome": "landed",
       "percentile": 25,
       "fixRounds": 0,
-      "passes": 2,
+      "passes": 1,
       "waits": 0,
-      "machineMinutes": 9.373783333333334,
-      "cost": 2.64
+      "machineMinutes": 10.44555,
+      "cost": 3
     },
     {
       "median": false,
-      "number": 1390,
-      "title": "feature(domain): a PR has a draft state and records the tickets in it",
-      "kind": "feature",
+      "number": 1793,
+      "title": "fix(cli): service status and service install draw one status block, through output.ts",
+      "kind": "tech-debt",
       "outcome": "landed",
       "percentile": 50,
-      "fixRounds": 0,
+      "fixRounds": 1,
       "passes": 1,
       "waits": 0,
-      "machineMinutes": 10.563783333333333,
-      "cost": 4.07
+      "machineMinutes": 21.9523,
+      "cost": 5.07
     },
     {
       "median": false,
-      "number": 1215,
-      "title": "feat(status): a project with work queued and nothing running says why under Queue, traced to the root of what holds it",
-      "kind": "feature",
+      "number": 1878,
+      "title": "seed: a seed is run: and taken-if:, called with params as environment variables and answering one JSON line; no model runs a seed",
+      "kind": "bug",
       "outcome": "landed",
       "percentile": 90,
-      "fixRounds": 5,
+      "fixRounds": 1,
       "passes": 1,
       "waits": 0,
-      "machineMinutes": 46.50665,
-      "cost": 12.32
+      "machineMinutes": 41.06796666666666,
+      "cost": 15.65
     }
   ],
   "landedAllTime": {
-    "count": 1075,
+    "count": 1362,
     "since": "2026-09-08",
-    "asOf": "2026-12-01T19:23:15.550Z"
+    "asOf": "2026-12-22T20:55:52.309Z"
   }
 }
