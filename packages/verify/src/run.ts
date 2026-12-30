@@ -345,6 +345,8 @@ type Done = {
   status: StepStatus
   message: string | null
   readFrom?: string
+  /** The step could not be tested, and why; set with `skipped` (#2001). */
+  notTested?: string
   mark?: MarkPlan
   /** A `do:` on an element: the picture from just before the act and its marks (#2003). */
   before?: { png: Uint8Array; marks: Marks }
@@ -907,7 +909,7 @@ function runSteps(
      * `align` and `same space` (#1988): the model names the elements, code reads where they are and compares, 1 px. The
      * window is `documentElement.clientWidth` and `clientHeight`, which leave out a scrollbar that `innerWidth` includes.
      */
-    const placeValue = (step: Extract<Step, { kind: 'align' | 'space' }>): Effect.Effect<Done> =>
+    const placeChecked = (step: Extract<Step, { kind: 'align' | 'space' }>): Effect.Effect<Done> =>
       Effect.gen(function* () {
         const inWindow = step.kind === 'space' && step.b === 'window'
         const nameB = step.kind === 'space' && step.b === 'window' ? 'the window' : step.b
@@ -1041,6 +1043,24 @@ function runSteps(
         return last
       })
 
+    /**
+     * A layout check measures the page as it stands (#2001, ADR 0134 §2): when a stylesheet from another server did not
+     * load it is not tested, and no model is asked. One of the application's own is not that: the check runs, and a red
+     * one says so. When the page cannot be asked, the step runs as it always did.
+     */
+    const placeValue = (step: Extract<Step, { kind: 'align' | 'space' }>): Effect.Effect<Done> =>
+      Effect.gen(function* () {
+        const bare = yield* page.unstyled().pipe(Effect.result)
+        const sheet = bare._tag === 'Success' ? bare.success : null
+        if (sheet !== null && !sheet.own) {
+          const m = `cannot be tested: the stylesheet ${sheet.url} did not load`
+          return { status: 'skipped', message: m, notTested: m } satisfies Done
+        }
+        const done = yield* placeChecked(step)
+        if (sheet === null || done.status !== 'failed') return done
+        return { ...done, message: `${done.message ?? ''}; the page's own stylesheet ${sheet.url} did not load` }
+      })
+
     let halted = false
     for (const step of uc.steps) {
       const name = stepName(step)
@@ -1089,7 +1109,7 @@ function runSteps(
       let screenshot: Uint8Array | null = null
       let marks: Marks | undefined
       let final = done
-      if (done.status !== 'skipped') {
+      if (done.status !== 'skipped' || done.notTested !== undefined) {
         // The verdict is already decided above: scrolling for the picture can never move it. A step with marks asks
         // for the picture of its elements; when that fails, the plain window is tried, with no marks.
         let shot: Uint8Array | null = null
@@ -1109,10 +1129,14 @@ function runSteps(
         else if (plain !== null) {
           const failure = plain.failure
           // The screenshot is evidence the step owes: without it the step is broken, whatever it did.
-          final = {
-            status: 'broken',
-            message: `screenshot failed: ${failure.message}${done.message === null ? '' : ` (${done.message})`}`,
-          }
+          // An untested step stays skipped: it is not the change's doing, and a broken one ends the whole acceptance.
+          final =
+            done.notTested !== undefined
+              ? { ...done, message: `${done.message ?? ''} (screenshot failed: ${failure.message})` }
+              : {
+                  status: 'broken',
+                  message: `screenshot failed: ${failure.message}${done.message === null ? '' : ` (${done.message})`}`,
+                }
         }
       }
       out.push({
@@ -1121,6 +1145,7 @@ function runSteps(
         status: final.status,
         message: final.message,
         ...(final.readFrom === undefined ? {} : { readFrom: final.readFrom }),
+        ...(final.notTested === undefined ? {} : { notTested: final.notTested }),
         screenshot,
         ...(marks === undefined || screenshot === null ? {} : { marks }),
         ...(done.before === undefined ? {} : { before: { screenshot: done.before.png, marks: done.before.marks } }),

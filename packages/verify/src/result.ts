@@ -23,6 +23,8 @@ export interface StepOutcome {
   message: string | null
   /** A failed `check:`: the snapshot's line for the element the value was read from, or `the address` (#1651). */
   readFrom?: string
+  /** Why the step could not be tested (#2001); set with `skipped`. Readers decide by its presence, never its words. */
+  notTested?: string
   screenshot: Uint8Array | null
   /** Where the elements a check used are in `screenshot`, and what it expected and found (#1998). */
   marks?: Marks

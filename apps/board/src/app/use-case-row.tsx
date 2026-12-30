@@ -35,7 +35,7 @@ export function Lightbox({
   shown = true,
   onToggle = () => {},
 }: {
-  image: { href: string; caption: string; pill?: 'passed' | 'failed'; marks?: OpenImage['marks'] }
+  image: { href: string; caption: string; pill?: 'passed' | 'failed' | 'not tested'; marks?: OpenImage['marks'] }
   onClose: () => void
   shown?: boolean
   onToggle?: () => void
@@ -47,7 +47,7 @@ export function Lightbox({
       <figure onClick={(e) => e.stopPropagation()}>
         {marks === null ? null : (
           <div className="says">
-            <span className={`pill ${pill === 'passed' ? 'green' : 'red'}`}>{pill}</span>
+            <span className={`pill ${pill === 'passed' ? 'green' : pill === 'failed' ? 'red' : 'muted'}`}>{pill}</span>
             <span className="sentence">{marks.says}</span>
             {marks.boxes.length === 0 ? null : (
               <button type="button" className="btn sm hide-marks" onClick={() => onToggle()}>
