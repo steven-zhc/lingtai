@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { responseOutcome, styleRecorder, unstyledOf } from '../src/stylesheets.ts'
+import { replacesDocument, responseOutcome, styleRecorder, unstyledOf } from '../src/stylesheets.ts'
 
 const O = 'http://app.test'
 const css = (p: string) => `${O}/${p}`
@@ -18,6 +18,19 @@ describe('responseOutcome', () => {
     [302, undefined, 'pending'],
     [500, 'text/css', 'failed'],
   ] as const)('%s %s is %s', (status, type, want) => expect(responseOutcome(status, type)).toBe(want))
+})
+
+describe('replacesDocument', () => {
+  it.each([
+    [200, {}, true],
+    [404, {}, true],
+    [304, {}, true],
+    [204, {}, false],
+    [205, {}, false],
+    [302, { location: '/x' }, false],
+    [200, { 'content-disposition': 'attachment; filename=a.zip' }, false],
+    [200, { 'content-disposition': 'inline' }, true],
+  ] as const)('%s %j replaces: %s', (status, headers, want) => expect(replacesDocument(status, headers)).toBe(want))
 })
 
 describe('unstyledOf', () => {

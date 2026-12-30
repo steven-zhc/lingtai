@@ -20,6 +20,16 @@ export function responseOutcome(status: number, contentType: string | undefined)
   return type !== '' && type !== 'text/css' ? 'failed' : 'ok'
 }
 
+/**
+ * Whether the response to a main-frame navigation request replaces the document on display. A redirect hop is not the
+ * answer yet; a 204 or 205 and a download (`content-disposition: attachment`) leave the current document where it is.
+ */
+export function replacesDocument(status: number, headers: Readonly<Record<string, string>>): boolean {
+  if (status === 204 || status === 205) return false
+  if (status >= 300 && status < 400 && status !== 304) return false
+  return !/^\s*attachment/i.test(headers['content-disposition'] ?? '')
+}
+
 const bare = (url: string): string => url.split('#')[0] ?? url
 
 const originOf = (url: string): string | null => {
@@ -54,7 +64,7 @@ export function unstyledOf(
 /**
  * Keeps what became of each stylesheet request by the page and the document that made it. `P` is an opaque page, `R` an
  * opaque request (Playwright's own object, one per redirect hop). A document is a navigation response of the page's main
- * frame; a change of address inside one is not one.
+ * frame that replaces the one on display (not a 204, a redirect hop or a download); a change of address inside one is not one.
  */
 export interface StyleRecorder<P, R> {
   request(page: P, req: R, url: string, redirectedFrom: R | null): void

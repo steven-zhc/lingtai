@@ -13,7 +13,7 @@ import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
 import { type AriaState, type Browser, type Page, PageError, type Seen } from './ports.ts'
-import { styleRecorder, unstyledOf } from './stylesheets.ts'
+import { replacesDocument, styleRecorder, unstyledOf } from './stylesheets.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
 
 type Pw = typeof import('playwright-core')
@@ -310,7 +310,9 @@ const USES_SCRIPT = `(() => {
   }
   for (const el of document.querySelectorAll('link[rel~="stylesheet"], style')) {
     if (el.localName === 'style') { if (el.sheet && media(el.media)) imports(el.sheet); continue }
-    if (/(^|\\s)alternate(\\s|$)/i.test(el.rel) || el.disabled || !media(el.media)) continue
+    if (el.disabled || !media(el.media)) continue
+    // An alternate sheet is applied only once script enabled it; until then its sheet is disabled.
+    if (/(^|\\s)alternate(\\s|$)/i.test(el.rel) && el.sheet && el.sheet.disabled) continue
     uses.push(el.href)
     if (el.sheet) imports(el.sheet)
   }
@@ -414,7 +416,7 @@ function adapt(first: PwPage): Page {
       try {
         const frame = req.frame()
         const owner = frame.page()
-        if (frame === owner.mainFrame()) styles.navigated(owner)
+        if (frame === owner.mainFrame() && replacesDocument(res.status(), res.headers())) styles.navigated(owner)
       } catch {
         // See above.
       }

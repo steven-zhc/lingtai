@@ -25,14 +25,25 @@ const PAGES: Record<string, string> = {
   '/print.html': html(link('/missing.css', 'media="print"')),
   '/redirect.html': html(link('/redir.css')),
   '/ok.html': html(link('/ok.css')),
-  '/popup.html': html(`<a id="a" href="/404.html" target="_blank">x</a>`),
+  '/nav-a.html': html(link('/nav.css')),
+  // Its stylesheet is added after load and answers late: until it does, it is in flight and not a failure.
+  '/nav-b.html': html(
+    `<script>addEventListener('load',()=>{const l=document.createElement('link');l.rel='stylesheet';l.href='/nav.css';document.head.append(l)})</script>`,
+  ),
+  '/pop-opener.html': html(`${link('/pop.css')}<a href="/pop-child.html" target="_blank">open</a>`),
+  '/pop-child.html': html(link('/pop.css')),
+  '/alt.html': html(
+    `<link id="t" rel="alternate stylesheet" title="dark" href="/missing.css"><script>document.getElementById('t').disabled=false</script>`,
+  ),
+  '/nocontent.html': html(link('/ok.css')),
   '/push.html': html(`${link('/missing.css')}<script>history.pushState({}, '', '/pushed')</script>`),
-  '/clean.html': html(link('/ok.css')),
 }
 
 describe.skipIf(!chromiumInstalled)('Page.unstyled, against what Chromium reports', () => {
   let server: Server | undefined
   let base = ''
+  // The same address answers differently each time it is asked, so only the document that asked decides the answer.
+  const asked: Record<string, number> = {}
   beforeAll(async () => {
     server = createServer((req, res) => {
       const path = (req.url ?? '/').split('?')[0]!
@@ -57,6 +68,21 @@ describe.skipIf(!chromiumInstalled)('Page.unstyled, against what Chromium report
         res.writeHead(302, { location: '/real.css' })
         return void res.end()
       }
+      if (path === '/nav.css' || path === '/pop.css') {
+        const n = (asked[path] = (asked[path] ?? 0) + 1)
+        if (path === '/nav.css' && n > 1)
+          return void setTimeout(() => res.writeHead(200, { 'content-type': 'text/css' }).end(), 20_000)
+        if (path === '/pop.css' && n === 1) {
+          res.writeHead(200, { 'content-type': 'text/css' })
+          return void res.end('body{margin:0}')
+        }
+        res.writeHead(404)
+        return void res.end()
+      }
+      if (path === '/nocontent') {
+        res.writeHead(204)
+        return void res.end()
+      }
       if (path === '/drop.css') return void req.socket.destroy()
       res.writeHead(404)
       res.end()
@@ -65,7 +91,10 @@ describe.skipIf(!chromiumInstalled)('Page.unstyled, against what Chromium report
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   })
   afterAll(async () => {
-    if (server !== undefined) await new Promise<void>((resolve) => server!.close(() => resolve()))
+    if (server !== undefined) {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server!.close(() => resolve()))
+    }
   })
 
   const run = <A>(body: (page: Page) => Effect.Effect<A, unknown>): Promise<A> =>
@@ -110,26 +139,43 @@ describe.skipIf(!chromiumInstalled)('Page.unstyled, against what Chromium report
     expect((await run(open('/push.html')))?.url).toBe(`${base}/missing.css`)
   }, 120_000)
 
-  it('says nothing about a failure in a document before a navigation', async () => {
+  it('names an enabled alternate stylesheet that did not load', async () => {
+    expect(await run(open('/alt.html'))).toEqual({ url: `${base}/missing.css`, own: true })
+  }, 120_000)
+
+  it('a navigation answered with 204 leaves the document and its failure', async () => {
     const out = await run((page) =>
       page
         .goto(`${base}/404.html`)
-        .pipe(Effect.andThen(page.goto(`${base}/clean.html`)), Effect.andThen(page.unstyled())),
+        .pipe(Effect.andThen(page.goto(`${base}/nocontent`).pipe(Effect.ignore)), Effect.andThen(page.unstyled())),
+    )
+    expect(out).toEqual({ url: `${base}/missing.css`, own: true })
+  }, 120_000)
+
+  it('says nothing about a failure of the same address in the document before a navigation', async () => {
+    // /nav.css fails for the first document; the second asks for it too and has no answer yet.
+    const out = await run((page) =>
+      page
+        .goto(`${base}/nav-a.html`)
+        .pipe(Effect.andThen(page.goto(`${base}/nav-b.html`)), Effect.andThen(page.unstyled())),
     )
     expect(out).toBeNull()
   }, 120_000)
 
-  it('says nothing about a failure in a popup, until the tab step moves there, and then names its own', async () => {
+  it('says nothing about a failure of the same address in a popup, until the tab step moves there', async () => {
+    // /pop.css loads for the opener and fails for the popup.
     const [before, after] = await run((page) =>
       Effect.gen(function* () {
-        yield* page.goto(`${base}/popup.html`)
-        yield* page.act('a', 'click', '').pipe(Effect.ignore)
+        yield* page.goto(`${base}/pop-opener.html`)
+        const ref = /link[^\n]*\[ref=(e\d+)\]/.exec(yield* page.snapshot())?.[1]
+        if (ref === undefined) return yield* Effect.die(new Error('no link in the snapshot'))
+        yield* page.act(ref, 'click', '')
         const before = yield* page.unstyled()
         yield* page.act(null, 'tab', '')
         return [before, yield* page.unstyled()] as const
       }),
     )
     expect(before).toBeNull()
-    expect(after).toEqual({ url: `${base}/missing.css`, own: true })
+    expect(after).toEqual({ url: `${base}/pop.css`, own: true })
   }, 120_000)
 })

@@ -13,7 +13,7 @@
 
 Playwright has no document id. The main `Frame` object stays the same across navigations, so `req.frame()` cannot tell two documents of one tab apart. Each page therefore keeps a **document number**:
 
-- **When it goes up**: when that page's main frame gets the *response* to a navigation request (`req.isNavigationRequest() && req.frame() === page.mainFrame()`). The response is the closest event Playwright gives to commit. The old document can still make requests until then. The new document cannot start a stylesheet request before then, because there is no HTML to parse yet.
+- **When it goes up**: when that page's main frame gets the *response* to a navigation request (`req.isNavigationRequest() && req.frame() === page.mainFrame()`). The response is the closest event Playwright gives to commit. The old document can still make requests until then. The new document cannot start a stylesheet request before then, because there is no HTML to parse yet. It goes up only for a response that replaces the document on display: a redirect hop (3xx but 304), a 204 or 205 and a download (`content-disposition: attachment`) leave the document and its records where they are, and a navigation that fails raises nothing.
 - **Not the `request` event**: a navigation that is still loading would hide the failures of the document that is still showing.
 - **Not `framenavigated`**: Playwright also fires it for `history.pushState`, and the ticket says `pushState` is not a new document. This claim is about the library, not this codebase. The integration case below settles it. Add one: a 404 stylesheet, then `pushState`, should still name the stylesheet.
 
@@ -63,7 +63,7 @@ A **closed page** rejects the same way.
 
 The page-side read goes through `document.styleSheets` and the `link` elements in document order:
 
-- **Links**: take a link only when its `rel` includes `stylesheet` but not `alternate`, `!link.disabled`, and `matchMedia(link.media || 'all').matches`. Read its `href`.
+- **Links**: take a link only when its `rel` includes `stylesheet`, `!link.disabled`, and `matchMedia(link.media || 'all').matches`. An `alternate` link counts once script has enabled it, so one whose sheet is still disabled is skipped. Read its `href`.
 - **`@import`s**: go through `CSSImportRule`s depth-first, each parent before its own imports. Apply the same `media` test. Wrap the read of `cssRules` in `try`/`catch`: a sheet from another server throws a SecurityError, and its imports go unread, as the ticket says.
 - **`<style>` elements**: include their `@import`s, since their sheets can always be read.
 - **Missing imports**: the parent sheet of a 404 `@import` "is fine" (probe row five), so the import's rule is still there to read.
@@ -77,6 +77,7 @@ The integration half is out of reach in a pass: 803 s, and an agent is killed at
   - A stylesheet that failed in page A says nothing about page B.
   - A failure recorded before a main-frame navigation response says nothing after it.
   - A same-document `framenavigated` with no navigation response does not raise the document number.
+  - A 204, a redirect hop or a download response does not raise it either.
   - A redirect chain is recorded under the first address.
   - Requests from a child frame are dropped.
 
