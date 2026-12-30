@@ -33,11 +33,11 @@ export function caseGrade(runs: readonly Grade[]): Grade {
 export type Verdict = 'passes' | 'fails' | 'incomplete'
 
 /**
- * *incomplete* where the run was halted; *fails* on any grade but right or false alarm, or on more false alarm cases
+ * *incomplete* where the run was halted or an artifact (answer, grade, snapshot) could not be written; *fails* on any grade but right or false alarm, or on more false alarm cases
  * than the list's limit (`null`, undecided, allows none); else *passes*.
  */
-export function verdictOf(grades: readonly Grade[], halted: boolean, limit: number | null): Verdict {
-  if (halted) return 'incomplete'
+export function verdictOf(grades: readonly Grade[], halted: boolean, limit: number | null, writeFailures = 0): Verdict {
+  if (halted || writeFailures > 0) return 'incomplete'
   if (grades.some((g) => g !== 'right' && g !== 'false alarm')) return 'fails'
   return grades.filter((g) => g === 'false alarm').length > (limit ?? 0) ? 'fails' : 'passes'
 }
@@ -143,6 +143,8 @@ export interface SummaryInput {
   priced: number
   unpriced: number
   halt: string | null
+  /** Artifacts that could not be written, `path: reason`. */
+  writeFailures: readonly string[]
 }
 
 const GRADES: readonly Grade[] = ['right', 'false alarm', 'no answer', 'not found', 'miss', 'wrong element']
@@ -153,6 +155,7 @@ export function summaryOf(i: SummaryInput): { text: string; verdict: Verdict } {
     graded.map((g) => g.grade),
     i.halt !== null,
     i.falseAlarms,
+    i.writeFailures.length,
   )
   const count = (g: Grade) => graded.filter((s) => s.grade === g).length
   const differ = graded.filter((s) => new Set(s.runs.map((r) => r.grade)).size > 1).length
@@ -172,6 +175,9 @@ export function summaryOf(i: SummaryInput): { text: string; verdict: Verdict } {
     `- cases × runs: ${i.scored.length} × ${RUNS} (${i.heldOutRun ? 'held-out cases' : 'ordinary cases'})`,
     `- left out: ${i.leftOut} ${i.heldOutRun ? 'ordinary' : 'held-out'} case${i.leftOut === 1 ? '' : 's'}`,
     ...(i.halt === null ? [] : [`- stopped: ${i.halt}`]),
+    ...(i.writeFailures.length === 0
+      ? []
+      : [`- artifacts not written (${i.writeFailures.length}): ${i.writeFailures.join('; ')}`]),
     ...(i.unfinished.length === 0 ? [] : [`- not scored, its runs did not finish: ${i.unfinished.join(', ')}`]),
     '',
     '## Cases by grade',

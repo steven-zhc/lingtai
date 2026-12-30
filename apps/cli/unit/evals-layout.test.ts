@@ -440,6 +440,17 @@ describe('evalsMain, the real run', () => {
     expect(text).toMatch(/incomplete\n$/)
   })
 
+  it('is incomplete and exits 1 where the run folder cannot be written but the results can', async () => {
+    const { d, files, out } = setup()
+    const write = d.real.fs.write
+    d.real.fs.write = (p, t) => (p.startsWith('/h/') ? Effect.fail(new Error('ENOSPC')) : write(p, t))
+    expect(await Effect.runPromise(evalsMain(['layout'], d))).toBe(1)
+    const text = files.get('/e/layout/results/2026-12-29-0905.md')!
+    expect(text).toMatch(/incomplete\n$/)
+    expect(text).toContain('ENOSPC')
+    expect(out.join('\n')).toContain('could not write /h/')
+  })
+
   it('refuses --model with --dry', async () => {
     const { d, out } = setup()
     expect(await Effect.runPromise(evalsMain(['layout', '--dry', '--model', 'x'], d))).toBe(2)

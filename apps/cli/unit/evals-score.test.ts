@@ -157,6 +157,7 @@ const input = (over: Partial<SummaryInput> = {}): SummaryInput => ({
   priced: 0.1234,
   unpriced: 2,
   halt: null,
+  writeFailures: [],
   ...over,
 })
 
@@ -183,6 +184,15 @@ describe('summaryOf', () => {
     const { text, verdict } = summaryOf(input({ halt: 'the $5 cap', unfinished: ['z'] }))
     expect(verdict).toBe('incomplete')
     expect(text).toContain('not scored, its runs did not finish: z')
+  })
+  it('is incomplete when an artifact could not be written, and says which', () => {
+    const s = input({
+      scored: [{ name: 'a', runs: [g('right'), g('right'), g('right')] }],
+      writeFailures: ['/h/x: ENOSPC'],
+    })
+    const { text, verdict } = summaryOf(s)
+    expect(verdict).toBe('incomplete')
+    expect(text).toContain('artifacts not written (1): /h/x: ENOSPC')
   })
   it('passes with one false alarm case and nothing else wrong', () => {
     const s = input({ scored: [{ name: 'c', runs: [g('false alarm'), g('right'), g('right')] }] })

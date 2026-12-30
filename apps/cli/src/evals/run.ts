@@ -224,11 +224,18 @@ function realRun(
     }
     const model = parsed.model ?? STEP_MODEL
     const place = parsed.model === undefined ? inner.success : withModel(inner.success, parsed.model)
-    // A write that fails is said, never silent, and never stops a run that has already spent money.
+    // A write that fails is said and kept for the summary, and never stops a run that has already spent money:
+    // a run with a missing answer, grade or snapshot is not one that passes.
+    const writeFailures: string[] = []
     const write = (path: string, text: string): Effect.Effect<void> =>
-      real.fs
-        .write(path, text)
-        .pipe(Effect.catch((e) => Effect.sync(() => deps.out(`could not write ${path}: ${e.message}`))))
+      real.fs.write(path, text).pipe(
+        Effect.catch((e) =>
+          Effect.sync(() => {
+            writeFailures.push(`${path}: ${e.message}`)
+            deps.out(`could not write ${path}: ${e.message}`)
+          }),
+        ),
+      )
     const ledger = newLedger()
     const scored: Scored[] = []
     for (const c of cases) {
@@ -274,6 +281,7 @@ function realRun(
       priced: ledger.priced,
       unpriced: ledger.unpriced,
       halt: ledger.halt,
+      writeFailures,
     })
     const file = join(real.evalsDir, 'layout', 'results', `${run}.md`)
     const saved = yield* real.fs.mkdirp(dirname(file)).pipe(Effect.andThen(real.fs.write(file, text)), Effect.result)
