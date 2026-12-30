@@ -83,6 +83,7 @@ Nothing says whether a change makes the checks more accurate or less.
    | an element's value | a model | code |
    | a count | a model | code |
    | a state (selected, pressed, expanded) | a model | code |
+   | order (what comes before what, across or down the page) | a model | code |
    | a style (a colour, a size) | a model | code |
    | layout (an alignment, equal space) | a model | code |
    | appearance, from a screenshot | a model | a model, recorded only (§8) |
@@ -107,9 +108,20 @@ Nothing says whether a change makes the checks more accurate or less.
 3. **Cases are written in four steps.**
    1. *List the claims.* Each thing the ticket asks to be true, with the ticket's
       own words quoted. A claim with no quotation is not one.
+      - **A claim is one fact.** *Nine segments, and implement is marked* is two.
+      - Claims come from the ticket's `## Use cases`, or from what it says it wants
+        where it has none. Its other sections explain a use case and add no claim.
+        Code checks that each quotation is in the right section.
+      - A claim left out because the ticket or an answer on it says so is still
+        listed, marked *left out* with the reason, and shown where *cannot be tested*
+        is.
    2. *Choose a surface for each claim, then one of that surface's abilities.* One
       that code decides comes first. *Appearance* says why no other fits. A claim no
       ability fits is marked *cannot be tested*, with the reason.
+      - **The answer is written in this order: what would be read, the reason, and
+        only then the surface and the ability.** A choice written first is only
+        defended by the reason after it.
+      - A claim found here to hold two facts is split, and each part is chosen for.
    3. *Build the cases.* Claims that one visit can check are put in one case. The
       case is given its data, the page to open and the actions that lead there, each
       an action on the list, and then the slots of each claim's ability are filled.
@@ -194,6 +206,10 @@ Nothing says whether a change makes the checks more accurate or less.
    - All questions are asked at once, those from listing the claims and those from
      the design note together.
    - Each has options and a recommended answer.
+   - Before asking, the model quotes the ticket's nearest words. A doubt those words
+     settle is not asked.
+   - Where *appearance* is all that could check the ticket's main effect (*make it
+     stand out*), the ticket does not say what to look for, and that is asked.
    - Any other doubt the model settles itself. Its assumption is shown on the
      ticket's page and in the PR, where a person can overrule it.
 
@@ -250,6 +266,12 @@ Nothing says whether a change makes the checks more accurate or less.
    show that a faulty page fails, that three runs agree, and that a changed prompt
    can be seen to be better or worse.
 
+   **A model's answer that does not fit its form ends the call at once.** Code repairs
+   a slip that has one reading, such as a space in a field's name. Otherwise the
+   call is made once more, from the start. The command's own budget flag is not relied
+   on: it is read after the money is spent. The runner counts what each call cost and
+   stops at its cap (0133).
+
 8. **Appearance is recorded only, until a person decides otherwise.** People judge a
    set of screenshots first, and the model's answers are compared with theirs. This
    replaces waiting for twenty tickets with a `look:` (0132 §9).
@@ -262,6 +284,34 @@ Nothing says whether a change makes the checks more accurate or less.
   understood wrongly is helped only by a question.
 - Twenty right answers show no obvious fault. They do not show that nothing will
   ever be missed. The operator accepts that.
+
+## The trial
+
+Steps 1 and 2 were run on 2026-12-29, before anything was built: five tickets, then
+eight with a changed prompt, three times each. The expected answers were written before
+each run by the session that ran it, and not by a person.
+
+|  | First prompt | Second prompt |
+|---|---|---|
+| Runs with a result | 12 of 15 | 21 of 24 |
+| Claims on the footer tip's ticket (#1992) | 32 to 37 | 6 or 7 |
+| Questions on #1992 and #1769, which need none | 4 or 5 a run | none |
+
+- The one ticket for a command line (#1769) was marked *cannot be tested* in every run,
+  and nothing was forced on to the browser.
+- The needed question, when a book with several copies is overdue, was asked in each
+  run that gave a result.
+- **It did not pass whole.** One claim often held two facts, and only one of them would
+  have been checked. The full-width claims of #1852 were left out with only a note. The
+  same claim did not always get the same ability on three of the eight tickets. The
+  rules in §3 and §4 answer the first two; the evals measure the third.
+- Several things changed between the prompts, so no gain can be put down to one.
+- Five calls were reported at over $1 each, past a limit of $0.50. For the two on the
+  second prompt the cause was found: an answer that did not fit its form, and the
+  command's own retry. The first three ended the same way and kept too little to tell.
+
+The tickets become the first eval cases for writing, once a person has read the
+expected answers.
 
 ## Not in this decision
 
@@ -278,7 +328,7 @@ the ticket, which would follow the events of §3 and changes nothing here.
 3. The eval runner, and the layout eval.
 4. A cheap trial of the riskiest part: steps 1 and 2 of §3 run once on five tickets
    that have landed, and a person reads the claims and the abilities chosen. If they
-   are not good enough, this ADR changes before more is built.
+   are not good enough, this ADR changes before more is built. Done (*The trial*).
 5. What an ordinary case needs: actions, the seed's params, text on the page.
 6. The table of names, writing in four steps, asking early, and their evals.
 7. Acceptance goes back into the recipe, with the abilities that have passed.
