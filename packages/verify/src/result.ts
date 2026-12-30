@@ -26,6 +26,8 @@ export interface StepOutcome {
   screenshot: Uint8Array | null
   /** Where the elements a check used are in `screenshot`, and what it expected and found (#1998). */
   marks?: Marks
+  /** A `do:` on an element: the picture from just before the act, with a mark on that element (#2003). */
+  before?: { screenshot: Uint8Array; marks: Marks }
   /** Only a `look:` step that got as far as an answer. */
   look?: LookOutcome
   start: number

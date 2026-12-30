@@ -54,6 +54,13 @@ export function toAllure(
             attach('verdict', s.look.verdict, 'text/plain', 'txt'),
             attach('reason', s.look.reason, 'text/plain', 'txt'),
           ]),
+      // Last, under names the readers do not take for the picture after: `screenshot` and `marks` stay the first of theirs.
+      ...(s.before === undefined
+        ? []
+        : [
+            attach('before', s.before.screenshot, 'image/png', 'png'),
+            attach('before marks', JSON.stringify(s.before.marks), 'application/json', 'json'),
+          ]),
     ],
     // Where the line is in the cases, and what a failed check read from: the board draws both (#1651).
     parameters: [

@@ -80,6 +80,61 @@ export const saysReads = (description: string, found: string, wanted: string | n
 export const saysCount = (description: string, found: number, wanted: string | null): string =>
   wanted === null ? `Found ${found} of "${description}".` : `Found ${found} of "${description}", wanted ${wanted}.`
 
+const ACT_VERBS: Record<string, readonly string[]> = {
+  click: ['click', 'tap', 'select', 'choose', 'press', 'open'],
+  fill: ['type', 'enter', 'fill'],
+  press: ['press', 'hit'],
+  hover: ['hover over', 'hover'],
+}
+
+/** The element an instruction names: the instruction without the leading verb of its act (and `"value" into`), or all of it. */
+export const elementOf = (action: string, instruction: string, value: string): string => {
+  let s = instruction.trim()
+  for (const v of ACT_VERBS[action] ?? []) {
+    const m = new RegExp(`^${v}\\s+`, 'i').exec(s)
+    if (m !== null) {
+      s = s.slice(m[0].length)
+      break
+    }
+  }
+  if (action === 'fill' && value !== '') {
+    const q = s.replace(/^"[^"]*"\s+(?:into|in)\s+/i, '')
+    if (q !== s) s = q
+  }
+  s = s.replace(/^(?:on|the)\s+(?=the\s)/i, '').trim()
+  return s === '' ? instruction.trim() : s
+}
+
+/** `Clicked "the first book".`, `Typed "Dune" into "the title".`; a failed act: `Clicking "the first book" failed.` */
+export const saysAct = (action: string, instruction: string, value: string, failed: boolean): string => {
+  const name = elementOf(action, instruction, value)
+  // The adapter presses Enter when the key is empty.
+  const key = value === '' ? 'Enter' : value
+  if (failed) {
+    const ing: Record<string, string> = {
+      click: 'Clicking',
+      fill: 'Typing into',
+      press: 'Pressing a key on',
+      hover: 'Hovering over',
+    }
+    if (action === 'fill') return `Typing "${value}" into "${name}" failed.`
+    if (action === 'press') return `Pressing "${key}" on "${name}" failed.`
+    return `${ing[action] ?? 'Acting on'} "${name}" failed.`
+  }
+  switch (action) {
+    case 'click':
+      return `Clicked "${name}".`
+    case 'fill':
+      return `Typed "${value}" into "${name}".`
+    case 'press':
+      return `Pressed "${key}" on "${name}".`
+    case 'hover':
+      return `Hovered over "${name}".`
+    default:
+      return `Acted on "${name}".`
+  }
+}
+
 const BELOW: Record<Edge, readonly [string, string]> = {
   left: ['to the left of', 'to the right of'],
   right: ['to the left of', 'to the right of'],

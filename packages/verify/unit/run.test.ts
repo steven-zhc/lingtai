@@ -101,8 +101,8 @@ function fakePage(opts: PageOpts = {}) {
       return opts.actFails === undefined ? Effect.succeed(null) : Effect.fail(new PageError({ message: opts.actFails }))
     },
     screenshot: () => Effect.succeed(new Uint8Array([1])),
-    picture: (targets) => {
-      log.push(`picture ${targets.map((t) => t.ref).join(',')}`)
+    picture: (targets, how) => {
+      log.push(`picture ${targets.map((t) => t.ref).join(',')}${how?.restore === false ? ' keep' : ''}`)
       return opts.pictureFails === undefined
         ? Effect.succeed({
             png: new Uint8Array([2]),
@@ -157,6 +157,8 @@ function run(
     stash?: Stash
     /** Aborts the run while the model call is in flight. */
     abortOnAsk?: boolean
+    /** Aborts the run as the first picture is taken. */
+    abortOnPicture?: boolean
     /** Use cases already resolved, in place of parsing `cases`. */
     resolved?: UseCase[]
     /** The application's address; default `http://x`. */
@@ -169,6 +171,10 @@ function run(
   const { model, prompts, asks } = modelOf(o.answers ?? [], o.abortOnAsk === true ? () => ctl.abort() : undefined)
   const pages = o.pages ?? []
   const fake = fakePage(o.page)
+  if (o.abortOnPicture === true) {
+    const inner = fake.page.picture
+    fake.page.picture = (t, h) => inner(t, h).pipe(Effect.tap(() => Effect.sync(() => ctl.abort())))
+  }
   const deps = {
     browser: browserOf(() => pages.shift() ?? fake.page),
     model,
@@ -853,7 +859,7 @@ describe('provenance is whole', () => {
   it('an answer off the schema is not coerced', async () => {
     const bad = answer({ ref: 'e1', action: 'fill', value: 42, reason: '' })
     const r = await run('## a\n- do: fill Quantity with 42', { answers: [bad, bad] })
-    expect(r.log).toEqual([])
+    expect(r.log).toEqual(['picture '])
     expect(r.summary.results[0]!.steps[0]!.message).toMatch(/^the model did not answer/)
   })
 })
@@ -922,8 +928,63 @@ describe('do:', () => {
   const cases = '## a\n- do: open /x\n- do: click the card\n- check: t = "Merged"\n## b\n- do: open /y'
   it('acts on the ref the model named', async () => {
     const r = await run('## a\n- do: click the card', { answers: [answer({ ref: 'e2', action: 'click', reason: '' })] })
-    expect(r.log).toEqual(['act click e2 '])
+    expect(r.log).toEqual(['picture e2 keep', 'act click e2 '])
     expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('leaves a before picture with one box and the act in its words, and none on the picture after', async () => {
+    const r = await run('## a\n- do: click the card', {
+      page: { pictured: { e2: { left: 1, top: 2, right: 30, bottom: 40 } } },
+      answers: [answer({ ref: 'e2', action: 'click', reason: '' })],
+    })
+    const step = r.summary.results[0]!.steps[0]!
+    expect(step.before?.screenshot).toEqual(new Uint8Array([2]))
+    expect(step.before?.marks).toMatchObject({
+      says: 'Clicked "the card".',
+      boxes: [{ name: 'the card', left: 1, top: 2, right: 30, bottom: 40 }],
+      expected: null,
+      found: null,
+      compared: null,
+    })
+    expect(step.marks).toBeUndefined()
+    expect(step.screenshot).toEqual(new Uint8Array([1]))
+  })
+  it('a before picture that fails does not stop the act or change its status', async () => {
+    const ans = () => [answer({ ref: 'e2', action: 'click', reason: '' })]
+    const withFail = await run('## a\n- do: click the card', { page: { pictureFails: 'no room' }, answers: ans() })
+    const without = await run('## a\n- do: click the card', { answers: ans() })
+    expect(withFail.log).toEqual(['picture e2 keep', 'act click e2 '])
+    expect(withFail.summary.results[0]!.steps[0]!.status).toBe(without.summary.results[0]!.steps[0]!.status)
+    expect(withFail.summary.results[0]!.steps[0]!.before).toBeUndefined()
+  })
+  it('a failed act keeps its before picture, and the words say it failed', async () => {
+    const r = await run('## a\n- do: click the card', {
+      page: { actFails: 'covered' },
+      answers: [answer({ ref: 'e2', action: 'click', reason: '' })],
+    })
+    const step = r.summary.results[0]!.steps[0]!
+    expect(step.status).toBe('failed')
+    expect(step.message).toBe('click on e2: covered')
+    expect(step.before?.marks.says).toBe('Clicking "the card" failed.')
+  })
+  it('types a value into the element, in the words of the case', async () => {
+    const r = await run('## a\n- do: type "Dune" into the title', {
+      answers: [answer({ ref: 'e1', action: 'fill', value: 'Dune', reason: '' })],
+    })
+    expect(r.summary.results[0]!.steps[0]!.before?.marks.says).toBe('Typed "Dune" into "the title".')
+  })
+  it('a scroll takes no before picture', async () => {
+    const r = await run('## a\n- do: scroll to the last card', {
+      answers: [answer({ ref: 'e2', action: 'scroll', reason: '' })],
+    })
+    expect(r.summary.results[0]!.steps[0]!.before).toBeUndefined()
+  })
+  it('an interrupt between the before picture and the act makes no act', async () => {
+    const r = await run('## a\n- do: click the card', {
+      abortOnPicture: true,
+      answers: [answer({ ref: 'e2', action: 'click', reason: '' })],
+    })
+    expect(r.log.some((l) => l.startsWith('act'))).toBe(false)
+    expect(r.summary.results[0]!.steps[0]!.status).toBe('broken')
   })
   it('scrolls the element the model named', async () => {
     const r = await run('## a\n- do: scroll to the last card', {
@@ -961,7 +1022,7 @@ describe('do:', () => {
         answer({ ref: 'e2', action: 'hover', reason: '' }),
       ],
     })
-    expect(r.log).toEqual(['act press e1 ControlOrMeta+K', 'act hover e2 '])
+    expect(r.log).toEqual(['picture e1 keep', 'act press e1 ControlOrMeta+K', 'picture e2 keep', 'act hover e2 '])
   })
   it('presses a page-level key with no ref, sending it to the page', async () => {
     const r = await run('## a\n- do: Press ControlOrMeta+K.', {
@@ -989,7 +1050,7 @@ describe('do:', () => {
     const r = await run('## a\n- do: click the card', {
       answers: [answer({ ref: null, action: 'click', reason: 'nothing matches' })],
     })
-    expect(r.log).toEqual([])
+    expect(r.log).toEqual(['picture '])
     expect(r.summary.results[0]!.steps[0]!.message).toBe('no element: nothing matches')
   })
   it('a failed do skips the rest of its use case and the next use case still runs', async () => {
@@ -1606,7 +1667,7 @@ describe('marks beside a step’s picture (#1998)', () => {
         answer({ found: true, value: 'http://x/x', ref: 'url', reason: '' }),
       ],
     })
-    expect(r.log.some((l) => l.startsWith('picture'))).toBe(false)
+    expect(r.log.filter((l) => l.startsWith('picture'))).toEqual(['picture e1 keep'])
     expect(r.summary.results[0]!.steps.every((s) => s.marks === undefined)).toBe(true)
   })
   it('an address check the model could not answer has no marks and no picture call', async () => {

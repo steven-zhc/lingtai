@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { expectedWords, marksOf, noElement, placeIn, saysAlign, saysSpace } from '../src/marks.ts'
+import { expectedWords, marksOf, noElement, placeIn, saysAct, saysAlign, saysSpace } from '../src/marks.ts'
 import type { Picture } from '../src/ports.ts'
 
 const picture = (boxes: Picture['boxes']): Picture => ({
@@ -9,6 +9,28 @@ const picture = (boxes: Picture['boxes']): Picture => ({
   height: 2000,
   window: { left: 0, top: 600, right: 800, bottom: 1200 },
   boxes,
+})
+
+describe('saysAct', () => {
+  it('names the element without the verb of the act', () => {
+    expect(saysAct('click', 'click the first book', '', false)).toBe('Clicked "the first book".')
+    expect(saysAct('fill', 'type "Dune" into the title', 'Dune', false)).toBe('Typed "Dune" into "the title".')
+    expect(saysAct('press', 'press Enter in the search', 'Enter', false)).toBe(
+      'Pressed "Enter" on "Enter in the search".',
+    )
+    expect(saysAct('hover', 'hover over the card', '', false)).toBe('Hovered over "the card".')
+  })
+  it('keeps the whole instruction when no verb of the act leads it', () => {
+    expect(saysAct('click', 'remove "Dune"', '', false)).toBe('Clicked "remove "Dune"".')
+  })
+  it('says the key the adapter presses, and the value typed, even when the act failed', () => {
+    expect(saysAct('press', 'press the search', '', false)).toBe('Pressed "Enter" on "the search".')
+    expect(saysAct('fill', 'type "Dune" into the title', 'Dune', true)).toBe('Typing "Dune" into "the title" failed.')
+    expect(saysAct('press', 'press the search', '', true)).toBe('Pressing "Enter" on "the search" failed.')
+  })
+  it('says a failed act failed, without the error', () => {
+    expect(saysAct('click', 'click the first book', '', true)).toBe('Clicking "the first book" failed.')
+  })
 })
 
 describe('marks', () => {
