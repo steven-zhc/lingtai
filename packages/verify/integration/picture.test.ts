@@ -182,6 +182,29 @@ describe.skipIf(!chromiumInstalled)('Page.picture in a real browser', () => {
     expect(r.after).toEqual(r.before)
   })
 
+  it('a picture taken before an act, with restore false, leaves the page scrolled and boxes a button the click removes', async () => {
+    const doc = `<!doctype html><title>p</title><div style="height:2400px"></div>
+<button id="go" onclick="this.remove()">Remove me</button><div style="height:400px"></div>`
+    const r = await inPage(
+      (page) =>
+        Effect.gen(function* () {
+          const snapshot = yield* page.snapshot()
+          const go = refOf(snapshot, 'Remove me')
+          const pic = yield* page.picture([{ ref: go }], { restore: false })
+          const scrolled = yield* page.seen(go)
+          yield* page.act(go, 'click', '')
+          const after = yield* page.snapshot()
+          return { pic, scrolled, gone: !JSON.stringify(after).includes('Remove me') }
+        }),
+      doc,
+    )
+    // The button was below the fold: it is scrolled to, and stays where the picture put it.
+    expect(r.pic.boxes[0]).not.toBeNull()
+    expect('hidden' in r.scrolled).toBe(false)
+    // The click took it off the page, and `before` still has it boxed.
+    expect(r.gone).toBe(true)
+  })
+
   it.each([0, 100])('the window is put back where it was (y=%i), and the target is seen as before', async (start) => {
     const r = await inPage(
       (page) =>

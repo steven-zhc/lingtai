@@ -75,6 +75,34 @@ describe('toAllure', () => {
       'id3-attachment.zip',
     ])
   })
+  it('attaches before and its marks last, and a step with none is byte for byte what it was', () => {
+    const marks = {
+      picture: { width: 1, height: 1 },
+      says: 'b',
+      expected: null,
+      found: null,
+      boxes: [],
+      compared: null,
+    }
+    const withBefore: UseCaseOutcome = {
+      ...outcome,
+      steps: [{ ...outcome.steps[0]!, before: { screenshot: new Uint8Array([7]), marks } }, outcome.steps[1]!],
+    }
+    let n = 0
+    const a = toAllure(withBefore, 'e2e/a.md', () => `id${++n}`)
+    expect(a.result.steps[0]!.attachments.map((x) => x.name)).toEqual(['screenshot', 'before', 'before marks'])
+    expect(a.result.steps[0]!.attachments[1]).toMatchObject({ type: 'image/png' })
+    expect(a.result.steps[0]!.attachments[2]).toMatchObject({ type: 'application/json' })
+    expect(a.files.find((f) => f.name === a.result.steps[0]!.attachments[2]!.source)!.content).toBe(
+      JSON.stringify(marks),
+    )
+    let m = 0
+    let k = 0
+    const plain = toAllure(outcome, 'e2e/a.md', () => `id${++m}`)
+    const same = toAllure({ ...outcome, steps: outcome.steps.map((s) => ({ ...s })) }, 'e2e/a.md', () => `id${++k}`)
+    expect(JSON.stringify(plain.result)).toBe(JSON.stringify(same.result))
+    expect(JSON.stringify(plain.result.steps)).not.toContain('"name":"before')
+  })
   it('keeps one historyId per cases and use case, so repeated runs line up', () => {
     const a = toAllure(outcome, 'e2e/a.md', () => 'x').result.historyId
     expect(toAllure(outcome, 'e2e/a.md', () => 'y').result.historyId).toBe(a)
