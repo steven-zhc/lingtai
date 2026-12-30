@@ -52,6 +52,7 @@ import { observedCall } from './hook-socket.ts'
 import { NO_RUN_LOG } from './run-log.ts'
 import type { AuthStatus, Invocable, RunOutcome, RunRequest, Runtime, RuntimeCapabilities, Spawned } from './runtime.ts'
 import { neverStarted } from './runtime.ts'
+import { repair } from './schema-fit.ts'
 
 export const CLAUDE_CODE_CAPABILITIES: RuntimeCapabilities = {
   id: 'claude-code',
@@ -570,7 +571,13 @@ const runChild = Effect.fn('agent.run')(function* (
     // object traced as prose would be both unreadable and a lie about what
     // the agent said. What is left when the process dies mid-line is
     // dropped: it is the partial-stream case, and a fragment is not a fact.
+    const watch = request.onMisfit !== undefined && request.outputSchema !== undefined
+    const calls = new Map<string, unknown>()
     const stream = lineReader((line) => {
+      if (watch) {
+        const seen = misfitOf(line, calls)
+        if (seen !== undefined) onMisfit(seen)
+      }
       for (const [label, detail] of traceOf(line, { tools: request.traceTools === true })) {
         trace.note(label, detail)
       }
@@ -639,17 +646,18 @@ const runChild = Effect.fn('agent.run')(function* (
       }
     }
 
-    const kill = (kind: 'timeout' | 'aborted', detail: string) => {
+    const stoppedWith = (failure: RunOutcome['failure']): RunOutcome => ({
+      exitCode: null,
+      turns: 0,
+      durationMs: Date.now() - started,
+      costUsd: null,
+      text: null,
+      failure,
+      sessionId,
+    })
+
+    const kill = (stopped: RunOutcome) => {
       if (killed !== undefined || settled) return
-      const stopped: RunOutcome = {
-        exitCode: null,
-        turns: 0,
-        durationMs: Date.now() - started,
-        costUsd: null,
-        text: null,
-        failure: { kind, detail },
-        sessionId,
-      }
       killed = stopped
       if (signalGroup('SIGTERM')) return finish(stopped)
       if (grouped) {
@@ -668,13 +676,14 @@ const runChild = Effect.fn('agent.run')(function* (
         // waiting, and say so when something in it is still alive.
         last = setTimeout(() => {
           const survived = grouped && !signalGroup(0)
+          if (survived) trace.note('kill', 'the process group was still alive after SIGKILL')
           finish(
-            survived
+            survived && stopped.failure !== null
               ? {
                   ...stopped,
                   failure: {
-                    kind,
-                    detail: `${detail}; the process group was still alive after SIGKILL`,
+                    ...stopped.failure,
+                    detail: `${stopped.failure.detail}; the process group was still alive after SIGKILL`,
                   },
                 }
               : stopped,
@@ -683,8 +692,23 @@ const runChild = Effect.fn('agent.run')(function* (
       }, 5_000)
     }
 
-    const wall = setTimeout(() => kill('timeout', `no result within ${request.limits.wallMs}ms`), request.limits.wallMs)
-    const onAbort = () => kill('aborted', 'the conductor aborted the run')
+    function onMisfit(seen: Misfit) {
+      if (killed !== undefined || settled) return
+      const fixed =
+        request.onMisfit === 'repair' ? repair(seen.input, request.outputSchema) : ({ repaired: false } as const)
+      if (fixed.repaired) {
+        trace.note('misfit', `${seen.id}: repaired`)
+        return kill({ ...stoppedWith(null), structured: fixed.value })
+      }
+      trace.note('misfit', `${seen.id}: ${seen.detail}`)
+      kill(stoppedWith({ kind: 'no-structured-answer', detail: seen.detail }))
+    }
+
+    const wall = setTimeout(
+      () => kill(stoppedWith({ kind: 'timeout', detail: `no result within ${request.limits.wallMs}ms` })),
+      request.limits.wallMs,
+    )
+    const onAbort = () => kill(stoppedWith({ kind: 'aborted', detail: 'the conductor aborted the run' }))
     request.signal?.addEventListener('abort', onAbort, { once: true })
 
     child.on('error', (err) =>
@@ -914,6 +938,60 @@ export function traceOf(line: string, options: { tools?: boolean } = {}): readon
     }
   }
   return said
+}
+
+export interface Misfit {
+  readonly id: string
+  /** The `StructuredOutput` call's input, as the stream gave it. */
+  readonly input: unknown
+  /** The command's own sentence, clipped. */
+  readonly detail: string
+}
+
+/**
+ * Reads one stream line for a refused answer (#1994). `calls` holds every `StructuredOutput`
+ * call seen so far, by id; a `tool_result` for one of them with `is_error: true` is a misfit.
+ * The id and the flag decide, never the sentence, which is the command's prose.
+ */
+export function misfitOf(line: string, calls: Map<string, unknown>): Misfit | undefined {
+  const t = line.trim()
+  if (!t.startsWith('{')) return undefined
+  let event: { type?: string; message?: { content?: unknown } }
+  try {
+    event = JSON.parse(t) as typeof event
+  } catch {
+    return undefined
+  }
+  const content = event.message?.content
+  if (!Array.isArray(content)) return undefined
+  for (const block of content as Record<string, unknown>[]) {
+    if (event.type === 'assistant' && block.type === 'tool_use' && block.name === 'StructuredOutput') {
+      if (typeof block.id === 'string') calls.set(block.id, block.input)
+    }
+    if (
+      event.type === 'user' &&
+      block.type === 'tool_result' &&
+      block.is_error === true &&
+      typeof block.tool_use_id === 'string' &&
+      calls.has(block.tool_use_id)
+    ) {
+      const c = block.content
+      const text =
+        typeof c === 'string'
+          ? c
+          : Array.isArray(c)
+            ? c
+                .map((b) =>
+                  typeof b === 'object' && b !== null && typeof (b as { text?: unknown }).text === 'string'
+                    ? (b as { text: string }).text
+                    : '',
+                )
+                .join('')
+            : ''
+      return { id: block.tool_use_id, input: calls.get(block.tool_use_id), detail: text.slice(0, 500) }
+    }
+  }
+  return undefined
 }
 
 /**

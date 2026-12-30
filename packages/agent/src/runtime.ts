@@ -142,6 +142,14 @@ export interface RunRequest {
    * `--output-schema <file>`. Absent is an ordinary, unconstrained run.
    */
   outputSchema?: Record<string, unknown>
+  /**
+   * What to do at the first answer that does not fit `outputSchema` (#1994): `'end'` ends the call
+   * there, `'repair'` also trims the spaces round a field's name and uses the answer if it then fits.
+   * Absent, nothing changes. Claude Code honours it, reading the refusal off its stream; the other
+   * adapters ignore it. It is for short model-only calls: a reviewer or design agent would lose
+   * minutes of work. An ended call has no receipt, so its `costUsd` is null.
+   */
+  onMisfit?: 'end' | 'repair'
   /** Killed when this aborts, producing a `timeout` failure rather than silence. */
   signal?: AbortSignal
   /**
