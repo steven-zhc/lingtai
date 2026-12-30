@@ -59,7 +59,7 @@ describe('measured', () => {
   const act = byId('act')
   const passedWith = (a: Ability): Ability => ({
     ...a,
-    passed: { prompt: promptIdOf(a)!, models: a.asks.map((k) => k.model), at: '2026-12-29' },
+    passed: { prompt: promptIdOf(a), models: a.asks.map((k) => k.model), at: '2026-12-29' },
   })
 
   it('is never without a pass', () => {
@@ -69,6 +69,15 @@ describe('measured', () => {
   it('is measured where nothing moved', () => {
     expect(measured(passedWith(act))).toBe('measured')
     expect(measured(passedWith(byId('text')))).toBe('measured')
+  })
+
+  it('records a pass of an entry that asks nothing with a null prompt id', () => {
+    for (const id of ['text', 'open']) {
+      const a = byId(id)
+      const passed: Ability = { ...a, passed: { prompt: promptIdOf(a), models: [], at: '2026-12-29' } }
+      expect(passed.passed!.prompt).toBeNull()
+      expect(measured(passed)).toBe('measured')
+    }
   })
 
   it('is changed where the models differ', () => {

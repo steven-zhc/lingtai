@@ -43,7 +43,8 @@ export type AbilityAsk = {
   model: string | null
 }
 
-export type Passed = { prompt: string; models: readonly (string | null)[]; at: string }
+/** `prompt` is `null` for an entry that asks nothing, as `promptIdOf` is. */
+export type Passed = { prompt: string | null; models: readonly (string | null)[]; at: string }
 
 export type Ability = {
   id: AbilityId
