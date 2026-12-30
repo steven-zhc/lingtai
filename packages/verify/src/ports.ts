@@ -169,6 +169,13 @@ export interface Page {
    * Playwright returned no `Response` (a same-document navigation).
    */
   goto(url: string): Effect.Effect<{ note: string | null; status: number | null }, PageError>
+  /**
+   * The first stylesheet this document uses that did not load, and whether it is the application's own (the address first
+   * asked for has the document's origin); one from another server first, then the page's order; null when none. A request
+   * belongs to the document that made it, in its own tab: the same address in another tab or before a navigation says
+   * nothing. Fails when the page closes or navigates while it is asked.
+   */
+  unstyled(): Effect.Effect<{ url: string; own: boolean } | null, PageError>
   /** Resizes the window; it holds until the next call, and a new use case starts at `DEFAULT_VIEWPORT`. */
   setViewport(width: number, height: number): Effect.Effect<void, PageError>
   snapshot(): Effect.Effect<string, PageError>
