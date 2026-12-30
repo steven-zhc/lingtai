@@ -105,6 +105,13 @@ const NOT_COUNTED: readonly Exclusion[] = [
 /** Where the program's own run is: a host's edge (0101 §6). */
 const HOST_EDGES: readonly Exclusion[] = [
   { path: 'apps/cli/src/entry.ts', async: 0, run: 1, reason: "the program's one run (0101 §6)" },
+  {
+    path: 'apps/cli/src/evals/run.ts',
+    async: 0,
+    run: 1,
+    reason:
+      "the evals command's one run, a developer's entry and not a lingtai command (ADR 0133); approved by the operator, 2026-12-29",
+  },
 ]
 
 interface Hit {
