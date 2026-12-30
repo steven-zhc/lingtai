@@ -467,7 +467,13 @@ export type StepRow =
        * What the lightbox opens for this step: the picture before the act where there is one, else the screenshot, with
        * its marks and the step's own verdict for the pill. Null where there is no image.
        */
-      open: { href: string; caption: string; pill: 'passed' | 'failed' | 'not tested'; marks: StepMarks | null } | null
+      open: {
+        href: string
+        caption: string
+        pill: 'passed' | 'failed' | 'not tested'
+        marks: StepMarks | null
+        after: string | null
+      } | null
     }
   | {
       kind: 'seed'
@@ -535,6 +541,8 @@ export function rowOf(s: AcceptanceStep): StepRow {
             caption,
             pill: untested ? 'not tested' : s.status === 'passed' ? 'passed' : 'failed',
             marks: before === null ? (s.marks ?? null) : before.marks,
+            // The picture after the act, where the open one is the page before it.
+            after: before === null ? null : href,
           },
     frame,
     red: kind !== 'look' && s.status === 'failed',
@@ -629,15 +637,166 @@ export function useCasesNotes(v: AcceptanceView): { tone: 'hold' | 'no' | 'muted
 }
 
 /** What a lightbox opens: one use case's page steps that have an image, each with its caption. */
-export function lightboxOf(m: UseCaseModel): OpenImage[] {
+export function lightboxOf(m: UseCaseModel): LightboxEntry[] {
   return lightboxOfRows(m.rows)
 }
 
 export type OpenImage = NonNullable<Extract<StepRow, { kind: 'page' }>['open']>
 
-/** The images of a row list in step order: what the arrow keys walk. */
-export const lightboxOfRows = (rows: readonly StepRow[]): OpenImage[] =>
-  rows.flatMap((r) => (r.kind === 'page' && r.href !== null && r.open !== null ? [r.open] : []))
+/** One picture the arrow keys walk: its row in the list, and whether it is the page before the act or the page after. */
+export type LightboxEntry = Omit<OpenImage, 'after'> & { row: number; side: 'before' | 'after' }
+
+/**
+ * The images of a row list in step order: what the arrow keys walk, and the only list of them. A `do:` with a before
+ * picture is two entries, the page before with its marks, then the page after, unmarked.
+ */
+export const lightboxOfRows = (rows: readonly StepRow[]): LightboxEntry[] =>
+  rows.flatMap((r, row): LightboxEntry[] => {
+    if (r.kind !== 'page' || r.href === null || r.open === null) return []
+    const { after, ...open } = r.open
+    if (after === null) return [{ ...open, row, side: 'after' }]
+    return [
+      { ...open, row, side: 'before' },
+      { ...open, href: after, marks: null, row, side: 'after' },
+    ]
+  })
+
+export interface Rect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** The part of a thumbnail a picture can fill: its 160 × 100 border box less the 2 px border of a failed step. */
+const THUMB = { w: 156, h: 96 }
+
+/** The part of the picture a thumbnail shows, in the picture's own pixels; null where there is nothing to look at. */
+export function cropOf(marks: StepMarks | null, frame = THUMB, pad = 12): Rect | null {
+  if (marks === null || marks.boxes.length === 0) return null
+  const { width: pw, height: ph } = marks.picture
+  const l = Math.max(0, Math.min(...marks.boxes.map((b) => b.left)) - pad)
+  const t = Math.max(0, Math.min(...marks.boxes.map((b) => b.top)) - pad)
+  const r = Math.min(pw, Math.max(...marks.boxes.map((b) => b.right)) + pad)
+  const b = Math.min(ph, Math.max(...marks.boxes.map((x) => x.bottom)) + pad)
+  let w = r - l
+  let h = b - t
+  const ratio = frame.w / frame.h
+  // Grow to the frame's shape, but never past the picture's edge, and never below what holds the boxes.
+  if (w / h < ratio) w = Math.min(Math.max(w, h * ratio), pw)
+  else h = Math.min(Math.max(h, w / ratio), ph)
+  const left = Math.min(Math.max(0, (l + r) / 2 - w / 2), pw - w)
+  const top = Math.min(Math.max(0, (t + b) / 2 - h / 2), ph - h)
+  return { left, top, width: w, height: h }
+}
+
+/** A crop drawn inside a frame, contained and centred: the scale, the part it fills, and where the whole picture lies. */
+export function fitOf(
+  crop: Rect,
+  picture: { width: number; height: number },
+  frame = THUMB,
+): { scale: number; inner: Rect; img: Rect } {
+  const scale = Math.min(frame.w / crop.width, frame.h / crop.height)
+  const width = crop.width * scale
+  const height = crop.height * scale
+  const inner = { left: (frame.w - width) / 2, top: (frame.h - height) / 2, width, height }
+  // `img` is relative to `inner`, which clips it.
+  const img = {
+    left: -crop.left * scale,
+    top: -crop.top * scale,
+    width: picture.width * scale,
+    height: picture.height * scale,
+  }
+  return { scale, inner, img }
+}
+
+type Side = 'above' | 'below' | 'right' | 'left'
+
+/**
+ * Where a label sits: its own side where it fits, else the first that does, else `under` (the list below the picture).
+ * `size` is the label's width and height in the picture's pixels, so the caller says how large the picture is drawn.
+ */
+export function placeOf(
+  label: { x: number; y: number; at: Side },
+  box: { left: number; top: number; right: number; bottom: number },
+  picture: { width: number; height: number },
+  size: { w: number; h: number },
+  taken: readonly Side[] = [],
+): Side | 'under' {
+  const rectOf = (at: Side) => {
+    // Its own side is where the label was put; another is anchored to that side of the box.
+    const { x, y } = at === label.at ? label : anchorOf(box, at)
+    switch (at) {
+      case 'above':
+        return { l: x, t: y - size.h, r: x + size.w, b: y }
+      case 'below':
+      case 'right':
+        return { l: x, t: y, r: x + size.w, b: y + size.h }
+      case 'left':
+        return { l: x - size.w, t: y, r: x, b: y + size.h }
+    }
+  }
+  const fits = (at: Side) => {
+    // A side of the box another label already moved to would put the two at one point.
+    if (at !== label.at && taken.includes(at)) return false
+    const q = rectOf(at)
+    const inside = q.l >= 0 && q.t >= 0 && q.r <= picture.width && q.b <= picture.height
+    const covers = q.l < box.right && q.r > box.left && q.t < box.bottom && q.b > box.top
+    return inside && !covers
+  }
+  const order: Side[] = [label.at, ...(['above', 'below', 'right', 'left'] as const).filter((a) => a !== label.at)]
+  return order.find(fits) ?? 'under'
+}
+
+/** The point a label is anchored at when it sits on this side of its box. */
+export function anchorOf(
+  box: { left: number; top: number; right: number; bottom: number },
+  at: Side,
+): { x: number; y: number } {
+  switch (at) {
+    case 'above':
+      return { x: box.left, y: box.top }
+    case 'below':
+      return { x: box.left, y: box.bottom }
+    case 'right':
+      return { x: box.right, y: box.top }
+    case 'left':
+      return { x: box.left, y: box.top }
+  }
+}
+
+/** The enlarged view of a small difference, in the picture's pixels: only an `align` of under 8 px and over 0 has one. */
+export function zoomOf(marks: StepMarks | null, side = 40): Rect | null {
+  const c = marks?.compared
+  if (marks == null || c == null || c.kind !== 'align' || !(c.by > 0 && c.by < 8) || marks.boxes.length === 0)
+    return null
+  const { width: pw, height: ph } = marks.picture
+  const vertical = c.edge === 'left' || c.edge === 'right' || c.edge === 'center'
+  const at = (b: StepMarks['boxes'][number]) =>
+    vertical
+      ? c.edge === 'left'
+        ? b.left
+        : c.edge === 'right'
+          ? b.right
+          : (b.left + b.right) / 2
+      : c.edge === 'top'
+        ? b.top
+        : c.edge === 'bottom'
+          ? b.bottom
+          : (b.top + b.bottom) / 2
+  const along = marks.boxes.map(at)
+  const mid = (Math.min(...along) + Math.max(...along)) / 2
+  // Across the other axis: centred where the boxes come nearest (the middle of the gap, or of their overlap).
+  const lo = marks.boxes.map((b) => (vertical ? b.top : b.left))
+  const hi = marks.boxes.map((b) => (vertical ? b.bottom : b.right))
+  const other = (Math.max(...lo) + Math.min(...hi)) / 2
+  const w = Math.min(side, vertical ? pw : ph)
+  const h = Math.min(side, vertical ? ph : pw)
+  const clamp = (v: number, size: number, max: number) => Math.min(Math.max(0, v - size / 2), max - size)
+  return vertical
+    ? { left: clamp(mid, w, pw), top: clamp(other, h, ph), width: w, height: h }
+    : { left: clamp(other, h, pw), top: clamp(mid, w, ph), width: h, height: w }
+}
 
 /**
  * One square per acceptance round on a use case's title line (#1962). Everything it says is decided here, from what the

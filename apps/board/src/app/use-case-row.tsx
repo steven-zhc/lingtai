@@ -10,9 +10,17 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 
-import { lightboxOfRows, type OpenImage, type StepRow } from '@/lib/acceptance-view'
+import {
+  cropOf,
+  fitOf,
+  lightboxOfRows,
+  zoomOf,
+  type OpenImage,
+  type StepMarks,
+  type StepRow,
+} from '@/lib/acceptance-view'
 
-import { MarksLayer, nextShown, toggleLabel } from './marks-layer'
+import { drawingOf, labelSides, MarksLayer, nextShown, toggleLabel, underOf } from './marks-layer'
 
 export type KeyAction = 'prev' | 'next' | 'close'
 
@@ -34,14 +42,23 @@ export function Lightbox({
   onClose,
   shown = true,
   onToggle = () => {},
+  scale = 1,
+  onScale = () => {},
 }: {
   image: { href: string; caption: string; pill?: 'passed' | 'failed' | 'not tested'; marks?: OpenImage['marks'] }
   onClose: () => void
   shown?: boolean
   onToggle?: () => void
+  /** CSS pixels per picture pixel, as drawn: what a label's room is measured against. */
+  scale?: number
+  onScale?: (scale: number) => void
 }) {
   const marks = image.marks ?? null
   const pill = image.pill ?? 'failed'
+  const zoom = zoomOf(marks)
+  const zoomLines = marks === null || zoom === null ? [] : drawingOf(marks).lines
+  const sides = marks === null ? {} : labelSides(marks, scale)
+  const under = marks === null ? [] : underOf(marks, sides)
   return (
     <div className="lightbox" role="dialog" aria-modal="true" aria-label={image.caption} onClick={() => onClose()}>
       <figure onClick={(e) => e.stopPropagation()}>
@@ -58,28 +75,119 @@ export function Lightbox({
         )}
         <div className="shot">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={image.href} alt={image.caption} />
+          <img
+            src={image.href}
+            alt={image.caption}
+            onLoad={(e) => marks !== null && onScale(e.currentTarget.clientWidth / marks.picture.width)}
+          />
           {marks === null ? null : (
-            <MarksLayer marks={marks} tone={pill === 'passed' ? 'pass' : 'fail'} shown={shown} />
+            <MarksLayer marks={marks} tone={pill === 'passed' ? 'pass' : 'fail'} shown={shown} sides={sides} />
           )}
           {/* The first stop for the keyboard: the dialog renders after the whole page. */}
           <button type="button" className="btn sm close" aria-label="close" autoFocus onClick={() => onClose()}>
             ×
           </button>
         </div>
+        {marks === null || zoom === null || !shown ? null : (
+          <svg
+            className="zoom"
+            viewBox={`${zoom.left} ${zoom.top} ${zoom.width} ${zoom.height}`}
+            width={zoom.width * 6}
+            height={zoom.height * 6}
+            role="img"
+            aria-label={`enlarged: ${marks.says}`}
+          >
+            <image href={image.href} width={marks.picture.width} height={marks.picture.height} />
+            {zoomLines.map((l, i) => (
+              <line
+                key={i}
+                x1={l.x1}
+                y1={l.y1}
+                x2={l.x2}
+                y2={l.y2}
+                stroke={pill === 'passed' ? 'var(--pass)' : 'var(--fail)'}
+                strokeWidth={1}
+                strokeDasharray="3 2"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </svg>
+        )}
+        {under.length === 0 || !shown ? null : (
+          <ol className="under">
+            {under.map((u) => (
+              <li key={u.n}>
+                {u.n} {u.text}
+              </li>
+            ))}
+          </ol>
+        )}
         <figcaption>{image.caption}</figcaption>
       </figure>
     </div>
   )
 }
 
+/** A thumbnail: the part of the picture round the marks, boxed, or the top left where there is nothing marked. */
+export function Thumb({
+  src,
+  alt,
+  marks,
+  tone = 'fail',
+}: {
+  src: string
+  alt: string
+  marks: StepMarks | null
+  tone?: 'pass' | 'fail'
+}) {
+  const crop = cropOf(marks)
+  if (marks === null || crop === null)
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt={alt} loading="lazy" />
+  const { inner, img, scale } = fitOf(crop, marks.picture)
+  return (
+    <span className="crop" style={{ left: inner.left, top: inner.top, width: inner.width, height: inner.height }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={src}
+        alt={alt}
+        loading="lazy"
+        style={{ left: img.left, top: img.top, width: img.width, height: img.height }}
+      />
+      <svg viewBox={`${crop.left} ${crop.top} ${crop.width} ${crop.height}`} aria-hidden="true" data-scale={scale}>
+        {marks.boxes.map((b, i) => (
+          <rect
+            key={i}
+            x={b.left}
+            y={b.top}
+            width={b.right - b.left}
+            height={b.bottom - b.top}
+            fill="none"
+            stroke={tone === 'pass' ? 'var(--pass)' : 'var(--fail)'}
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
+      </svg>
+    </span>
+  )
+}
+
 export function UseCaseRow({ rows }: { rows: readonly StepRow[] }) {
   // The images, in step order: what the arrow keys walk.
   const images = lightboxOfRows(rows)
-  // Each row's place among them: a row's lightbox picture is not always its thumbnail's, so it is never found by href.
-  let next = 0
-  const placeOf = rows.map((r) => (r.kind === 'page' && r.href !== null && r.open !== null ? next++ : -1))
   const [open, setOpen] = useState<number | null>(null)
+  const [scale, setScale] = useState(1)
+  useEffect(() => {
+    if (open === null) return
+    const onResize = () => {
+      const img = document.querySelector<HTMLImageElement>('.lightbox .shot img')
+      const w = images[open]?.marks?.picture.width
+      if (img !== null && w !== undefined && img.clientWidth > 0) setScale(img.clientWidth / w)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [open, images])
   // The picture whose marks are hidden: any other one opens with its marks shown.
   const [hidden, setHidden] = useState<number | null>(null)
   const marksShown = hidden === null || hidden !== open
@@ -116,7 +224,9 @@ export function UseCaseRow({ rows }: { rows: readonly StepRow[] }) {
                 {r.note === null ? null : <span className="why"> — {r.note}</span>}
               </li>
             )
-          const at = placeOf[i] ?? -1
+          // The first picture of a row is its thumbnail's: the page before, for an act that has one.
+          const at = images.findIndex((e) => e.row === i)
+          const marks = at < 0 ? null : (images[at]?.marks ?? null)
           return (
             <li key={i} className={`step ${r.red ? 'red' : ''} ${r.frame}`}>
               {r.href === null ? (
@@ -126,7 +236,7 @@ export function UseCaseRow({ rows }: { rows: readonly StepRow[] }) {
               ) : (
                 <a
                   className="thumb"
-                  href={r.href}
+                  href={at < 0 ? r.href : (images[at]?.href ?? r.href)}
                   onClick={(e) => {
                     // A modified click is the browser's own: a new tab, a download.
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
@@ -134,11 +244,15 @@ export function UseCaseRow({ rows }: { rows: readonly StepRow[] }) {
                     setOpen(at)
                   }}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={r.href} alt={r.caption} loading="lazy" />
+                  <Thumb
+                    src={at < 0 ? r.href : (images[at]?.href ?? r.href)}
+                    alt={r.caption}
+                    marks={marks}
+                    tone={images[at]?.pill === 'passed' ? 'pass' : 'fail'}
+                  />
                 </a>
               )}
-              <span className="cap">{r.caption}</span>
+              <span className="cap">{marks === null || marks.boxes.length === 0 ? r.caption : marks.says}</span>
               {r.href !== null && r.note !== null && !r.red ? <span className="note">{r.note}</span> : null}
             </li>
           )
@@ -148,6 +262,8 @@ export function UseCaseRow({ rows }: { rows: readonly StepRow[] }) {
         <Lightbox
           image={current}
           shown={marksShown}
+          scale={scale}
+          onScale={setScale}
           onToggle={() => setHidden(nextShown(marksShown) ? null : open)}
           onClose={() => setOpen(null)}
         />
