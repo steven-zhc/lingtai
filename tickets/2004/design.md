@@ -13,7 +13,7 @@
 
 Playwright has no document id. The main `Frame` object stays the same across navigations, so `req.frame()` cannot tell two documents of one tab apart. Each page therefore keeps a **document number**:
 
-- **When it goes up**: when that page's main frame gets the *response* to a navigation request (`req.isNavigationRequest() && req.frame() === page.mainFrame()`). The response is the closest event Playwright gives to commit. The old document can still make requests until then. The new document cannot start a stylesheet request before then, because there is no HTML to parse yet. It goes up only for a response that replaces the document on display: a redirect hop (a 3xx but 304 that has a `Location`; a 300 without one is an answer and replaces the document), a 204 or 205 and a download (`content-disposition: attachment`) leave the document and its records where they are, and a navigation that fails raises nothing.
+- **When it goes up**: when that page's main frame gets the *response* to a navigation request (`req.isNavigationRequest() && req.frame() === page.mainFrame()`). The response is the closest event Playwright gives to commit. The old document can still make requests until then. The new document cannot start a stylesheet request before then, because there is no HTML to parse yet. It goes up only for a response that replaces the document on display: a redirect hop (301, 302, 303, 307 or 308 that has a `Location`, the statuses Chromium follows; a 300 or a 3xx without a `Location` is an answer and replaces the document), a 204 or 205 and a download (`content-disposition: attachment`) leave the document and its records where they are, and a navigation that fails raises nothing.
 - **Not the `request` event**: a navigation that is still loading would hide the failures of the document that is still showing.
 - **Not `framenavigated`**: Playwright also fires it for `history.pushState`, and the ticket says `pushState` is not a new document. This claim is about the library, not this codebase. The integration case below settles it. Add one: a 404 stylesheet, then `pushState`, should still name the stylesheet.
 
@@ -43,7 +43,7 @@ A **closed page** rejects the same way.
 **Handlers stay synchronous.** `effect-ratchet.baseline.json` has `"packages/verify": { "async": 0, "run": 0 }` (`packages/domain/unit/effect-ratchet.baseline.json:15`). One `async` listener, or an `await req.response()` inside `requestfinished`, turns the ratchet red. Use these events instead:
 
 - **`response`** gives `status()` and `headers()['content-type']` synchronously.
-  - A status from 300 to 399 other than 304 is a redirect hop. It is not a final answer, so the request stays in flight.
+  - A 301, 302, 303, 307 or 308 with a `Location` is a redirect hop (a 300 is not: Chromium shows it). It is not a final answer, so the request stays in flight.
 - **`requestfailed`** means it failed. A 404 sends both a 404 response and `requestfailed` (the probe's first row), and either one alone is enough.
 - **The address first asked for** is found by walking `req.redirectedFrom()` back to the start of the chain. Every hop is recorded under that address.
 

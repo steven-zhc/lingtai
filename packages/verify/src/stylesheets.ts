@@ -12,9 +12,12 @@ export interface StyleRequest {
   readonly outcome: 'ok' | 'failed' | 'pending'
 }
 
-/** A redirect hop is a 3xx (not 304) that names where to go: a 300 without `Location` is an answer with a body. */
+/** The statuses Chromium follows; a 300, 304, 305 or 306 is an answer with a body, whatever else it carries. */
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308])
+
+/** A redirect hop is one of those statuses that names where to go: without `Location` it is an answer. */
 const isRedirectHop = (status: number, location: string | undefined): boolean =>
-  status >= 300 && status < 400 && status !== 304 && (location ?? '') !== ''
+  REDIRECT_STATUSES.has(status) && (location ?? '') !== ''
 
 /** Whether a response settles a stylesheet request as loaded: a redirect hop is not an answer yet (pending). */
 export function responseOutcome(
@@ -29,7 +32,7 @@ export function responseOutcome(
 }
 
 /**
- * Whether the response to a main-frame navigation request replaces the document on display. A redirect hop (a 3xx but 304 with a `Location`) is not the
+ * Whether the response to a main-frame navigation request replaces the document on display. A redirect hop (301, 302, 303, 307 or 308 with a `Location`) is not the
  * answer yet; a 204 or 205 and a download (`content-disposition: attachment`) leave the current document where it is.
  */
 export function replacesDocument(status: number, headers: Readonly<Record<string, string>>): boolean {
