@@ -1,0 +1,1 @@
+{"picture":{"width":640,"height":400},"says":"Clicked \"the add button\".","expected":null,"found":null,"boxes":[{"name":"the add button","left":500,"top":40,"right":600,"bottom":76}],"compared":null}

@@ -3619,6 +3619,15 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .lightbox img { max-width: 92vw; max-height: 82vh; object-fit: contain; background: var(--surface); }
 .lightbox figcaption { color: #fff; }
 .lightbox .shot { position: relative; display: inline-block; line-height: 0; }
+.lightbox .says { display: flex; align-items: baseline; gap: 10px; color: #fff; width: 100%; }
+.lightbox .says .sentence { font-size: var(--fs-lg); flex: 1; min-width: 0; }
+.lightbox .says .hide-marks { margin-left: auto; }
+.lightbox .marks { position: absolute; inset: 0; pointer-events: none; }
+.lightbox .marks svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lightbox .marks .mlabel { position: absolute; line-height: 1.2; font: var(--fs-xs) var(--mono); background: #fff; border: 2px solid; padding: 0 4px; white-space: nowrap; }
+.lightbox .marks .mlabel.above { transform: translateY(-100%); }
+.lightbox .marks .mlabel.right { transform: translateX(4px); }
+.lightbox .marks .mlabel.left { transform: translateX(-100%); }
 .lightbox .close { position: absolute; top: 8px; right: 8px; line-height: 1; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
 
 .acc .passed > summary { color: var(--pass); cursor: pointer; }
