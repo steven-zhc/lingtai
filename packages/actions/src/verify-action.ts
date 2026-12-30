@@ -504,7 +504,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         const splitFirst = splitOf(first.useCases)
         const redFirst = splitFirst.red
         if (redFirst.length === 0) {
-          if (splitFirst.hits.size === 0) return passed(path, first.useCases, [])
+          if (splitFirst.hits.size === 0) return passed(spec.environment, path, first.useCases, [])
           // Blocked is decided on the first red: a second run would only repeat a line a ticket already holds.
           return blockedPass(first.useCases, splitFirst.hits)
         }
@@ -588,7 +588,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             hitsOfBoth,
           )
         }
-        const letThrough = passed(path, second.useCases, answer.findings)
+        const letThrough = passed(spec.environment, path, second.useCases, answer.findings)
         return hitsOfBoth.size === 0
           ? letThrough
           : {
@@ -649,8 +649,24 @@ function notPassed(
       // The first screenshot a step of it took: the one a reader opens to see it.
       screenshot: u.steps.find((step) => step.screenshot !== null)?.screenshot ?? null,
       ...(blocked.has(i) ? { blocked: [...blocked.get(i)!] } : {}),
+      ...untestedOf(u),
     })),
+    ...(nothingTested(useCases) ? { nothingTested: true as const } : {}),
   }
+}
+
+/** The steps of a use case that could not be tested (#2005), as the record carries them; nothing where all could. */
+function untestedOf(u: VerifyUseCaseRead): { untested?: { line: number; step: string; reason: string }[] } {
+  const lines = u.steps.flatMap((st) =>
+    st.notTested === undefined ? [] : [{ line: st.line, step: st.name, reason: st.notTested }],
+  )
+  return lines.length === 0 ? {} : { untested: lines }
+}
+
+/** Every `check:` of the run was not tested, and there was at least one (#2001, #2005). */
+function nothingTested(useCases: readonly VerifyUseCaseRead[]): boolean {
+  const checks = useCases.flatMap((u) => u.steps.filter((st) => st.name.startsWith('check:')))
+  return checks.length > 0 && checks.every((st) => st.notTested !== undefined)
 }
 
 function brokenSaid(broken: readonly VerifyUseCaseRead[]): string {
@@ -663,6 +679,7 @@ function brokenSaid(broken: readonly VerifyUseCaseRead[]): string {
 }
 
 function passed(
+  environment: string,
   path: string,
   useCases: readonly VerifyUseCaseRead[],
   findings: ReadonlyArray<ActionResult['findings'][number]>,
@@ -671,11 +688,12 @@ function passed(
     `${u.status === 'skipped' ? 'skipped' : 'passed'}  ${u.name} (line ${u.line})`,
     ...u.steps.flatMap((st) => (st.notTested === undefined ? [] : [`not tested  ${st.name}: ${st.notTested}`])),
   ])
-  const checks = useCases.flatMap((u) => u.steps.filter((st) => st.name.startsWith('check:')))
-  const none = checks.length > 0 && checks.every((st) => st.notTested !== undefined)
+  const none = nothingTested(useCases)
+  const untested = useCases.some((u) => u.steps.some((st) => st.notTested !== undefined))
   return {
     verdict: 'passed',
     evidence: [...(none ? ['nothing could be tested'] : []), `${path}`, ...lines].join('\n'),
     findings: [...findings],
+    ...(untested ? { acceptance: notPassed(environment, 'untested', path, null, useCases) } : {}),
   }
 }

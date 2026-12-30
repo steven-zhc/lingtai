@@ -101,7 +101,7 @@ export function hasAcceptanceResults(events: readonly { type: string; data: unkn
     }[]) {
       if (a?.plugin !== 'verify') continue
       const why = a.result?.assessment?.acceptance?.why
-      if (why === 'red' || why === 'blocked') return true
+      if (why === 'red' || why === 'blocked' || why === 'untested') return true
       // A refusal of a spec ticket's own cases carries no `why`, only its text: a use case line there is a case that ran.
       if (typeof a.evidence === 'string' && readEvidenceOfRed(a.evidence).length > 0) return true
     }

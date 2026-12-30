@@ -147,3 +147,40 @@ describe('the evidence of a pass (#2001)', () => {
     expect(result.evidence).not.toContain('nothing could be tested')
   })
 })
+
+describe('the acceptance record of a pass with untested lines (#2005)', () => {
+  it('green with an untested line sets the record, with nothingTested where every check was', async () => {
+    const { action } = build([read(useCase('passed', [open, untested]))])
+    const a = (await Effect.runPromise(action.run(context()))).acceptance
+    expect(a?.why).toBe('untested')
+    expect(a?.environment).toBe('web')
+    expect(a?.nothingTested).toBe(true)
+    expect(a?.useCases[0]?.untested).toEqual([{ line: 5, step: ALIGN, reason: WHY }])
+  })
+
+  it('another check that ran leaves nothingTested off', async () => {
+    const { action } = build([read(useCase('passed', [open, untested, text]))])
+    const a = (await Effect.runPromise(action.run(context()))).acceptance
+    expect(a?.why).toBe('untested')
+    expect(a?.nothingTested).toBeUndefined()
+  })
+
+  it('a flake let through with an untested line sets it from the second run', async () => {
+    const { action, asked } = build([
+      read(useCase('failed', [open, redStep]), useCase('passed', [open, text], 'b')),
+      read(
+        useCase('passed', [open, { ...redStep, status: 'passed', message: null }]),
+        useCase('passed', [open, untested], 'b'),
+      ),
+    ])
+    const result = await Effect.runPromise(action.run(context()))
+    expect(asked).toHaveLength(1)
+    expect(result.acceptance?.why).toBe('untested')
+    expect(result.acceptance?.useCases[1]?.untested).toHaveLength(1)
+  })
+
+  it('a green run with none sets nothing', async () => {
+    const { action } = build([read(useCase('passed', [open, text]))])
+    expect((await Effect.runPromise(action.run(context()))).acceptance).toBeUndefined()
+  })
+})
