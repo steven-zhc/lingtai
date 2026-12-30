@@ -2,7 +2,15 @@ import { type Browser, type Model, type ModelAnswer, type Page, PageError, place
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { type CaseFile, type Call, gradeCalls, parseCaseFile, resolveLabel, runCase } from '../src/evals/layout.ts'
+import {
+  type CaseFile,
+  type Call,
+  dryModel,
+  gradeCalls,
+  parseCaseFile,
+  resolveLabel,
+  runCase,
+} from '../src/evals/layout.ts'
 import { evalsMain } from '../src/evals/run.ts'
 
 const SNAP = '- heading "Board" [level=1] [ref=e1]\n- img "Logo" [ref=e2]'
@@ -119,6 +127,13 @@ describe('the grade of one run', () => {
     expect(gradeOf(r)).toMatchObject({ grade: 'right' })
   })
 
+  it('counts one ref for both as other elements, even where both labels name the same element', async () => {
+    const c: CaseFile = { ...aligned, expect: 'fail', b: 'heading "Board"' }
+    const r = await run(c, dryModel(c), { places: { e1: rect(16), e2: rect(40) } })
+    expect(gradeOf(r)).toMatchObject({ grade: 'miss' })
+    expect(gradeOf(r)).not.toMatchObject({ grade: 'right' })
+  })
+
   it('counts a swapped pair as other elements', async () => {
     const { model } = scripted(answer({ a: 'e2', b: 'e1' }))
     expect(gradeOf(await run(aligned, model))).toMatchObject({ grade: 'wrong element' })
@@ -184,6 +199,32 @@ describe('a run with no score', () => {
     const { model } = scripted(answer({ a: 'e1', b: 'e2' }))
     const r = await run(aligned, model, { traceError: 'disk full' })
     expect(r).toMatchObject({ stop: expect.stringContaining('use case is broken') })
+  })
+
+  it('names the case and fails where a refusal comes while the browser is still cleaning up', async () => {
+    const slow = browserOf()
+    const browser: Browser = {
+      useCase: (n, body) =>
+        slow.useCase(n, body).pipe(Effect.tap(() => Effect.promise(() => new Promise((r) => setTimeout(r, 20))))),
+    }
+    const out: string[] = []
+    const host = new AbortController()
+    const c: CaseFile = { ...aligned, a: 'link "Nope"' }
+    const code = await Effect.runPromiseExit(
+      evalsMain(['layout', '--dry'], {
+        casesDir: '/x',
+        read: () => Effect.succeed({ cases: [c], refused: [] }),
+        launch: () => Effect.succeed(browser),
+        serve: () => Effect.succeed('http://x'),
+        installed: () => Effect.succeed(true),
+        out: (l) => void out.push(l),
+        signal: host.signal,
+      }),
+      { signal: host.signal },
+    )
+    expect(code).toMatchObject({ _tag: 'Success', value: 1 })
+    expect(out.join('\n')).toMatch(/^STOP {3}c: case c: .*matches no line/m)
+    expect(host.signal.aborted).toBe(false)
   })
 
   it.each([
@@ -270,9 +311,9 @@ describe('evalsMain', () => {
           return Effect.succeed(browserOf())
         },
         serve: () => Effect.succeed('http://x'),
+        installed: () => Effect.succeed(true),
         out: (l: string) => void out.push(l),
         signal: controller.signal,
-        abort: () => controller.abort(),
         ...over,
       },
     }
@@ -289,6 +330,13 @@ describe('evalsMain', () => {
     expect(await Effect.runPromise(evalsMain(['layout'], d))).toBe(1)
     expect(launched.n).toBe(0)
     expect(out.join('\n')).toContain('not built')
+  })
+
+  it('refuses without launching or downloading where Chromium is not installed', async () => {
+    const { out, launched, deps: d } = deps({ installed: () => Effect.succeed(false) })
+    expect(await Effect.runPromise(evalsMain(['layout', '--dry'], d))).toBe(1)
+    expect(launched.n).toBe(0)
+    expect(out.join('\n')).toContain('Chromium is not installed')
   })
 
   it('exits non-zero with the browser failure as it is said when Chromium is missing', async () => {

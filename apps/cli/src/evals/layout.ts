@@ -141,7 +141,7 @@ export interface Recording {
 
 /**
  * Wraps `inner`, keeping each call. The labels are checked at the case's first call, because the snapshot exists
- * only once the browser has the page open. A refusal aborts the run (`abort`, the signal Ctrl+C also fires) and
+ * only once the browser has the page open. A refusal aborts the case's run (`abort`, a signal of the case's own: Ctrl+C's would interrupt the host before it printed the refusal) and
  * answers nothing, so the inner model is never asked.
  *
  * A real run (#1996) should start with a full `--dry` pass, so that every label is proven before any money is spent.
@@ -192,6 +192,8 @@ export interface Graded {
 function namedLabelled(answer: ModelAnswer, labels: Labels | null): boolean {
   const named = answer.failure === null ? asPlace(answer.answer) : null
   if (named === null || labels === null) return false
+  // One ref for both is one element measured against itself: other elements, whatever the labels resolved to.
+  if (named.b !== null && named.a === named.b) return false
   return named.a === labels.a && (labels.b === undefined || named.b === labels.b)
 }
 

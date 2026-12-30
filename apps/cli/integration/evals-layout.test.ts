@@ -6,17 +6,17 @@
  */
 import { fileURLToPath } from 'node:url'
 
-import { launchBrowser, loadPlaywright, chromiumInstalled as isInstalled } from '@lingtai/verify/playwright'
+import { chromiumInstalled, launchBrowser } from '@lingtai/verify/playwright'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { readCases } from '../src/evals/layout.ts'
 import { evalsMain } from '../src/evals/run.ts'
 
-const chromiumInstalled = await Effect.runPromise(loadPlaywright.pipe(Effect.flatMap(isInstalled)))
+const hasChromium = await Effect.runPromise(chromiumInstalled())
 const casesDir = fileURLToPath(new URL('../../../evals/layout/cases', import.meta.url))
 
-describe.skipIf(!chromiumInstalled)('pnpm evals layout --dry', () => {
+describe.skipIf(!hasChromium)('pnpm evals layout --dry', () => {
   it('grades every case right', async () => {
     const { serveDir } = await import('../src/evals/run.ts')
     const out: string[] = []
@@ -29,7 +29,7 @@ describe.skipIf(!chromiumInstalled)('pnpm evals layout --dry', () => {
         serve: serveDir,
         out: (l) => void out.push(l),
         signal: controller.signal,
-        abort: () => controller.abort(),
+        installed: () => chromiumInstalled(),
       }),
     )
     expect(out.join('\n')).toContain('4 of 4 right')

@@ -13,7 +13,7 @@ import { join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import type { Browser } from '@lingtai/verify'
-import { launchBrowser } from '@lingtai/verify/playwright'
+import { chromiumInstalled, chromiumRefusal, launchBrowser } from '@lingtai/verify/playwright'
 import { Effect, type Scope } from 'effect'
 
 import { type CaseResult, dryModel, readCases, runCase } from './layout.ts'
@@ -28,8 +28,10 @@ export interface EvalsDeps {
   /** Serves `casesDir` and answers the origin. */
   serve: (dir: string) => Effect.Effect<string, never, Scope.Scope>
   out: (line: string) => void
+  /** Ctrl+C. A refused label stops its own case through a signal of the case's own, never through this one. */
   signal: AbortSignal
-  abort: () => void
+  /** Whether Chromium is installed. Without it the command refuses: it never downloads one. */
+  installed: () => Effect.Effect<boolean>
 }
 
 const GRADE_NOTE: Record<string, string> = {
@@ -75,6 +77,10 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
       deps.out(`no cases in ${deps.casesDir}`)
       return 1
     }
+    if (!(yield* deps.installed())) {
+      deps.out(chromiumRefusal)
+      return 1
+    }
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const base = yield* deps.serve(deps.casesDir)
@@ -85,13 +91,19 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
         }
         const results: CaseResult[] = []
         for (const c of cases) {
+          // A refusal aborts this controller and no other: the host fiber stays alive to print it, however slowly
+          // the browser's own cleanup runs. Ctrl+C reaches it through `deps.signal`.
+          const own = new AbortController()
+          const follow = () => own.abort()
+          if (deps.signal.aborted) own.abort()
+          deps.signal.addEventListener('abort', follow, { once: true })
           const r = yield* runCase(c, {
             browser: browser.success,
             model: dryModel(c),
             base,
-            signal: deps.signal,
-            abort: deps.abort,
-          })
+            signal: own.signal,
+            abort: () => own.abort(),
+          }).pipe(Effect.ensuring(Effect.sync(() => deps.signal.removeEventListener('abort', follow))))
           deps.out(line(r))
           results.push(r)
           // A harness stop names its case and ends the run: nothing after it is worth the time.
@@ -139,8 +151,8 @@ if (import.meta.main) {
     launch: () => launchBrowser(),
     serve: serveDir,
     out: (l) => console.log(l),
+    installed: () => chromiumInstalled(),
     signal: controller.signal,
-    abort: () => controller.abort(),
   })
   const exit = await Effect.runPromiseExit(main, { signal: controller.signal })
   process.exitCode = exit._tag === 'Success' ? exit.value : 130
