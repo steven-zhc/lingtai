@@ -9,7 +9,7 @@
  *
  * Its import graph is React and the types of `acceptance-view.ts` (#230).
  */
-import type { StepMarks } from '@/lib/acceptance-view'
+import { placeOf, type StepMarks } from '@/lib/acceptance-view'
 
 /** Past this many boxes the numbers stay and the names go. */
 export const LABELLED_UP_TO = 10
@@ -116,8 +116,44 @@ export function drawingOf(marks: StepMarks): { lines: Line[]; labels: Label[] } 
   return { lines, labels }
 }
 
+/** The mono character's width and a label's height, in CSS pixels, and its padding and border. */
+const CHAR = 7
+const LABEL_H = 20
+const LABEL_PAD = 12
+
+/** Each label's side at this scale (CSS pixels per picture pixel); `under` is the list below the picture. */
+export function labelSides(marks: StepMarks, scale: number): Record<number, Label['at'] | 'under'> {
+  const { labels } = drawingOf(marks)
+  const s = scale > 0 ? scale : 1
+  const out: Record<number, Label['at'] | 'under'> = {}
+  labels.forEach((l, i) => {
+    // The element a label belongs to is the box under its point, or failing that the nearest.
+    const box =
+      marks.boxes.find((b) => l.x >= b.left && l.x <= b.right && l.y >= b.top && l.y <= b.bottom) ?? marks.boxes[0]!
+    out[i] = placeOf(l, box, marks.picture, { w: (l.text.length * CHAR + LABEL_PAD) / s, h: LABEL_H / s })
+  })
+  return out
+}
+
+/** The labels that found no side, numbered, for the list under the picture. */
+export function underOf(marks: StepMarks, sides: Record<number, Label['at'] | 'under'>): { n: number; text: string }[] {
+  return drawingOf(marks)
+    .labels.map((l, i) => ({ n: i + 1, text: l.text, side: sides[i] }))
+    .filter((l) => l.side === 'under')
+}
+
 /** The layer itself: nothing where the marks are hidden or there is nothing to mark. */
-export function MarksLayer({ marks, tone, shown }: { marks: StepMarks; tone: 'pass' | 'fail'; shown: boolean }) {
+export function MarksLayer({
+  marks,
+  tone,
+  shown,
+  sides = {},
+}: {
+  marks: StepMarks
+  tone: 'pass' | 'fail'
+  shown: boolean
+  sides?: Record<number, Label['at'] | 'under'>
+}) {
   if (!shown || marks.boxes.length === 0) return null
   const { width, height } = marks.picture
   const { lines, labels } = drawingOf(marks)
@@ -159,20 +195,41 @@ export function MarksLayer({ marks, tone, shown }: { marks: StepMarks; tone: 'pa
         {shapes('#fff', 4)}
         {shapes(colour, 2)}
       </svg>
-      {labels.map((l, i) => (
-        <span
-          key={i}
-          className={`mlabel ${l.at}`}
-          style={{
-            left: `${(l.x / width) * 100}%`,
-            top: `${(l.y / height) * 100}%`,
-            borderColor: colour,
-            color: colour,
-          }}
-        >
-          {l.text}
-        </span>
-      ))}
+      {labels.map((l, i) => {
+        const at = sides[i] ?? l.at
+        if (at === 'under') {
+          // No side has room: a number on the box, the words in the list under the picture.
+          const box = marks.boxes.find((b) => l.x >= b.left && l.x <= b.right) ?? marks.boxes[0]!
+          return (
+            <span
+              key={i}
+              className="mlabel right num"
+              style={{
+                left: `${(box.left / width) * 100}%`,
+                top: `${(box.top / height) * 100}%`,
+                borderColor: colour,
+                color: colour,
+              }}
+            >
+              {i + 1}
+            </span>
+          )
+        }
+        return (
+          <span
+            key={i}
+            className={`mlabel ${at}`}
+            style={{
+              left: `${(l.x / width) * 100}%`,
+              top: `${(l.y / height) * 100}%`,
+              borderColor: colour,
+              color: colour,
+            }}
+          >
+            {l.text}
+          </span>
+        )
+      })}
     </div>
   )
 }

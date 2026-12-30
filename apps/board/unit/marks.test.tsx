@@ -80,15 +80,21 @@ describe('reading a marks file (#1999)', () => {
     const images = lightboxOf({ rows } as never)
     expect(images.map((i) => [i.href.split('/').pop(), i.pill])).toEqual([
       ['uc4-before-attachment.png', 'passed'],
+      ['uc4-do-attachment.png', 'passed'],
       ['uc4-align-attachment.png', 'failed'],
       ['uc4-value-attachment.png', 'failed'],
       ['uc4-pass-attachment.png', 'passed'],
       ['uc4-missing-attachment.png', 'failed'],
     ])
     const page = rows.filter((r): r is Extract<StepRow, { kind: 'page' }> => r.kind === 'page')
-    // The thumbnail stays the picture after the act.
-    expect(page[0]!.href).toContain('uc4-do-attachment.png')
-    expect(images[4]!.marks!.boxes).toEqual([])
+    // The thumbnail opens the page before; the next picture is the page after, unmarked.
+    expect(images.slice(0, 2).map((i) => [i.row, i.side])).toEqual([
+      [page.indexOf(page[0]!) + 1, 'before'],
+      [page.indexOf(page[0]!) + 1, 'after'],
+    ])
+    expect(images[1]!.marks).toBeNull()
+    expect(images[0]!.marks).not.toBeNull()
+    expect(images[5]!.marks!.boxes).toEqual([])
   })
   it('gives a step with no marks file no marks', () => {
     const row = rowOf({
