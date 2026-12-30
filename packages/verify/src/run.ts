@@ -304,7 +304,7 @@ function asRefs(a: unknown): { refs: string[]; reason: string } | null {
 }
 
 /** A `align` or `same space` answer: the ref of each description, or null where it matched nothing. */
-function asPlace(a: unknown): { a: string | null; b: string | null; reason: string } | null {
+export function asPlace(a: unknown): { a: string | null; b: string | null; reason: string } | null {
   if (!isRecord(a)) return null
   const refA = a['a']
   const refB = a['b'] ?? null
@@ -366,14 +366,20 @@ export function resolveOpen(base: string, path: string): { url: string } | { bro
 /** The line's own metadata: its quoted names and the text after `: ` are page text, and a `[ref=…]` in them is not a ref. */
 const metadataOf = (line: string): string => line.replace(/"(?:[^"\\]|\\.)*"/g, '""').split(': ')[0] ?? ''
 
-const hasRef = (line: string, ref: string): boolean => metadataOf(line).includes(`[ref=${ref}]`)
+export const hasRef = (line: string, ref: string): boolean => metadataOf(line).includes(`[ref=${ref}]`)
 
 const inSnapshot = (snapshot: string, ref: string): boolean => snapshot.split('\n').some((l) => hasRef(l, ref))
+
+/** A snapshot line as Lingtai names an element by it: trimmed, without the list dash. */
+export const lineText = (line: string): string => line.trim().replace(/^-\s*/, '')
+
+/** The `[ref=…]` in a line's own metadata, or null: page text that looks like a ref is not one. */
+export const refOfLine = (line: string): string | null => /\[ref=([^\]]+)\]/.exec(metadataOf(line))?.[1] ?? null
 
 /** The snapshot's own line for `ref`: its role and accessible name, which is all Lingtai has to name an element by. */
 const snapshotLine = (snapshot: string, ref: string): string | null => {
   const at = snapshot.split('\n').find((l) => hasRef(l, ref))
-  return at === undefined ? null : at.trim().replace(/^-\s*/, '')
+  return at === undefined ? null : lineText(at)
 }
 
 /** A failure that names the element the value was read from (#1651). */

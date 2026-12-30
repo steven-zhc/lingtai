@@ -1,0 +1,8 @@
+{
+  "step": "check: align bottom of the heading \"Totals\" and the button \"Close\"",
+  "expect": "pass",
+  "a": "heading \"Totals\"",
+  "b": "button \"Close\"",
+  "why": "the heading and the button both end 50 px from the top",
+  "heldOut": true
+}
