@@ -57,19 +57,23 @@ const STRUCTURE: Record<string, readonly string[]> = {
     'data-rank="subject"',
     'class="ot-meta"',
   ],
-  'apps/board/src/app/ticket-panels.tsx': [
-    'data-panel="whole"',
-    'data-panel="events"',
-    '<ol class="history">',
-    '<details><summary>',
-    'class="when"',
-    'class="ago"',
-    'class="sum"',
-    'class="who"',
-    'class="what"',
-    'class="hmeta"',
-    'class="hraw"',
+  'apps/board/src/app/report/panels.tsx': [
+    'class="rp-panel wide"',
+    '<h2 class="sec-h">',
+    '<nav class="rp-seg" aria-label="order">',
+    'class="rp-tablewrap"',
+    '<table class="rp-table">',
+    '<thead>',
+    '<th class="num">fix rounds</th>',
+    '<td class="t">',
+    'class="why"',
+    'class="rp-more"',
+    'class="num"',
   ],
+}
+/** What a page copied from a component must not carry: sections and controls the component does not have. */
+const INVENTED: Record<string, readonly string[]> = {
+  'apps/board/src/app/report/panels.tsx': ['>Waiting<', '>Held<', '>Hold<', 'class="hold"', 'class="history"'],
 }
 /** A page copied from a component is that component among much else: a short page is a sketch. */
 const MIN_COPIED_PAGE = 2000
@@ -100,6 +104,7 @@ describe('evals/layout/cases', () => {
       const wanted = STRUCTURE[c.from]
       expect(wanted, `${c.name}: no structure is listed for ${c.from}`).toBeDefined()
       for (const piece of wanted!) expect(html, `${c.name}: ${piece}`).toContain(piece)
+      for (const piece of INVENTED[c.from] ?? []) expect(html, `${c.name}: invented ${piece}`).not.toContain(piece)
       expect(html.length, c.name).toBeGreaterThanOrEqual(MIN_COPIED_PAGE)
       expect(html, c.name).toMatch(/<style>[\s\S]*:root\{[^}]*--fs-md:/)
     }

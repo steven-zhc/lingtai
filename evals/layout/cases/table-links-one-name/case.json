@@ -1,0 +1,9 @@
+{
+  "step": "check: align right of the link \"most spend\" in the second panel and the heading \"Tickets in the earlier window\"",
+  "expect": "fail",
+  "a": "link \"most spend\" #2",
+  "b": "heading \"Tickets in the earlier window\"",
+  "from": "apps/board/src/app/report/panels.tsx",
+  "heldOut": true,
+  "why": "the link \"most spend\" in the second panel ends 8 px right of its heading, while the one in the first panel ends at its own heading"
+}
