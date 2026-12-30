@@ -197,6 +197,11 @@ export const PREPARE = (els: El[]): Placed => {
   }
 }
 
+/** Forgets what `PREPARE` recorded, leaving the page where it scrolled to: for a picture taken before an act. */
+export const FORGET = (): void => {
+  delete (globalThis as unknown as Win).__lingtaiScroll
+}
+
 /** Puts every scroll position `PREPARE` recorded back, containers first, then the window. */
 export const RESTORE = (): void => {
   const w = globalThis as unknown as Win

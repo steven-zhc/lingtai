@@ -236,7 +236,11 @@ export interface Page {
    * the window` is measured against the window as it stood. `boxes` lines up with `targets`; an entry is null when the
    * element is gone, hidden or not visible in the picture. `window` is the window in the picture's coordinates.
    */
-  picture(targets: readonly PictureTarget[]): Effect.Effect<Picture, PageError>
+  picture(
+    targets: readonly PictureTarget[],
+    /** `restore: false` leaves the page scrolled where the picture needed it: a picture taken just before an act (#2003). */
+    opts?: { readonly restore?: boolean },
+  ): Effect.Effect<Picture, PageError>
   /** Adds cookies to this page's context; one with the same name, domain and path replaces the earlier. */
   addCookies(cookies: readonly Cookie[]): Effect.Effect<void, PageError>
 }

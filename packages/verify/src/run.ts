@@ -16,6 +16,8 @@ import {
   marksOf,
   noElement,
   saysAlign,
+  elementOf,
+  saysAct,
   saysCount,
   saysReads,
   saysSpace,
@@ -339,7 +341,14 @@ function isAddress(actual: string, value: string): boolean {
   }
 }
 
-type Done = { status: StepStatus; message: string | null; readFrom?: string; mark?: MarkPlan }
+type Done = {
+  status: StepStatus
+  message: string | null
+  readFrom?: string
+  mark?: MarkPlan
+  /** A `do:` on an element: the picture from just before the act and its marks (#2003). */
+  before?: { png: Uint8Array; marks: Marks }
+}
 const ok: Done = { status: 'passed', message: null }
 const fail = (message: string): Done => ({ status: 'failed', message })
 const broken = (message: string): Done => ({ status: 'broken', message })
@@ -641,7 +650,10 @@ function runSteps(
           if (act === null) {
             // Only an answer that never came is asked again; a ref the model named is not.
             if (tries < 2) continue
-            return fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
+            return marked(
+              fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`),
+              noElement(`Nothing was found for "${instruction}".`, null),
+            )
           }
           // The model keeps answering a click with no ref for a tab switch, because the snapshot lists no tab. Where it found no
           // element and the instruction asks to move to a tab the page opened, the step is the `tab` action.
@@ -655,12 +667,36 @@ function runSteps(
             act = { ...act, action: 'press', value: act.action === 'press' && act.value !== '' ? act.value : pageKey }
           const ref = act.action === 'tab' ? null : act.ref
           if (ref === null && act.action !== 'tab' && act.action !== 'scroll' && act.action !== 'press')
-            return fail(`no element: ${act.reason}`)
-          if (ref !== null && !inSnapshot(snapshot.success, ref)) return fail(`ref ${ref} is not in the snapshot`)
-          return yield* page.act(ref, act.action, act.value).pipe(
+            return marked(fail(`no element: ${act.reason}`), noElement(`Nothing was found for "${instruction}".`, null))
+          if (ref !== null && !inSnapshot(snapshot.success, ref))
+            return marked(
+              fail(`ref ${ref} is not in the snapshot`),
+              noElement(`Nothing was found for "${instruction}".`, null),
+            )
+          // The picture from just before the act (#2003): evidence never stops an act, so a failure here is no `before`.
+          // The page is left scrolled where the picture needed it; an element already in the window is not scrolled to.
+          const pic =
+            ref !== null && act.action !== 'scroll'
+              ? yield* page.picture([{ ref }], { restore: false }).pipe(Effect.result)
+              : null
+          if (pic !== null && deps.signal.aborted) return broken('interrupted')
+          const done = yield* page.act(ref, act.action, act.value).pipe(
             Effect.map((note): Done => (note === null ? ok : { status: 'passed', message: note })),
             Effect.catch((e) => Effect.succeed(fail(`${act.action}${ref === null ? '' : ` on ${ref}`}: ${e.message}`))),
           )
+          if (pic === null || pic._tag === 'Failure' || ref === null) return done
+          // Built after the act, because the words say whether it failed.
+          const marks = marksOf(
+            {
+              targets: [{ ref, name: elementOf(act.action, instruction, act.value) }],
+              says: saysAct(act.action, instruction, act.value, done.status !== 'passed'),
+              expected: null,
+              found: null,
+              compared: null,
+            },
+            pic.success,
+          )
+          return { ...done, before: { png: pic.success.png, marks } }
         }
       })
 
@@ -1087,6 +1123,7 @@ function runSteps(
         ...(final.readFrom === undefined ? {} : { readFrom: final.readFrom }),
         screenshot,
         ...(marks === undefined || screenshot === null ? {} : { marks }),
+        ...(done.before === undefined ? {} : { before: { screenshot: done.before.png, marks: done.before.marks } }),
         start,
         stop,
       })

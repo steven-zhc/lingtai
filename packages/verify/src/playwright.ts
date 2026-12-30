@@ -13,7 +13,7 @@ import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
 import { placeIn } from './marks.ts'
-import { CLIP, PREPARE, type Placed, RESTORE } from './picture-scripts.ts'
+import { CLIP, FORGET, PREPARE, type Placed, RESTORE } from './picture-scripts.ts'
 import { type AriaState, type Browser, type Page, PageError, type Rect, type Seen } from './ports.ts'
 import { replacesDocument, styleRecorder, unstyledOf } from './stylesheets.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
@@ -531,7 +531,7 @@ function adapt(first: PwPage): Page {
         return yield* settle(settlingOf(page))
       }),
     screenshot: () => pw(() => page.screenshot()).pipe(Effect.map((b) => new Uint8Array(b))),
-    picture: (targets) =>
+    picture: (targets, opts) =>
       Effect.gen(function* () {
         // Handles go to the page as arguments; the scripts are typed by the DOM they read, so the call is untyped here.
         const run = <R>(fn: unknown, arg: unknown): Effect.Effect<R, PageError> =>
@@ -585,7 +585,9 @@ function adapt(first: PwPage): Page {
             boxes: measured.map((r) => (r === null ? null : placeIn(r, offset, size))),
           }
         })
-        return yield* taken.pipe(Effect.ensuring(pw(() => page.evaluate(RESTORE)).pipe(Effect.ignore)))
+        return yield* taken.pipe(
+          Effect.ensuring(pw(() => page.evaluate(opts?.restore === false ? FORGET : RESTORE)).pipe(Effect.ignore)),
+        )
       }),
     // The case's own context: the next case's starts empty.
     addCookies: (cookies) => pw(() => page.context().addCookies(cookies.map((c) => ({ ...c })))),
