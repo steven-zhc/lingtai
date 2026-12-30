@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { AcceptanceNotPassed } from '../src/action.ts'
 import { type DescribedPr, prDescription } from '../src/pr-description.ts'
 
 const pr = (tickets: DescribedPr['tickets']): DescribedPr => ({
@@ -430,5 +431,84 @@ describe('a PR body says acceptance was skipped on the verification path (#1858)
     expect(body).toContain('`packages/verify/src/cases.ts`')
     expect(body).toContain('A card opens (line 3): skipped')
     expect(body).not.toContain('no acceptance cases')
+  })
+})
+
+describe('a PR body lists the lines that could not be tested (#2005)', () => {
+  const uc = (untested?: { line: number; step: string; reason: string }[], blocked = false) => ({
+    name: 'A card opens',
+    line: 3,
+    status: 'passed' as const,
+    screenshot: null,
+    ...(untested === undefined ? {} : { untested }),
+    ...(blocked
+      ? {
+          blocked: [
+            {
+              line: 7,
+              sentence: 'open it',
+              useCase: 'A card opens',
+              caseKey: 'k1',
+              stepIndex: 0,
+              environment: 'web',
+              part: 'runner' as const,
+              quote: 'q',
+              ticket: null,
+              lingtaiIssue: true,
+            },
+          ],
+        }
+      : {}),
+  })
+  const body = (a: Record<string, unknown>) =>
+    prDescription(
+      pr([
+        {
+          ticket: '5',
+          title: 'Five',
+          open: true,
+          acceptance: [
+            { environment: 'web', why: 'untested', casesPath: 'c.md', reason: null, useCases: [uc()], ...a } as never,
+          ],
+        },
+      ]),
+    ).body
+
+  it('one untested line is listed with its reason', () => {
+    const b = body({ useCases: [uc([{ line: 5, step: 'check: align', reason: 'the stylesheet did not load' }])] })
+    expect(b).toContain('#5 — acceptance passed with lines that could not be tested')
+    expect(b).toContain('line 5 could not be tested: check: align — the stylesheet did not load')
+    expect(b).not.toContain('no acceptance cases')
+  })
+
+  it('every check untested says nothing could be tested', () => {
+    const b = body({ nothingTested: true, useCases: [uc([{ line: 5, step: 'check: a', reason: 'r' }])] })
+    expect(b).toContain('#5 — not accepted: nothing could be tested')
+    expect(b).toContain('line 5 could not be tested')
+  })
+
+  it('untested beside blocked keeps the blocked heading and lists both', () => {
+    const b = body({ why: 'blocked', useCases: [uc([{ line: 5, step: 'check: a', reason: 'r' }], true)] })
+    expect(b).toContain('acceptance passed with lines blocked by tooling')
+    expect(b).toContain('line 5 could not be tested')
+  })
+
+  it('an address with characters markdown would read is escaped', () => {
+    const b = body({
+      useCases: [uc([{ line: 5, step: 'check: *a*', reason: 'https://cdn.example/a_b_c.css [x](y) did not load' }])],
+    })
+    expect(b).not.toContain('*a*')
+    expect(b).not.toContain('[x](y)')
+  })
+
+  it('a row written before it has no untested lines and reads as it did', () => {
+    const old = AcceptanceNotPassed.parse({
+      environment: 'web',
+      why: 'blocked',
+      reason: null,
+      useCases: [{ name: 'n', line: 3, status: 'passed', screenshot: null }],
+    })
+    expect(old.nothingTested).toBeUndefined()
+    expect(old.useCases[0]!.untested).toBeUndefined()
   })
 })
