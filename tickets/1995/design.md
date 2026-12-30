@@ -56,10 +56,10 @@ The step's status comes from `RunSummary.results[0].steps`:
 The snapshot exists only once the browser has the page open, so the labels are checked when the wrapper receives the case's first call, before it hands the call to the inner `Model`. A check that fails does three things:
 
 1. It records the refusal: the case, the label, and *matches no line*, *matches 2 lines, give #N*, or *`absent` matches a line*.
-2. It aborts the run's `AbortController`, the same one Ctrl+C aborts, which is `deps.signal`.
+2. It aborts the case's own `AbortController`, never the host's: the host makes one per case and a Ctrl+C on `deps.signal` is forwarded into it. Aborting `deps.signal` would interrupt the host fiber during the browser's asynchronous cleanup, before it printed STOP, and exit 130 without naming the case.
 3. It returns `{ answer: null, failure: 'stopped', costUsd: 0 }`.
 
-`runCases` then ends `interrupted`. The host sees the recorded refusal first and prints that instead of *interrupted*. No inner call was ever made, and the unit test checks that by counting the inner fake's calls: zero.
+`runCases` then ends `interrupted`. The host, still running, sees the recorded refusal first and prints that instead of *interrupted*. No inner call was ever made, and the unit test checks that by counting the inner fake's calls: zero.
 
 The check covers one case at a time, at that case's first call. #1996 should start a real run with a full `--dry` pass, so that every label is proven before any money is spent. Leave a comment saying so. Do not build it here.
 

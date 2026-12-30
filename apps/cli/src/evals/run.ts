@@ -13,7 +13,7 @@ import { join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import type { Browser } from '@lingtai/verify'
-import { chromiumInstalled, chromiumRefusal, launchBrowser } from '@lingtai/verify/playwright'
+import { chromiumInstalled, chromiumRefusal, launchBrowser, loadPlaywright } from '@lingtai/verify/playwright'
 import { Effect, type Scope } from 'effect'
 
 import { type CaseResult, dryModel, readCases, runCase } from './layout.ts'
@@ -117,6 +117,18 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
   })
 }
 
+/**
+ * Whether Chromium is installed, asked after Playwright is loaded: loading sets `PLAYWRIGHT_BROWSERS_PATH` (Lingtai's
+ * own browser directory unless a person exported one), and Playwright fixes its registry on first load, so a check
+ * made before it would read and freeze the default cache. A tree without Playwright goes on to `launchBrowser`,
+ * which says so in its own words.
+ */
+export const chromiumReady = (): Effect.Effect<boolean> =>
+  loadPlaywright.pipe(
+    Effect.flatMap(() => chromiumInstalled()),
+    Effect.orElseSucceed(() => true),
+  )
+
 /** `127.0.0.1:0`, serving the files under `dir` and nothing that leaves it. */
 export const serveDir = (dir: string): Effect.Effect<string, never, Scope.Scope> =>
   Effect.acquireRelease(
@@ -151,7 +163,7 @@ if (import.meta.main) {
     launch: () => launchBrowser(),
     serve: serveDir,
     out: (l) => console.log(l),
-    installed: () => chromiumInstalled(),
+    installed: chromiumReady,
     signal: controller.signal,
   })
   const exit = await Effect.runPromiseExit(main, { signal: controller.signal })

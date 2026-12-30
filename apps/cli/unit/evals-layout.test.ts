@@ -11,7 +11,7 @@ import {
   resolveLabel,
   runCase,
 } from '../src/evals/layout.ts'
-import { evalsMain } from '../src/evals/run.ts'
+import { chromiumReady, evalsMain } from '../src/evals/run.ts'
 
 const SNAP = '- heading "Board" [level=1] [ref=e1]\n- img "Logo" [ref=e2]'
 const rect = (left: number) => ({ left, top: 0, right: left + 40, bottom: 20 })
@@ -343,5 +343,19 @@ describe('evalsMain', () => {
     const { out, deps: d } = deps({ launch: () => Effect.fail({ message: 'run: npx playwright install chromium' }) })
     expect(await Effect.runPromise(evalsMain(['layout', '--dry'], d))).toBe(1)
     expect(out.join('\n')).toContain('playwright install chromium')
+  })
+})
+
+describe('the Chromium preflight', () => {
+  it("runs after the browser path is set, so it reads Lingtai's directory and not the default cache", async () => {
+    const before = process.env['PLAYWRIGHT_BROWSERS_PATH']
+    delete process.env['PLAYWRIGHT_BROWSERS_PATH']
+    try {
+      await Effect.runPromise(chromiumReady())
+      expect(process.env['PLAYWRIGHT_BROWSERS_PATH']).toMatch(/browsers$/)
+    } finally {
+      if (before === undefined) delete process.env['PLAYWRIGHT_BROWSERS_PATH']
+      else process.env['PLAYWRIGHT_BROWSERS_PATH'] = before
+    }
   })
 })
