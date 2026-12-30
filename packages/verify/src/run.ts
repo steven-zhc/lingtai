@@ -677,8 +677,11 @@ function runSteps(
           )
         }
         const wanted = expectedWords(step.op, step.expected)
+        // The address is no element: a check of it has no marks file, whatever it found.
         const nothing = (message: string): Done =>
-          marked(fail(message), noElement(`Nothing was found for "${step.description}".`, wanted))
+          subject === 'address'
+            ? fail(message)
+            : marked(fail(message), noElement(`Nothing was found for "${step.description}".`, wanted))
         let last: Done = fail('not run')
         for (let tries = 1; tries <= 2; tries++) {
           const snapshot = yield* page.snapshot().pipe(Effect.result)

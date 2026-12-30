@@ -45,11 +45,18 @@ export interface Placed {
 export const PREPARE = (els: El[]): Placed => {
   const w = globalThis as unknown as Win
   const doc = w.document.documentElement
-  const scrollers = (e: El): El[] => {
-    const out: El[] = []
-    for (let p = e.parentElement; p !== null && p !== doc && p !== w.document.body; p = p.parentElement) {
+  // An ancestor that clips, and on which axes. The body is one only when the root's overflow is not visible: otherwise its
+  // overflow went to the viewport and the window is what scrolls.
+  const root = w.getComputedStyle(doc)
+  const bodyOwn = !(root.overflowX === 'visible' && root.overflowY === 'visible')
+  const scrollers = (e: El): { el: El; x: boolean; y: boolean }[] => {
+    const out: { el: El; x: boolean; y: boolean }[] = []
+    for (let p = e.parentElement; p !== null && p !== doc; p = p.parentElement) {
+      if (p === w.document.body && !bodyOwn) continue
       const s = w.getComputedStyle(p)
-      if (/auto|scroll|hidden|overlay|clip/.test(`${s.overflowX} ${s.overflowY}`)) out.push(p)
+      const x = /auto|scroll|hidden|overlay|clip/.test(s.overflowX)
+      const y = /auto|scroll|hidden|overlay|clip/.test(s.overflowY)
+      if (x || y) out.push({ el: p, x, y })
     }
     return out
   }
@@ -60,13 +67,13 @@ export const PREPARE = (els: El[]): Placed => {
     const r = e.getBoundingClientRect()
     return (
       inside(r, window_()) &&
-      scrollers(e).every((p) => {
+      scrollers(e).every(({ el: p, x, y }) => {
         const b = p.getBoundingClientRect()
         return inside(r, {
-          left: b.left + p.clientLeft,
-          top: b.top + p.clientTop,
-          right: b.left + p.clientLeft + p.clientWidth,
-          bottom: b.top + p.clientTop + p.clientHeight,
+          left: x ? b.left + p.clientLeft : -Infinity,
+          top: y ? b.top + p.clientTop : -Infinity,
+          right: x ? b.left + p.clientLeft + p.clientWidth : Infinity,
+          bottom: y ? b.top + p.clientTop + p.clientHeight : Infinity,
         })
       })
     )
@@ -74,7 +81,7 @@ export const PREPARE = (els: El[]): Placed => {
   const saved: { el: El | null; left: number; top: number }[] = [{ el: null, left: w.scrollX, top: w.scrollY }]
   for (const e of els) {
     if (wholly(e)) continue
-    for (const p of scrollers(e)) {
+    for (const { el: p } of scrollers(e)) {
       if (!saved.some((s) => s.el === p)) saved.push({ el: p, left: p.scrollLeft, top: p.scrollTop })
     }
     e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
@@ -111,15 +118,20 @@ export const CLIP = (arg: { el: El; inWindow: boolean }): Box | null => {
   let c: Box = arg.inWindow
     ? { left: 0, top: 0, right: doc.clientWidth, bottom: doc.clientHeight }
     : { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }
-  for (let p = arg.el.parentElement; p !== null && p !== doc && p !== w.document.body; p = p.parentElement) {
+  const root = w.getComputedStyle(doc)
+  const bodyOwn = !(root.overflowX === 'visible' && root.overflowY === 'visible')
+  for (let p = arg.el.parentElement; p !== null && p !== doc; p = p.parentElement) {
+    if (p === w.document.body && !bodyOwn) continue
     const s = w.getComputedStyle(p)
-    if (!/auto|scroll|hidden|overlay|clip/.test(`${s.overflowX} ${s.overflowY}`)) continue
+    const x = /auto|scroll|hidden|overlay|clip/.test(s.overflowX)
+    const y = /auto|scroll|hidden|overlay|clip/.test(s.overflowY)
+    if (!x && !y) continue
     const b = p.getBoundingClientRect()
     c = {
-      left: Math.max(c.left, b.left + p.clientLeft),
-      top: Math.max(c.top, b.top + p.clientTop),
-      right: Math.min(c.right, b.left + p.clientLeft + p.clientWidth),
-      bottom: Math.min(c.bottom, b.top + p.clientTop + p.clientHeight),
+      left: x ? Math.max(c.left, b.left + p.clientLeft) : c.left,
+      top: y ? Math.max(c.top, b.top + p.clientTop) : c.top,
+      right: x ? Math.min(c.right, b.left + p.clientLeft + p.clientWidth) : c.right,
+      bottom: y ? Math.min(c.bottom, b.top + p.clientTop + p.clientHeight) : c.bottom,
     }
   }
   return c.left < c.right && c.top < c.bottom ? c : null

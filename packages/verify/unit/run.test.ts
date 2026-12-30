@@ -1609,4 +1609,16 @@ describe('marks beside a step’s picture (#1998)', () => {
     expect(r.log.some((l) => l.startsWith('picture'))).toBe(false)
     expect(r.summary.results[0]!.steps.every((s) => s.marks === undefined)).toBe(true)
   })
+  it('an address check the model could not answer has no marks and no picture call', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the address contains "x"', {
+      page: { url: 'http://x/x' },
+      answers: [
+        answer({ found: false, value: '', ref: null, reason: 'none' }),
+        answer({ found: false, value: '', ref: null, reason: 'none' }),
+      ],
+    })
+    expect(r.summary.results[0]!.steps[1]!.status).toBe('failed')
+    expect(r.summary.results[0]!.steps[1]!.marks).toBeUndefined()
+    expect(r.log.some((l) => l.startsWith('picture'))).toBe(false)
+  })
 })
