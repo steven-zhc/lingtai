@@ -68,8 +68,24 @@ export const PREPARE = (els: El[]): Placed => {
   const bodyOwn = !(root.overflowX === 'visible' && root.overflowY === 'visible')
   // The padding box of `p` in viewport coordinates. `clientLeft`/`clientWidth` are in layout pixels and the bounding rect is
   // in transformed ones, so the layout offsets are scaled by what the transform did to the box (a `scale`, a zoom).
+  // That holds only while every transform up the chain is a scale and a translation: a rotation or skew moves the border
+  // insets between the axes, so then the border box (a superset of the padding box) stands in for it.
+  const axisScaled = (p: El): boolean => {
+    for (let q: El | null = p; q !== null; q = q.parentElement) {
+      const s = w.getComputedStyle(q)
+      if (s.rotate !== 'none' || s.perspective !== 'none') return false
+      if (s.transform === 'none') continue
+      const m = /^matrix(3d)?\(([^)]*)\)$/.exec(s.transform)
+      if (m === null) return false
+      const v = m[2]!.split(',').map(Number)
+      const off = m[1] === undefined ? [v[1], v[2]] : [v[1], v[2], v[4], v[6], v[8], v[9]]
+      if (off.some((n) => n !== 0)) return false
+    }
+    return true
+  }
   const padBox = (p: El): Box => {
     const b = p.getBoundingClientRect()
+    if (!axisScaled(p)) return b
     const sx = p.offsetWidth > 0 ? (b.right - b.left) / p.offsetWidth : 1
     const sy = p.offsetHeight > 0 ? (b.bottom - b.top) / p.offsetHeight : 1
     const left = b.left + p.clientLeft * sx
@@ -168,8 +184,24 @@ export const CLIP = (arg: { el: El; inWindow: boolean }): Box | null => {
   const bodyOwn = !(root.overflowX === 'visible' && root.overflowY === 'visible')
   // The padding box of `p` in viewport coordinates. `clientLeft`/`clientWidth` are in layout pixels and the bounding rect is
   // in transformed ones, so the layout offsets are scaled by what the transform did to the box (a `scale`, a zoom).
+  // That holds only while every transform up the chain is a scale and a translation: a rotation or skew moves the border
+  // insets between the axes, so then the border box (a superset of the padding box) stands in for it.
+  const axisScaled = (p: El): boolean => {
+    for (let q: El | null = p; q !== null; q = q.parentElement) {
+      const s = w.getComputedStyle(q)
+      if (s.rotate !== 'none' || s.perspective !== 'none') return false
+      if (s.transform === 'none') continue
+      const m = /^matrix(3d)?\(([^)]*)\)$/.exec(s.transform)
+      if (m === null) return false
+      const v = m[2]!.split(',').map(Number)
+      const off = m[1] === undefined ? [v[1], v[2]] : [v[1], v[2], v[4], v[6], v[8], v[9]]
+      if (off.some((n) => n !== 0)) return false
+    }
+    return true
+  }
   const padBox = (p: El): Box => {
     const b = p.getBoundingClientRect()
+    if (!axisScaled(p)) return b
     const sx = p.offsetWidth > 0 ? (b.right - b.left) / p.offsetWidth : 1
     const sy = p.offsetHeight > 0 ? (b.bottom - b.top) / p.offsetHeight : 1
     const left = b.left + p.clientLeft * sx

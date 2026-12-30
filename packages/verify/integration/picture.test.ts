@@ -252,6 +252,25 @@ describe.skipIf(!chromiumInstalled)('Page.picture in a real browser', () => {
     expect(Math.abs(box!.right - 160)).toBeLessThanOrEqual(1)
   })
 
+  it('a fixed button visible inside a rotated, bordered, clipping container keeps its box', async () => {
+    const doc = `<!doctype html><title>r</title><style>body{margin:0}
+      #c{position:absolute;left:200px;top:0;width:100px;height:200px;border-left:20px solid #000;overflow:hidden;transform:rotate(90deg);transform-origin:0 0}
+      button{position:fixed;left:20px;top:170px;width:10px;height:5px;padding:0;border:0;background:#cde;color:#cde}</style>
+      <div id="c"><button>Rot</button></div>`
+    const r = await inPage(
+      (page) =>
+        Effect.gen(function* () {
+          const snapshot = yield* page.snapshot()
+          return yield* page.picture([{ ref: /button "Rot"[^\n]*\[ref=([a-z0-9]+)\]/.exec(snapshot)![1]! }])
+        }),
+      doc,
+    )
+    const box = r.boxes[0]
+    expect(box).not.toBeNull()
+    expect(Math.abs(box!.left - 25)).toBeLessThanOrEqual(1)
+    expect(Math.abs(box!.top - 40)).toBeLessThanOrEqual(1)
+  })
+
   it('two elements further apart than a window give a whole-page picture, boxes at their place in the document', async () => {
     const r = await inPage((page) =>
       Effect.gen(function* () {
