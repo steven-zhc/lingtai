@@ -116,7 +116,7 @@ describe.skipIf(!chromiumInstalled)('verify run against a static page', () => {
 
       const files = await readdir(join(out, 'allure-results'))
       expect(files.filter((f) => f.endsWith('-result.json'))).toHaveLength(1)
-      expect(files.filter((f) => f.endsWith('-attachment.png'))).toHaveLength(4)
+      expect(files.filter((f) => f.endsWith('-attachment.png'))).toHaveLength(5) // four steps, plus the click's `before` picture (#2003)
       expect(files.filter((f) => f.endsWith('-attachment.zip'))).toHaveLength(1)
       const resultFile = files.find((f) => f.endsWith('-result.json'))!
       const result = JSON.parse(await readFile(join(out, 'allure-results', resultFile), 'utf8')) as { steps: unknown[] }

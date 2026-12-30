@@ -183,7 +183,7 @@ describe.skipIf(!chromiumInstalled)('Page.picture in a real browser', () => {
   })
 
   it('a picture taken before an act, with restore false, leaves the page scrolled and boxes a button the click removes', async () => {
-    const doc = `<!doctype html><title>p</title><div style="height:2400px"></div>
+    const doc = `<!doctype html><title>p</title><p>page</p><div style="height:2400px"></div>
 <button id="go" onclick="this.remove()">Remove me</button><div style="height:400px"></div>`
     const r = await inPage(
       (page) =>
