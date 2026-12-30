@@ -1443,3 +1443,29 @@ describe('a case path resolves against the base with URL rules (#1918)', () => {
     expect(r.log[0]).toBe(`goto ${CATALOG}`)
   })
 })
+
+describe('a call that ends at an answer that does not fit is asked once more (#2002)', () => {
+  const cases = '## a\n- do: open /x\n- look: is it pretty'
+  const judged = (verdict: unknown, reason: unknown = 'because') => answer({ verdict, reason })
+  const misfit: ModelAnswer = { answer: null, costUsd: null, failure: 'no-structured-answer: ended', misfit: true }
+  it('every call asks to end at a misfit', async () => {
+    const r = await run(cases, { answers: [judged('YES')] })
+    expect(r.asks.every((a) => a.misfit === 'end')).toBe(true)
+  })
+  it('a look: asked again after a misfit goes on with the answer, under two ids', async () => {
+    const r = await run(cases, { answers: [misfit, judged('YES')] })
+    expect(r.asks.map((a) => a.callId)).toEqual(['verify:t:1:3:look', 'verify:t:1:3:look:2'])
+    expect(r.asks[0]!.read).toBe(r.asks[1]!.read)
+    expect(r.summary.results[0]!.steps[1]!.look).toMatchObject({ verdict: 'YES' })
+  })
+  it('two misfits end as no answer', async () => {
+    const r = await run(cases, { answers: [misfit, misfit] })
+    expect(r.asks).toHaveLength(2)
+    expect(r.summary.results[0]!.steps[1]!.look).toMatchObject({ verdict: 'INVALID' })
+  })
+  it('another failure is not asked again', async () => {
+    const denied: ModelAnswer = { answer: null, costUsd: null, failure: 'permission-denied: the Read was refused' }
+    const r = await run(cases, { answers: [denied, judged('YES')] })
+    expect(r.asks).toHaveLength(1)
+  })
+})

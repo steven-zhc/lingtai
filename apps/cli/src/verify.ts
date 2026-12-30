@@ -140,6 +140,8 @@ export const runtimeModel = (runtime: Runtime, where: Where, env: Record<string,
         // unanswered is the failure to avoid. Bounded by time and money instead.
         limits: { wallMs: 120_000, usd: 0.5 },
         signal: q.signal,
+        // A file to read is never repaired: whether the Read was refused is on the receipt, and a repair has none.
+        ...(q.misfit === 'end' ? { onMisfit: q.read !== undefined ? ('end' as const) : ('repair' as const) } : {}),
       })
       .pipe(
         Effect.catchCause((cause): Effect.Effect<RunOutcome> => {
@@ -159,6 +161,7 @@ export const runtimeModel = (runtime: Runtime, where: Where, env: Record<string,
           answer: q.read !== undefined && o.deniedTools?.includes('Read') ? null : (o.structured ?? null),
           costUsd: o.costUsd,
           ...(o.usage === undefined ? {} : { usage: o.usage }),
+          ...(o.failure?.kind === 'no-structured-answer' ? { misfit: true } : {}),
           failure:
             o.failure !== null
               ? `${o.failure.kind}: ${o.failure.detail}`
