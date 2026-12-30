@@ -236,7 +236,9 @@ supplies it as **seeds** (§12).
      writes into the attempt's worktree.
    - **No seed fits:** on a `spec` ticket the attempt stops at `implement` for a
      person, the board saying which state is missing; a `brief` ticket may
-     answer `no-cases` and say why.
+     answer `no-cases` and say why. Once cases are built from claims, neither stops:
+     the claim is marked *cannot be tested* and the ticket goes on
+     ([0134](0134-cases-are-built-from-a-list-of-abilities.md) §3).
    - **`review`:** the cases file is left out of the reviewed diff, in the first
      review, the re-review delta and the since-merge diff, and the prompt says it
      exists and is not the reviewer's. A change to a seed the design named

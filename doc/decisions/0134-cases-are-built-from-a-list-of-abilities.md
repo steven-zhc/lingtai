@@ -113,11 +113,13 @@ Nothing says whether a change makes the checks more accurate or less.
    - No model is asked for any of this. How it is drawn is
      [the board's style](../design/the-board-style.md#a-steps-screenshot).
 
-   **A page whose stylesheet did not load is not checked for how it looks.** Layout,
-   order, style and appearance on it are *cannot be tested*, naming the stylesheet, and
-   not a failure. Many applications fetch one from another server: both LocalLibrary
-   examples fetch Bootstrap. This has not happened yet. In the saved traces of seven
-   LocalLibrary projects, every one of 127 requests for Bootstrap was answered.
+   **A page whose stylesheet did not load from another server is not checked for how it
+   looks.** Layout, order, style and appearance on it are *cannot be tested*, naming the
+   stylesheet, and not a failure. Many applications fetch one from another server: both
+   LocalLibrary examples fetch Bootstrap. A stylesheet of the application's own is
+   different, since the change may have broken it: the page is checked as it stands, and
+   what is wrong is red. No such request has failed
+   yet: in the saved traces of seven LocalLibrary projects, every one of 127 requests for Bootstrap was answered.
 
    One that passed and later fails its eval stays on until a person turns it off or
    makes it record-only. **Nothing lowers it by itself.**
@@ -141,6 +143,8 @@ Nothing says whether a change makes the checks more accurate or less.
       - Claims come from the ticket's `## Use cases`, or from what it says it wants
         where it has none. Its other sections explain a use case and add no claim.
         Code checks that each quotation is in the right section.
+      - **Every use case has at least one claim, or says why it has none.** Code checks
+        it, so that a whole use case is not left out unseen.
       - A claim left out because the ticket or an answer on it says so is still
         listed, marked *left out* with the reason, and shown where *cannot be tested*
         is.
@@ -167,7 +171,9 @@ Nothing says whether a change makes the checks more accurate or less.
    **The surface is chosen for each claim, not for the ticket**, since one ticket may
    change a command and a page. The choice is among the surfaces the project has set
    up. An environment under the recipe's `verify:` is one surface, and today every
-   one is a browser; the field that names it is added with the second surface. A claim
+   one is a browser; the field that names it is added with the second surface. Where
+   the recipe has several environments, a claim is given one of them by its name, keeps
+   that name, and its case runs there. A claim
    that needs a surface the project has not set up is marked *cannot be tested*,
    naming it. One case stays on one surface; what it needs from
    elsewhere is made by a seed.
@@ -293,7 +299,10 @@ Nothing says whether a change makes the checks more accurate or less.
    **What passes.** Each eval case runs three times, and is right only if all three
    are. A *miss* (a fault not found) and a *false alarm* (a fault that is not there)
    are counted apart. No miss is allowed. Each ability sets its own limit for false
-   alarms; for layout it is one case. *Element not found* is reported on its own.
+   alarms; for layout it is one case. No other wrong answer is allowed: no answer, an
+   element not found, and the wrong element each make a case not right, and each is
+   reported on its own. A run that did not finish passes nothing, and the held-out cases
+   have to pass too.
 
    **The eval cases.** Some should pass and some should fail. Some are small pages
    made for the purpose, and some are real pages that were saved, each with its
