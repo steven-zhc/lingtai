@@ -305,8 +305,9 @@ Nothing says whether a change makes the checks more accurate or less.
    have to pass too.
 
    **The eval cases.** Some should pass and some should fail. Some are small pages
-   made for the purpose, and some are real pages that were saved, each with its
-   stylesheets, so that an eval needs no other server. About a third are
+   made for the purpose, and some are built from a real application's own markup and
+   styles, with made-up content. Each has its styles in the file, so that an eval needs
+   no other server. About a third are
    held out: not looked at while a prompt is being changed, and run at the end. Every
    miss found in real use is added.
 
@@ -319,7 +320,8 @@ Nothing says whether a change makes the checks more accurate or less.
    a slip that has one reading, such as a space in a field's name. Otherwise the
    call is made once more, from the start. The command's own budget flag is not relied
    on: it is read after the money is spent. The runner counts what each call cost and
-   stops at its cap (0133).
+   stops at its cap (0133). A call ended early has no receipt, so its cost is not known:
+   the eval runner counts $0.10 for it towards the cap, and reports it as unpriced.
 
 8. **Appearance is recorded only, until a person decides otherwise.** People judge a
    set of screenshots first, and the model's answers are compared with theirs. This
@@ -374,7 +376,9 @@ the ticket, which would follow the events of §3 and changes nothing here.
 
 1. Acceptance is taken out of this repository's recipe.
 2. The list of abilities, with every entry off.
-3. The eval runner, and the layout eval.
+3. A model call that ends at an answer that does not fit its form (§7), the eval runner,
+   and the layout eval. With it, the marks on a screenshot and the page whose stylesheet
+   did not load (§2).
 4. A cheap trial of the riskiest part: steps 1 and 2 of §3 run once on five tickets
    that have landed, and a person reads the claims and the abilities chosen. If they
    are not good enough, this ADR changes before more is built. Done (*The trial*).
@@ -387,5 +391,4 @@ the ticket, which would follow the events of §3 and changes nothing here.
    ticket once it passes.
 9. Appearance compared with people.
 
-Tickets are opened for 2 and 3, and for the marks on a screenshot (§2), which come with
-the first ability. The rest wait for the first score.
+Tickets are opened for 2 and 3. The rest wait for the first score.
