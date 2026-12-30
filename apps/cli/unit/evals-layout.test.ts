@@ -388,7 +388,7 @@ describe('evalsMain, the real run', () => {
         fs: {
           mkdirp: () => Effect.void,
           mkdirNew: over.mkdirNew ?? (() => Effect.void),
-          write: (p: string, t: string) => Effect.sync(() => void files.set(p, t)),
+          write: (p: string, t: string): Effect.Effect<void, Error> => Effect.sync(() => void files.set(p, t)),
         },
         makeModel: () => Effect.succeed(model),
       },
