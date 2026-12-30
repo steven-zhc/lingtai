@@ -35,7 +35,6 @@ const PAGES: Record<string, string> = {
   '/alt.html': html(
     `<link id="t" rel="alternate stylesheet" title="dark" href="/missing.css"><script>document.getElementById('t').disabled=false</script>`,
   ),
-  '/nocontent.html': html(link('/ok.css')),
   '/push.html': html(`${link('/missing.css')}<script>history.pushState({}, '', '/pushed')</script>`),
 }
 
