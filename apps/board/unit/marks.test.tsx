@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
-import uc4 from '../../../e2e/seeds/attempt/fixture/seed-uc4-result.json'
 import { marksOf as writerMarksOf } from '../../../packages/verify/src/marks.ts'
 import { MarksLayer, drawingOf, nextShown, toggleLabel } from '../src/app/marks-layer'
 import { Lightbox } from '../src/app/use-case-row'
@@ -16,6 +15,7 @@ import {
   type StepMarks,
   type StepRow,
 } from '../src/lib/acceptance-view.ts'
+import uc4 from './fixture-uc4/seed-uc4-result.json'
 import { MARK_FILES } from './uc4-marks.ts'
 
 const RUN = 'pass-0123abcd-0123-4abc-8def-0123456789ab'

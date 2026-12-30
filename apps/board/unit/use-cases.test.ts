@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest'
 import uc1 from '../../../e2e/seeds/attempt/fixture/seed-uc1-result.json'
 import uc2 from '../../../e2e/seeds/attempt/fixture/seed-uc2-result.json'
 import uc3 from '../../../e2e/seeds/attempt/fixture/seed-uc3-result.json'
-import uc4 from '../../../e2e/seeds/attempt/fixture/seed-uc4-result.json'
 import { readAcceptance, readRoundSquares, resultsExist } from '../src/lib/acceptance-read.ts'
 import {
   inCasesOrder,
@@ -26,6 +25,7 @@ import {
   staleRound,
 } from '../src/lib/acceptance-view.ts'
 import { defaultTabOf, resultsAttemptOf, sameTab, selectedOf, shownAttemptOf, stepperOf } from '../src/lib/tabs.ts'
+import uc4 from './fixture-uc4/seed-uc4-result.json'
 import { MARK_FILES } from './uc4-marks.ts'
 
 const RUN = 'pass-0123abcd-0123-4abc-8def-0123456789ab'
