@@ -105,7 +105,7 @@ export function Lightbox({
                 y1={l.y1}
                 x2={l.x2}
                 y2={l.y2}
-                stroke="var(--fail)"
+                stroke={pill === 'passed' ? 'var(--pass)' : 'var(--fail)'}
                 strokeWidth={1}
                 strokeDasharray="3 2"
                 vectorEffect="non-scaling-stroke"
@@ -113,7 +113,7 @@ export function Lightbox({
             ))}
           </svg>
         )}
-        {under.length === 0 ? null : (
+        {under.length === 0 || !shown ? null : (
           <ol className="under">
             {under.map((u) => (
               <li key={u.n}>
@@ -129,7 +129,17 @@ export function Lightbox({
 }
 
 /** A thumbnail: the part of the picture round the marks, boxed, or the top left where there is nothing marked. */
-export function Thumb({ src, alt, marks }: { src: string; alt: string; marks: StepMarks | null }) {
+export function Thumb({
+  src,
+  alt,
+  marks,
+  tone = 'fail',
+}: {
+  src: string
+  alt: string
+  marks: StepMarks | null
+  tone?: 'pass' | 'fail'
+}) {
   const crop = cropOf(marks)
   if (marks === null || crop === null)
     // eslint-disable-next-line @next/next/no-img-element
@@ -153,7 +163,7 @@ export function Thumb({ src, alt, marks }: { src: string; alt: string; marks: St
             width={b.right - b.left}
             height={b.bottom - b.top}
             fill="none"
-            stroke="var(--fail)"
+            stroke={tone === 'pass' ? 'var(--pass)' : 'var(--fail)'}
             strokeWidth={2}
             vectorEffect="non-scaling-stroke"
           />
@@ -226,7 +236,7 @@ export function UseCaseRow({ rows }: { rows: readonly StepRow[] }) {
               ) : (
                 <a
                   className="thumb"
-                  href={r.href}
+                  href={at < 0 ? r.href : (images[at]?.href ?? r.href)}
                   onClick={(e) => {
                     // A modified click is the browser's own: a new tab, a download.
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
@@ -234,7 +244,12 @@ export function UseCaseRow({ rows }: { rows: readonly StepRow[] }) {
                     setOpen(at)
                   }}
                 >
-                  <Thumb src={at < 0 ? r.href : (images[at]?.href ?? r.href)} alt={r.caption} marks={marks} />
+                  <Thumb
+                    src={at < 0 ? r.href : (images[at]?.href ?? r.href)}
+                    alt={r.caption}
+                    marks={marks}
+                    tone={images[at]?.pill === 'passed' ? 'pass' : 'fail'}
+                  />
                 </a>
               )}
               <span className="cap">{marks === null || marks.boxes.length === 0 ? r.caption : marks.says}</span>

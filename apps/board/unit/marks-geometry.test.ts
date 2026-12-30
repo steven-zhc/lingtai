@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { cropOf, fitOf, placeOf, zoomOf, type StepMarks } from '@/lib/acceptance-view'
+import { anchorOf, cropOf, fitOf, placeOf, zoomOf, type StepMarks } from '@/lib/acceptance-view'
 
 const marksOf = (
   boxes: [number, number, number, number][],
@@ -32,7 +32,7 @@ const cases: [string, [number, number, number, number][]][] = [
 
 describe('the thumbnail crop', () => {
   for (const [name, boxes] of cases)
-    it(`holds every box and, drawn at 160 × 100, cuts none off: ${name}`, () => {
+    it(`holds every box and, drawn inside the 156 × 96 a failed step's thumbnail has, cuts none off: ${name}`, () => {
       const m = marksOf(boxes)
       const crop = cropOf(m)!
       expect(crop.left).toBeGreaterThanOrEqual(0)
@@ -50,9 +50,9 @@ describe('the thumbnail crop', () => {
         const y0 = inner.top + (b.top - crop.top) * scale
         const y1 = inner.top + (b.bottom - crop.top) * scale
         expect(x0).toBeGreaterThanOrEqual(-1e-6)
-        expect(x1).toBeLessThanOrEqual(160 + 1e-6)
+        expect(x1).toBeLessThanOrEqual(156 + 1e-6)
         expect(y0).toBeGreaterThanOrEqual(-1e-6)
-        expect(y1).toBeLessThanOrEqual(100 + 1e-6)
+        expect(y1).toBeLessThanOrEqual(96 + 1e-6)
       }
     })
   it('is null with no marks or no boxes', () => {
@@ -89,6 +89,12 @@ describe('a label’s place', () => {
     expect(placeOf({ x: 380, y: 100, at: 'right' }, { ...box, right: 380 }, pic, size)).not.toBe('right')
     expect(placeOf({ x: 100, y: 140, at: 'below' }, box, pic, size)).toBe('below')
     expect(placeOf({ x: 200, y: 100, at: 'left' }, box, pic, size)).not.toBe('left')
+  })
+  it('moves to another side of the box, not only another test of the same point', () => {
+    const corner = { left: 0, top: 0, right: 40, bottom: 20 }
+    expect(placeOf({ x: 0, y: 0, at: 'above' }, corner, pic, size)).toBe('below')
+    expect(anchorOf(corner, 'below')).toEqual({ x: 0, y: 20 })
+    expect(anchorOf(corner, 'right')).toEqual({ x: 40, y: 0 })
   })
   it('goes under the picture where no side has room', () => {
     const all = { left: 0, top: 0, right: 400, bottom: 300 }

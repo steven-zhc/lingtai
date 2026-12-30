@@ -9,7 +9,7 @@
  *
  * Its import graph is React and the types of `acceptance-view.ts` (#230).
  */
-import { placeOf, type StepMarks } from '@/lib/acceptance-view'
+import { anchorOf, placeOf, type StepMarks } from '@/lib/acceptance-view'
 
 /** Past this many boxes the numbers stay and the names go. */
 export const LABELLED_UP_TO = 10
@@ -25,6 +25,8 @@ interface Label {
   text: string
   /** Which way the label sits from its point. */
   at: 'above' | 'below' | 'right' | 'left'
+  /** The index of the box the label belongs to. */
+  box: number
 }
 interface Line {
   x1: number
@@ -75,7 +77,8 @@ export function drawingOf(marks: StepMarks): { lines: Line[]; labels: Label[] } 
     right: Math.max(...boxes.map((b) => b.right)),
   }
   boxes.forEach((b, i) => {
-    if (many) labels.push({ x: b.left, y: b.top, text: named ? `${i + 1} ${b.name}` : String(i + 1), at: 'above' })
+    if (many)
+      labels.push({ x: b.left, y: b.top, text: named ? `${i + 1} ${b.name}` : String(i + 1), at: 'above', box: i })
   })
   const first = boxes[0]
   if (first === undefined) return { lines, labels }
@@ -84,7 +87,11 @@ export function drawingOf(marks: StepMarks): { lines: Line[]; labels: Label[] } 
       const l = edgeLine(compared.edge, b, span)
       if (l !== null) lines.push(l)
     }
-    labels.push({ x: span.right, y: span.top, text: `${compared.by} px`, at: 'right' })
+    const edgeBox = Math.max(
+      0,
+      boxes.findIndex((b) => b.right === span.right),
+    )
+    labels.push({ x: span.right, y: span.top, text: `${compared.by} px`, at: 'right', box: edgeBox })
   } else if (compared?.kind === 'space') {
     const w = compared.within
     const horizontal = compared.axis === 'horizontal'
@@ -94,13 +101,13 @@ export function drawingOf(marks: StepMarks): { lines: Line[]; labels: Label[] } 
       if (horizontal) {
         lines.push({ x1: w.left, x2: first.left, y1: y, y2: y, dashed: false })
         lines.push({ x1: first.right, x2: w.right, y1: y, y2: y, dashed: false })
-        labels.push({ x: (w.left + first.left) / 2, y, text: `${compared.first} px`, at: 'above' })
-        labels.push({ x: (first.right + w.right) / 2, y, text: `${compared.second} px`, at: 'above' })
+        labels.push({ x: (w.left + first.left) / 2, y, text: `${compared.first} px`, at: 'above', box: 0 })
+        labels.push({ x: (first.right + w.right) / 2, y, text: `${compared.second} px`, at: 'above', box: 0 })
       } else {
         lines.push({ x1: x, x2: x, y1: w.top, y2: first.top, dashed: false })
         lines.push({ x1: x, x2: x, y1: first.bottom, y2: w.bottom, dashed: false })
-        labels.push({ x, y: (w.top + first.top) / 2, text: `${compared.first} px`, at: 'right' })
-        labels.push({ x, y: (first.bottom + w.bottom) / 2, text: `${compared.second} px`, at: 'right' })
+        labels.push({ x, y: (w.top + first.top) / 2, text: `${compared.first} px`, at: 'right', box: 0 })
+        labels.push({ x, y: (first.bottom + w.bottom) / 2, text: `${compared.second} px`, at: 'right', box: 0 })
       }
     }
   } else if (marks.expected !== null || marks.found !== null) {
@@ -108,11 +115,11 @@ export function drawingOf(marks: StepMarks): { lines: Line[]; labels: Label[] } 
       marks.expected === null ? null : `expected ${marks.expected}`,
       marks.found === null ? null : `found ${marks.found}`,
     ].filter((x) => x !== null)
-    labels.push({ x: first.right, y: first.top, text: words.join(' · '), at: 'right' })
+    labels.push({ x: first.right, y: first.top, text: words.join(' · '), at: 'right', box: 0 })
   }
   // A lone box that nothing else labels (an action) carries its element's name.
   if (boxes.length === 1 && labels.length === 0)
-    labels.push({ x: first.left, y: first.top, text: first.name, at: 'above' })
+    labels.push({ x: first.left, y: first.top, text: first.name, at: 'above', box: 0 })
   return { lines, labels }
 }
 
@@ -127,9 +134,7 @@ export function labelSides(marks: StepMarks, scale: number): Record<number, Labe
   const s = scale > 0 ? scale : 1
   const out: Record<number, Label['at'] | 'under'> = {}
   labels.forEach((l, i) => {
-    // The element a label belongs to is the box under its point, or failing that the nearest.
-    const box =
-      marks.boxes.find((b) => l.x >= b.left && l.x <= b.right && l.y >= b.top && l.y <= b.bottom) ?? marks.boxes[0]!
+    const box = marks.boxes[l.box] ?? marks.boxes[0]!
     out[i] = placeOf(l, box, marks.picture, { w: (l.text.length * CHAR + LABEL_PAD) / s, h: LABEL_H / s })
   })
   return out
@@ -199,7 +204,7 @@ export function MarksLayer({
         const at = sides[i] ?? l.at
         if (at === 'under') {
           // No side has room: a number on the box, the words in the list under the picture.
-          const box = marks.boxes.find((b) => l.x >= b.left && l.x <= b.right) ?? marks.boxes[0]!
+          const box = marks.boxes[l.box] ?? marks.boxes[0]!
           return (
             <span
               key={i}
@@ -215,13 +220,15 @@ export function MarksLayer({
             </span>
           )
         }
+        // Another side than its own is anchored to that side of its box.
+        const pt = at === l.at ? l : anchorOf(marks.boxes[l.box] ?? marks.boxes[0]!, at)
         return (
           <span
             key={i}
             className={`mlabel ${at}`}
             style={{
-              left: `${(l.x / width) * 100}%`,
-              top: `${(l.y / height) * 100}%`,
+              left: `${(pt.x / width) * 100}%`,
+              top: `${(pt.y / height) * 100}%`,
               borderColor: colour,
               color: colour,
             }}

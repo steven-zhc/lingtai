@@ -659,7 +659,8 @@ export interface Rect {
   height: number
 }
 
-const THUMB = { w: 160, h: 100 }
+/** The part of a thumbnail a picture can fill: its 160 × 100 border box less the 2 px border of a failed step. */
+const THUMB = { w: 156, h: 96 }
 
 /** The part of the picture a thumbnail shows, in the picture's own pixels; null where there is nothing to look at. */
 export function cropOf(marks: StepMarks | null, frame = THUMB, pad = 12): Rect | null {
@@ -713,12 +714,12 @@ export function placeOf(
   size: { w: number; h: number },
 ): Side | 'under' {
   const rectOf = (at: Side) => {
-    const { x, y } = label
+    // Its own side is where the label was put; another is anchored to that side of the box.
+    const { x, y } = at === label.at ? label : anchorOf(box, at)
     switch (at) {
       case 'above':
         return { l: x, t: y - size.h, r: x + size.w, b: y }
       case 'below':
-        return { l: x, t: y, r: x + size.w, b: y + size.h }
       case 'right':
         return { l: x, t: y, r: x + size.w, b: y + size.h }
       case 'left':
@@ -733,6 +734,23 @@ export function placeOf(
   }
   const order: Side[] = [label.at, ...(['above', 'below', 'right', 'left'] as const).filter((a) => a !== label.at)]
   return order.find(fits) ?? 'under'
+}
+
+/** The point a label is anchored at when it sits on this side of its box. */
+export function anchorOf(
+  box: { left: number; top: number; right: number; bottom: number },
+  at: Side,
+): { x: number; y: number } {
+  switch (at) {
+    case 'above':
+      return { x: box.left, y: box.top }
+    case 'below':
+      return { x: box.left, y: box.bottom }
+    case 'right':
+      return { x: box.right, y: box.top }
+    case 'left':
+      return { x: box.left, y: box.top }
+  }
 }
 
 /** The enlarged view of a small difference, in the picture's pixels: only an `align` of under 8 px and over 0 has one. */
