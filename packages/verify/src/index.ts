@@ -42,6 +42,9 @@ export {
   extractPrompt,
   countPrompt,
   placePrompt,
+  asPlace,
+  lineText,
+  refOfLine,
   lookPrompt,
 } from './run.ts'
 export type { RunDeps, RunEnd, RunSummary } from './run.ts'
