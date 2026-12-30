@@ -28,6 +28,7 @@ const browserOf = (o: Opts = {}): Browser => {
   const page = {
     goto: () => Effect.succeed({ note: null, status: o.status ?? 200 }),
     setViewport: () => Effect.void,
+    unstyled: () => Effect.succeed(null),
     snapshot: () =>
       o.snapshotFails === true ? Effect.fail(new PageError({ message: 'gone' })) : Effect.succeed(o.snapshot ?? SNAP),
     url: () => 'http://x/c/page.html',

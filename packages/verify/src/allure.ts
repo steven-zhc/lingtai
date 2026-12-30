@@ -66,6 +66,7 @@ export function toAllure(
     parameters: [
       { name: 'line', value: String(s.line) },
       ...(s.readFrom === undefined ? [] : [{ name: 'read from', value: s.readFrom }]),
+      ...(s.notTested === undefined ? [] : [{ name: 'not tested', value: s.notTested }]),
     ],
   }))
   const uuid = newId()

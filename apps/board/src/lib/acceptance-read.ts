@@ -158,6 +158,7 @@ function casesOfEvidence(text: string | null): AcceptanceCase[] {
           message: l.message,
           line: l.stepLine,
           readFrom: null,
+          notTested: null,
           screenshot: null,
           look: null,
         })
@@ -182,6 +183,7 @@ function casesOfEvidence(text: string | null): AcceptanceCase[] {
             message: l.message,
             line: l.stepLine,
             readFrom: null,
+            notTested: null,
             screenshot: null,
             look: null,
           },
@@ -199,6 +201,7 @@ function casesOfEvidence(text: string | null): AcceptanceCase[] {
               message: l.message,
               line: l.stepLine,
               readFrom: null,
+              notTested: null,
               screenshot: null,
               look: null,
             },
