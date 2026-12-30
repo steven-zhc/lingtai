@@ -97,6 +97,21 @@ Nothing says whether a change makes the checks more accurate or less.
    eval. One that is code alone passes its unit tests. A claim that only an ability
    still off could check is marked *cannot be tested*, naming it.
 
+   **An ability answers with where it looked, and not only yes or no.** It gives the
+   rectangle of each element it read, what it expected and what it found. An action
+   gives the element it acted on. The board draws these over the step's screenshot, so
+   a person sees where to look, and sees when the wrong element was found.
+   - The screenshot is kept as it was taken. The marks are data beside it, drawn on top
+     and able to be hidden. A model that judges appearance is shown the picture without
+     them.
+   - The page is scrolled to what was read before the picture is taken. Where the
+     elements do not fit in one window, the picture is of the whole page. Today it is of
+     the window as it stands, so what was checked may not be in it.
+   - The rectangles are measured again with the picture, so that a mark is not beside
+     what it marks. The verdict stays the one the check gave.
+   - An element that was not found has no rectangle, and the picture says so in words.
+   - No model is asked for any of this.
+
    One that passed and later fails its eval stays on until a person turns it off or
    makes it record-only. **Nothing lowers it by itself.**
 
