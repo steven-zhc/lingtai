@@ -1,7 +1,7 @@
 {
-  "step": "check: align left of the heading \"Add retry to the importer\" and the status icon",
+  "step": "check: align left of the heading \"Running Add retry to the importer\" and the status icon",
   "expect": "pass",
-  "a": "heading \"Add retry to the importer\"",
+  "a": "heading \"Running Add retry to the importer\"",
   "b": "img \"Status\"",
   "from": "apps/board/src/app/object-title.tsx",
   "heldOut": true,

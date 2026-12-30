@@ -1,7 +1,7 @@
 {
   "step": "check: same space left and right of the spend meter in the region \"Footer\"",
   "expect": "fail",
-  "a": "img \"Spend meter\"",
+  "a": "meter \"today's spend against the daily ceiling\"",
   "b": "region \"Footer\"",
   "from": "apps/board/src/app/footer.tsx",
   "heldOut": true,

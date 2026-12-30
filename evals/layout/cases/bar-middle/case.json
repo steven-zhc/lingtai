@@ -1,7 +1,7 @@
 {
   "step": "check: align middle of the logo and the button \"Search\"",
   "expect": "pass",
-  "a": "img \"Logo\"",
+  "a": "img \"Lingtai logo\"",
   "b": "button \"Search\"",
   "from": "apps/board/src/app/bar.tsx",
   "why": "the logo and the search button are both centred 24 px from the top of the bar",

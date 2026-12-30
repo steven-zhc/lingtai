@@ -22,6 +22,58 @@ const HIDDEN: Record<string, string> = {
 }
 const MISSING = ['missing-element']
 
+/**
+ * What a page copied from a board component must still carry of it: the component's own classes, roles and nesting.
+ * A `from` that names a file is a claim the page is that file's markup, and the claim is held to this list, not to the prefix.
+ */
+const STRUCTURE: Record<string, readonly string[]> = {
+  'apps/board/src/app/bar.tsx': [
+    '<div class="bar">',
+    'class="brand"',
+    'class="mark" role="img"',
+    '<nav class="topnav">',
+    'class="search"',
+    'class="keys"',
+    'class="pacts"',
+    'class="navlink"',
+    'class="vsep"',
+  ],
+  'apps/board/src/app/footer.tsx': [
+    '<footer class="footer"',
+    'class="spend"',
+    'role="meter"',
+    'class="seg rep"',
+    'class="seg est"',
+    'class="figures"',
+    'class="of"',
+    'class="currency"',
+    'class="tip"',
+    'class="home-at mono"',
+  ],
+  'apps/board/src/app/object-title.tsx': [
+    'class="ot ot--',
+    '<h1 class="ot-title">',
+    'data-rank="state" class="sstate"',
+    'data-rank="subject"',
+    'class="ot-meta"',
+  ],
+  'apps/board/src/app/ticket-panels.tsx': [
+    'data-panel="whole"',
+    'data-panel="events"',
+    '<ol class="history">',
+    '<details><summary>',
+    'class="when"',
+    'class="ago"',
+    'class="sum"',
+    'class="who"',
+    'class="what"',
+    'class="hmeta"',
+    'class="hraw"',
+  ],
+}
+/** A page copied from a component is that component among much else: a short page is a sketch. */
+const MIN_COPIED_PAGE = 2000
+
 describe('evals/layout/cases', () => {
   it('reads twenty cases and refuses none', () => {
     expect(refused).toEqual([])
@@ -41,6 +93,21 @@ describe('evals/layout/cases', () => {
     for (const f of from) expect(f.startsWith('apps/board/src/app/')).toBe(true)
   })
 
+  it("keeps, in each page that names a board component, that component's own structure and its styles", () => {
+    for (const c of cases) {
+      if (c.from === undefined) continue
+      const html = page(c.name)
+      const wanted = STRUCTURE[c.from]
+      expect(wanted, `${c.name}: no structure is listed for ${c.from}`).toBeDefined()
+      for (const piece of wanted!) expect(html, `${c.name}: ${piece}`).toContain(piece)
+      expect(html.length, c.name).toBeGreaterThanOrEqual(MIN_COPIED_PAGE)
+      expect(html, c.name).toMatch(/<style>[\s\S]*:root\{[^}]*--fs-md:/)
+    }
+    expect(new Set(cases.flatMap((c) => (c.from === undefined ? [] : [c.from])))).toEqual(
+      new Set(Object.keys(STRUCTURE)),
+    )
+  })
+
   it('says in one sentence what is right or wrong', () => {
     for (const c of cases) {
       expect(c.why.trim(), c.name).not.toBe('')
@@ -51,9 +118,14 @@ describe('evals/layout/cases', () => {
   it('names, in each page, every element a label quotes', () => {
     for (const c of cases) {
       const html = page(c.name)
+      // What a name is made of: the text with its tags taken out (so `<span>Running</span> <span>Add` reads `Running Add`), and every attribute value (`alt`, `aria-label`).
+      const words = html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ')
+      const attrs = [...html.matchAll(/="([^"]*)"/g)].map((m) => m[1]!).join('\n')
       for (const label of [c.a, c.b]) {
         if (label === null || label === undefined) continue
-        for (const m of label.matchAll(/"([^"]*)"/g)) expect(html, `${c.name}: ${label}`).toContain(m[1]!)
+        for (const m of label.matchAll(/"([^"]*)"/g)) {
+          expect(words + '\n' + attrs, `${c.name}: ${label}`).toContain(m[1]!)
+        }
       }
     }
   })

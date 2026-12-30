@@ -1,7 +1,33 @@
-<!doctype html><title>Bar</title><style>body{margin:0;font:14px/20px Helvetica,Arial,sans-serif}.p{position:absolute;box-sizing:border-box;margin:0;font-size:14px;line-height:20px;overflow:hidden;background:#ddd}button.p{border:1px solid #888;padding:0}.bar{display:flex;align-items:center;gap:16px;box-sizing:border-box;height:48px;padding:0 16px;border-bottom:1px solid #ccc;background:#fff}
-.mark{display:block;width:24px;height:24px;background:#357}.brand{font-weight:600;font-size:14px;line-height:20px;margin:0}
-.topnav{display:flex;align-items:center;gap:12px}.search{box-sizing:border-box;width:120px;height:32px;border:1px solid #bbb;background:#f6f6f6;padding:0;font:13px sans-serif}
-.navlink{font-size:13px;color:#333;text-decoration:none}.vsep{width:1px;height:20px;background:#ccc}</style>
-<div class="bar"><span class="mark" role="img" aria-label="Logo"></span><span class="brand">Studio</span>
-<nav class="topnav"><button type="button" class="search">Search</button><a class="navlink" href="#">Report</a><a class="navlink" href="#">Recipe</a><a class="navlink" href="#">Landed</a></nav>
-<span class="vsep"></span><a class="navlink" href="#">Setup</a></div>
+<!doctype html><title>Bar</title>
+<style>
+/* the bar, as apps/board/src/app/bar.tsx draws it, with globals.css's rules for it (light palette, system fonts, the logo as data) */
+:root{--fs-xs:11px;--fs-sm:12px;--fs-md:13.5px;--radius:3px;--ground:#f1f4f4;--surface:#fff;--ink:#0f181c;--muted:#5e6e74;--rule:#d8e0e1;--rule-2:#c3cfd1;--accent:#0b6a70;--accent-ink:#075056;--sans:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;--mark:url("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:var(--fs-md)/1.5 var(--sans)}
+a,a:visited{color:var(--accent);text-decoration:underline}
+.bar a,.navlink{text-decoration:none}
+.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--rule);font-size:var(--fs-sm);color:var(--muted)}
+.bar .brand{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--ink);letter-spacing:-.01em}
+.bar .mark{flex:none;width:15px;height:15px;background-color:#357;background-image:var(--mark);background-size:contain;background-repeat:no-repeat;background-position:center}
+.bar .topnav{display:flex;gap:4px;margin-left:auto}
+.navlink{font-size:var(--fs-md);font-weight:500;color:var(--ink);padding:5px 12px;border:1px solid var(--rule);border-radius:var(--radius);background:var(--surface,transparent)}
+.navlink.on{border-color:var(--accent);color:var(--accent-ink)}
+.bar .search{font:inherit;font-size:var(--fs-md);color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;gap:10px;min-width:150px;justify-content:space-between;padding:5px 10px;border:1px solid var(--rule);border-radius:var(--radius);background:var(--surface,transparent)}
+.bar .search .keys{display:inline-block;min-width:3.6em;text-align:right}
+.bar .search kbd{font-family:var(--mono);font-size:var(--fs-xs)}
+.bar .search .k-pc{display:none}
+.pacts{display:inline-flex;gap:4px}
+.vsep{width:1px;align-self:stretch;background:var(--rule-2);margin:2px 8px}
+.bar .dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.bar .dot.pass{background:#2c7a4c}
+/* fixed sizes, so the middle of the two does not depend on a font: the bar is 48px, the button 32px and 150px */
+.bar{height:48px;padding-top:0;padding-bottom:0;flex-wrap:nowrap}
+.bar .search{height:32px;width:150px;padding-top:0;padding-bottom:0}
+.rows{margin:16px}.row{padding:6px 0;border-top:1px solid var(--rule);font-size:var(--fs-sm)}
+</style>
+<div class="bar"><a class="brand" href="#"><span class="mark" role="img" aria-label="Lingtai logo"></span>Lingtai</a>
+<span class="dot pass" role="presentation"></span>
+<nav class="topnav"><button type="button" class="search" data-palette title="Search · ⌘K / Ctrl K">Search<span class="keys" aria-hidden="true"><kbd class="k-mac">⌘K</kbd><kbd class="k-pc">Ctrl K</kbd></span></button>
+<span class="pacts"><a class="navlink" href="#">Recipe</a></span><span class="vsep" aria-hidden="true"></span>
+<a class="navlink" href="#">Report</a></nav></div>
+<div class="rows"><div class="row">Task 12 · running</div><div class="row">Task 13 · queued</div><div class="row">Task 14 · landed</div></div>

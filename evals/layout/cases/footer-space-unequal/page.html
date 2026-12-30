@@ -1,3 +1,34 @@
-<!doctype html><title>Footer</title><style>body{margin:0;font:14px/20px Helvetica,Arial,sans-serif}.p{position:absolute;box-sizing:border-box;margin:0;font-size:14px;line-height:20px;overflow:hidden;background:#ddd}button.p{border:1px solid #888;padding:0}.footer{position:relative;box-sizing:border-box;width:600px;height:60px;margin:20px 0 0 40px;background:#f3f3f3;font-size:12px}
-.meter{position:absolute;left:202px;top:10px;width:200px;height:8px;background:#9ab}.currency{position:absolute;left:12px;top:32px;color:#555}.raised{position:absolute;right:12px;top:32px;color:#555}</style>
-<div class="footer" role="region" aria-label="Footer"><div class="meter" role="img" aria-label="Spend meter"></div><span class="currency">projections current</span><span class="raised">3 raised</span></div>
+<!doctype html><title>Footer</title>
+<style>
+/* the footer, as apps/board/src/app/footer.tsx draws it, with globals.css's rules for it (light palette, system fonts) */
+:root{--fs-xs:11px;--fs-sm:12px;--fs-md:13.5px;--ground:#f1f4f4;--ink:#0f181c;--muted:#5e6e74;--rule:#d8e0e1;--accent:#0b6a70;--fail:#a33029;--sans:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:var(--fs-md)/1.5 var(--sans)}
+.footer{display:flex;align-items:center;gap:24px;flex-wrap:wrap;padding:10px 20px;margin-top:8px;border-top:1px solid var(--rule);font:var(--fs-md) var(--sans);color:var(--muted);font-variant-numeric:tabular-nums;position:sticky;bottom:0;z-index:5;background:var(--ground)}
+.footer b{color:var(--ink);font-weight:500}
+.footer .spend{display:inline-flex;align-items:center;gap:8px}
+.footer .spend.at-ceiling>span:first-child,.footer .spend.at-ceiling .of{color:var(--fail)}
+.footer .raised{color:var(--muted)}
+.footer .meter{display:inline-flex;width:180px;height:8px;overflow:hidden;border-radius:4px;background:color-mix(in srgb,var(--muted) 20%,transparent)}
+.footer .meter .seg{display:block;height:100%;background:var(--accent)}
+.footer .meter .seg.est{opacity:.45}
+.footer .currency{font:var(--fs-sm) var(--mono);opacity:.7}
+.footer .home-at{margin-left:auto;color:var(--muted);font-size:var(--fs-sm)}
+.footer .home-at b{font-weight:500;color:var(--ink)}
+.footer .tip{margin:0 auto;display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);color:var(--muted)}
+.footer .tip svg{flex:none}
+.footer .tip kbd{font-family:var(--mono);font-size:var(--fs-xs);padding:1px 5px;border:1px solid var(--rule);border-radius:4px;color:var(--ink)}
+.footer .tip .k-pc{display:none}
+.mono{font-family:var(--mono)}
+.page{margin:20px 40px;font-size:var(--fs-sm)}
+/* fixed sizes, so the space either side of the meter does not depend on a font: a 640px footer, a 180px meter 232px in */
+.footer{position:relative;width:640px;height:44px;flex-wrap:nowrap;gap:16px;margin:20px 0 0 40px}
+.footer .meter{position:absolute;left:232px;top:18px}
+</style>
+<div class="page">Spend, today</div>
+<footer class="footer" role="region" aria-label="Footer"><span class="spend"><span>Today</span>
+<span class="meter" role="meter" aria-label="today's spend against the daily ceiling" aria-valuemin="0" aria-valuemax="10" aria-valuenow="3.6" aria-valuetext="$3.20 of $10"><span class="seg rep" style="width:32%"></span><span class="seg est" style="width:4%"></span></span>
+<span class="figures"><b>$3.20</b> + ~<b>$0.40</b> <span class="of">of $10</span></span></span>
+<span><b>3</b> landed</span><span class="currency">projections current</span>
+<span class="tip"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 18h6M10 21h4"/></svg><span>Press <kbd class="k-mac">⌘K</kbd><kbd class="k-pc">Ctrl K</kbd> to search</span></span>
+<span class="home-at mono">home <b>~/.sample</b></span></footer>

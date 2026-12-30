@@ -1,3 +1,33 @@
-<!doctype html><title>Tickets</title><style>body{margin:0;font:14px/20px Helvetica,Arial,sans-serif}.p{position:absolute;box-sizing:border-box;margin:0;font-size:14px;line-height:20px;overflow:hidden;background:#ddd}button.p{border:1px solid #888;padding:0}.s{position:absolute;left:0;width:400px;height:150px}ul{position:absolute;left:20px;top:44px;margin:0;padding:0;list-style:none;font-size:13px}li{padding:2px 0}</style>
-<div class="s" style="top:0px"><h2 class="p" style="left:20px;top:8px;width:100px;height:24px">Waiting</h2><button class="p" style="left:60px;top:8px;width:60px;height:24px">Hold</button><ul><li>Row one</li><li>Row two</li><li>Row three</li></ul></div>
-<div class="s" style="top:150px"><h2 class="p" style="left:20px;top:8px;width:100px;height:24px">Held</h2><button class="p" style="left:68px;top:8px;width:60px;height:24px">Hold</button><ul><li>Row four</li><li>Row five</li><li>Row six</li></ul></div>
+<!doctype html><title>Tickets</title>
+<style>
+/* the ticket page's two panels, as apps/board/src/app/ticket-panels.tsx draws them (each a `ol.history` of the rows history-row.tsx draws), with globals.css's rules for them (light palette, system fonts) */
+:root{--fs-xs:11px;--fs-sm:12px;--fs-md:13.5px;--radius:3px;--ground:#f1f4f4;--surface:#fff;--surface-2:#e9eeee;--ink:#0f181c;--ink-2:#3a4a50;--muted:#5e6e74;--rule:#d8e0e1;--rule-2:#c3cfd1;--accent-ink:#075056;--sans:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:var(--fs-md)/1.5 var(--sans)}
+.history{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;font-family:var(--mono);font-size:var(--fs-sm)}
+.history li{border-bottom:1px solid var(--rule)}
+.history li:last-child{border-bottom:0}
+.history summary{display:grid;grid-template-columns:1rem 9.5rem 1fr 10rem 11rem;gap:.75rem;padding:.32rem 0;align-items:baseline;font:inherit;color:inherit}
+.tevents .history summary{grid-template-columns:1rem 1fr;gap:.1rem .75rem;padding:.5rem 0}
+.tevents .history summary>span{grid-column:2}
+.history .when{color:var(--muted);font-variant-numeric:tabular-nums}
+.history .ago{margin-left:.5rem;color:var(--rule-2)}
+.history .what{color:var(--muted);font-family:var(--mono);font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis}
+.history .who{color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.history .sum{color:var(--ink);overflow-wrap:anywhere}
+.history .hmeta{margin:0 0 4px 1.75rem;font-size:var(--fs-xs);color:var(--muted)}
+.history .hraw{margin:0 0 .5rem 1.75rem;padding:6px 8px;background:var(--surface-2);border:1px solid var(--rule);border-radius:var(--radius);font-size:var(--fs-xs);line-height:1.5;color:var(--ink-2);overflow-x:auto;max-height:20rem;overflow-y:auto;white-space:pre}
+.sec-h{font-family:var(--sans);font-size:var(--fs-xs);font-weight:600;letter-spacing:.08em;color:var(--muted)}
+/* fixed sizes and places, so the right edges of the heading and of each Hold do not depend on a font: two 400px panels, a 100px heading and a 60px button in each */
+.twhole,.tevents{position:absolute;left:0;width:400px;height:220px}
+.sec-h,.hold{position:absolute;box-sizing:border-box;margin:0;height:24px;line-height:22px;overflow:hidden;background:#ddd;top:8px}
+.sec-h{left:20px;width:100px}
+.hold{width:60px;border:1px solid #888;padding:0;font:inherit;font-size:var(--fs-sm)}
+.history{margin:44px 20px 0}
+</style>
+<div class="twhole" data-panel="whole" style="top:0"><h2 class="sec-h">Waiting</h2><button type="button" class="hold" style="left:60px">Hold</button>
+<ol class="history"><li><details><summary><span class="when" title="2026-01-01T04:12:15Z">01-01 04:12:15<span class="ago">3m ago</span></span><span class="sum" title="">A run started for task 12</span><span class="who" title="conductor">the conductor</span><span class="what">RunStarted</span></summary><p class="hmeta">seq 41 · task-12 v3 · schema 1</p><pre class="hraw">{"type":"RunStarted"}</pre></details></li>
+<li><details><summary><span class="when" title="2026-01-01T04:09:02Z">01-01 04:09:02<span class="ago">6m ago</span></span><span class="sum" title="">Task 12 was claimed</span><span class="who" title="conductor">the conductor</span><span class="what">TaskClaimed</span></summary><p class="hmeta">seq 38 · task-12 v2 · schema 1</p><pre class="hraw">{"type":"TaskClaimed"}</pre></details></li></ol></div>
+<div class="tevents" data-panel="events" style="top:220px"><h2 class="sec-h">Held</h2><button type="button" class="hold" style="left:68px">Hold</button>
+<ol class="history"><li><details><summary><span class="when" title="2026-01-01T03:58:40Z">01-01 03:58:40<span class="ago">17m ago</span></span><span class="sum" title="">Task 9 was held for a person</span><span class="who" title="a person">a person</span><span class="what">TaskHeld</span></summary><p class="hmeta">seq 29 · task-9 v5 · schema 1</p><pre class="hraw">{"type":"TaskHeld"}</pre></details></li>
+<li><details><summary><span class="when" title="2026-01-01T03:41:11Z">01-01 03:41:11<span class="ago">34m ago</span></span><span class="sum" title="">A run of task 9 ended red</span><span class="who" title="conductor">the conductor</span><span class="what">RunEnded</span></summary><p class="hmeta">seq 24 · task-9 v4 · schema 1</p><pre class="hraw">{"type":"RunEnded"}</pre></details></li></ol></div>
