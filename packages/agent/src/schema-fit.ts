@@ -30,7 +30,8 @@ export function trimKeys(input: unknown): Trimmed {
       const name = k.trim()
       if (name !== k) changed = true
       if (Object.hasOwn(out, name)) collided = true
-      out[name] = walk(val)
+      // defineProperty, never assignment: a key named `__proto__` is data here, not a prototype.
+      Object.defineProperty(out, name, { value: walk(val), enumerable: true, writable: true, configurable: true })
     }
     return out
   }
@@ -59,10 +60,38 @@ const typeOk = (t: string, v: unknown): boolean => {
   }
 }
 
+const sameValue = (a: unknown, b: unknown): boolean => {
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => sameValue(x, b[i]))
+  if (isObject(a)) {
+    if (!isObject(b)) return false
+    const ka = Object.keys(a)
+    return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && sameValue(a[k], b[k]))
+  }
+  return a === b
+}
+
+/** Whether every keyword in the schema, in every sub-schema, is one this file knows, whatever the value. */
+const knownSchema = (schema: unknown): boolean => {
+  if (!isObject(schema)) return false
+  for (const k of Object.keys(schema)) if (!KNOWN.has(k)) return false
+  if (schema.type !== undefined) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type]
+    if (!types.every((t) => typeof t === 'string')) return false
+  }
+  if (schema.properties !== undefined) {
+    if (!isObject(schema.properties)) return false
+    if (!Object.values(schema.properties).every(knownSchema)) return false
+  }
+  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== 'boolean') {
+    if (!knownSchema(schema.additionalProperties)) return false
+  }
+  if (schema.items !== undefined && !knownSchema(schema.items)) return false
+  return true
+}
+
 /** Whether `value` fits `schema`, for the keywords this file knows. */
 export function fits(value: unknown, schema: unknown): Fit {
-  if (!isObject(schema)) return 'unknown-keyword'
-  for (const k of Object.keys(schema)) if (!KNOWN.has(k)) return 'unknown-keyword'
+  if (!knownSchema(schema) || !isObject(schema)) return 'unknown-keyword'
 
   let unknown = false
   const sub = (v: unknown, s: unknown): boolean => {
@@ -78,7 +107,7 @@ export function fits(value: unknown, schema: unknown): Fit {
     if (!types.every((t) => typeof t === 'string')) return 'unknown-keyword'
     if (!types.some((t) => typeOk(t as string, value))) ok = false
   }
-  if (Array.isArray(schema.enum) && !schema.enum.some((e) => JSON.stringify(e) === JSON.stringify(value))) ok = false
+  if (Array.isArray(schema.enum) && !schema.enum.some((e) => sameValue(e, value))) ok = false
 
   if (isObject(value)) {
     const props = isObject(schema.properties) ? schema.properties : {}

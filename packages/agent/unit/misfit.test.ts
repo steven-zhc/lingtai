@@ -200,3 +200,35 @@ describe('schema-fit', () => {
     expect(r).toEqual({ repaired: true, value: { action: 'click', ref: null, reason: 'x' } })
   })
 })
+
+describe('schema-fit, reviewer cases', () => {
+  it('keeps a __proto__ key as data and detects its collision', () => {
+    const t = trimKeys(JSON.parse('{" a":1,"__proto__":{"injected":true}}'))
+    expect(Object.keys(t.value as object)).toEqual(['a', '__proto__'])
+    expect(Object.getPrototypeOf(t.value)).toBe(Object.prototype)
+    expect(trimKeys(JSON.parse('{"__proto__":1," __proto__":2}')).collided).toBe(true)
+    const schema = {
+      type: 'object',
+      properties: { a: { type: 'integer' } },
+      required: ['a'],
+      additionalProperties: false,
+    }
+    expect(repair(JSON.parse('{" a":1,"__proto__":{"injected":true}}'), schema).repaired).toBe(false)
+  })
+
+  it('reads every sub-schema for unknown keywords, whatever the answer holds', () => {
+    const schema = {
+      type: 'object',
+      properties: { a: { type: 'array', items: { type: 'string', minLength: 1 } } },
+      required: ['a'],
+    }
+    expect(fits({ a: [] }, schema)).toBe('unknown-keyword')
+    expect(repair({ ' a': [] }, schema).repaired).toBe(false)
+    expect(fits({}, { properties: { b: { pattern: 'x' } } })).toBe('unknown-keyword')
+    expect(fits({}, { additionalProperties: { pattern: 'x' } })).toBe('unknown-keyword')
+  })
+
+  it('compares enum values by structure, not key order', () => {
+    expect(repair({ ' b': 2, a: 1 }, { type: 'object', enum: [{ a: 1, b: 2 }] }).repaired).toBe(true)
+  })
+})
