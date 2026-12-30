@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
@@ -221,6 +223,13 @@ describe('the drawing (#1999)', () => {
     expect(d.lines).toHaveLength(2)
     const noWithin = drawingOf({ ...space, compared: { ...space.compared!, within: null } as never })
     expect(noWithin.labels).toEqual([])
+  })
+  it('labels a lone action box with its element, and gives labels a background that follows the theme', () => {
+    const a = MARK_FILES['uc4-before-marks-attachment.json'] as StepMarks
+    expect(drawingOf(a).labels.map((l) => l.text)).toEqual(['the add button'])
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8')
+    expect(css).toContain('.lightbox .marks.pass .mlabel { background: var(--pass-soft)')
+    expect(css).toContain('.lightbox .marks.fail .mlabel { background: var(--fail-soft)')
   })
   it('says a value as expected and found', () => {
     const v = drawingOf(MARK_FILES['uc4-value-marks-attachment.json'] as StepMarks)

@@ -3624,7 +3624,9 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .lightbox .says .hide-marks { margin-left: auto; }
 .lightbox .marks { position: absolute; inset: 0; pointer-events: none; }
 .lightbox .marks svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.lightbox .marks .mlabel { position: absolute; line-height: 1.2; font: var(--fs-xs) var(--mono); background: #fff; border: 2px solid; padding: 0 4px; white-space: nowrap; }
+.lightbox .marks .mlabel { position: absolute; line-height: 1.2; font: var(--fs-xs) var(--mono); border: 2px solid; padding: 0 4px; white-space: nowrap; }
+.lightbox .marks.pass .mlabel { background: var(--pass-soft); }
+.lightbox .marks.fail .mlabel { background: var(--fail-soft); }
 .lightbox .marks .mlabel.above { transform: translateY(-100%); }
 .lightbox .marks .mlabel.right { transform: translateX(4px); }
 .lightbox .marks .mlabel.left { transform: translateX(-100%); }

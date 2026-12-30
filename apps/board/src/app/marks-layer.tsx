@@ -110,6 +110,9 @@ export function drawingOf(marks: StepMarks): { lines: Line[]; labels: Label[] } 
     ].filter((x) => x !== null)
     labels.push({ x: first.right, y: first.top, text: words.join(' · '), at: 'right' })
   }
+  // A lone box that nothing else labels (an action) carries its element's name.
+  if (boxes.length === 1 && labels.length === 0)
+    labels.push({ x: first.left, y: first.top, text: first.name, at: 'above' })
   return { lines, labels }
 }
 
