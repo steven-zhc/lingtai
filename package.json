@@ -1,6 +1,6 @@
 {
   "name": "lingtai",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "description": "Event-sourced scheduler for autonomous code agents",
   "license": "Apache-2.0",

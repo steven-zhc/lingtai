@@ -306,7 +306,7 @@ const USES_SCRIPT = `(() => {
     for (const r of rules) {
       if (r.type !== CSSRule.IMPORT_RULE) continue
       if (!media(r.media && r.media.mediaText)) continue
-      uses.push(r.href)
+      uses.push(new URL(r.href, sheet.href || document.baseURI).href)
       if (r.styleSheet) imports(r.styleSheet)
     }
   }

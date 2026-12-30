@@ -28,7 +28,7 @@ const refOf = (prompt: string, line: RegExp): string | null => {
 const stubModel: Model = {
   ask: (q) =>
     Effect.sync(() => ({
-      answer: { a: refOf(q.prompt, /heading "Title"/), b: refOf(q.prompt, /img "Logo"/), reason: '' },
+      answer: { a: refOf(q.prompt, /heading/), b: refOf(q.prompt, /img "Logo"/), reason: '' },
       costUsd: 0,
       failure: null,
     })),
