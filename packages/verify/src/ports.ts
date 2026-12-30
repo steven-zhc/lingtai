@@ -46,6 +46,8 @@ export interface ModelAnswer {
   costUsd: number | null
   usage?: unknown
   failure: string | null
+  /** The call ended, or was repaired, at an answer that did not fit its schema. Absent: not a misfit. */
+  misfit?: boolean
 }
 
 export interface Model {
@@ -58,6 +60,8 @@ export interface Model {
     callId: string
     /** Absent: the call has no tools. Present: one absolute file the call may read, and nothing else. */
     read?: string
+    /** `end`: the call stops at the first answer that does not fit; the caller asks once more. Absent: the command retries on its own. */
+    misfit?: 'end'
   }): Effect.Effect<ModelAnswer>
 }
 

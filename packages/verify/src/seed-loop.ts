@@ -305,7 +305,8 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
       if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
       const expanded = expand(sentence, deps.vars)
       // An answer that sets two of a one-of is asked for again once, told which: the schema permits it, so the
-      // model's own schema retry never sees it.
+      // model's own schema retry never sees it. An answer that did not fit ends the call and is asked again
+      // unchanged, within the same two attempts.
       let refused: string | undefined
       let checked: ReturnType<typeof asParams>
       for (let attempt = 1; ; attempt++) {
@@ -316,6 +317,7 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
           model: deps.seedModel,
           signal: deps.signal,
           callId: `verify:${deps.runStamp}:seed:${n}${attempt === 1 ? '' : `:${attempt}`}:params`,
+          misfit: 'end',
         })
         yield* deps.spent({
           costUsd: chosen.costUsd,
@@ -330,6 +332,7 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
         )
         if (deps.signal.aborted) return yield* refuse('interrupted')
         if (chosen.answer === null) {
+          if (chosen.misfit === true && attempt < 2 && now() < deadline) continue
           return yield* didNotTake(
             `the model did not choose the params${chosen.failure === null ? '' : `: ${chosen.failure}`}`,
           )
