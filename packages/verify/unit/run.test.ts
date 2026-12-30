@@ -97,6 +97,7 @@ function fakePage(opts: PageOpts = {}) {
       return opts.actFails === undefined ? Effect.succeed(null) : Effect.fail(new PageError({ message: opts.actFails }))
     },
     screenshot: () => Effect.succeed(new Uint8Array([1])),
+    unstyled: () => Effect.succeed(null),
     addCookies: (c) => Effect.sync(() => void cookies.push(c)),
   }
   return { page, log, cookies, snapshotCalls }

@@ -237,6 +237,7 @@ function runResolved(cases: string, entries: StepEntry[], answers: ModelAnswer[]
     window: () => Effect.succeed({ width: 1280, height: 720 }),
     act: () => Effect.succeed(null),
     screenshot: () => Effect.succeed(new Uint8Array([1])),
+    unstyled: () => Effect.succeed(null),
     addCookies: () => Effect.void,
   }
   const browser: Browser = {
