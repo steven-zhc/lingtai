@@ -1,0 +1,135 @@
+/**
+ * `Page.unstyled()` against a real Chromium (#2004). Written, not run in a pass: the integration half is out of reach there.
+ *
+ * Run only this file: `pnpm exec vitest run --project integration packages/verify/integration/unstyled.test.ts`.
+ */
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
+import { Effect } from 'effect'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { launchBrowser, loadPlaywright, chromiumInstalled as isInstalled } from '../src/playwright.ts'
+import type { Page } from '../src/ports.ts'
+
+const chromiumInstalled = await Effect.runPromise(loadPlaywright.pipe(Effect.flatMap(isInstalled)))
+
+const html = (body: string): string => `<!doctype html><title>t</title>${body}`
+const link = (href: string, extra = ''): string => `<link rel="stylesheet" href="${href}" ${extra}>`
+const PAGES: Record<string, string> = {
+  '/404.html': html(link('/missing.css')),
+  '/htmlcss.html': html(link('/html.css')),
+  '/empty.html': html(link('/empty.css')),
+  '/dropped.html': html(link('/drop.css')),
+  '/import.html': html(link('/imports-missing.css')),
+  '/print.html': html(link('/missing.css', 'media="print"')),
+  '/redirect.html': html(link('/redir.css')),
+  '/ok.html': html(link('/ok.css')),
+  '/popup.html': html(`<a id="a" href="/404.html" target="_blank">x</a>`),
+  '/push.html': html(`${link('/missing.css')}<script>history.pushState({}, '', '/pushed')</script>`),
+  '/clean.html': html(link('/ok.css')),
+}
+
+describe.skipIf(!chromiumInstalled)('Page.unstyled, against what Chromium reports', () => {
+  let server: Server | undefined
+  let base = ''
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const path = (req.url ?? '/').split('?')[0]!
+      const page = PAGES[path]
+      if (page !== undefined) {
+        res.writeHead(200, { 'content-type': 'text/html' })
+        return void res.end(page)
+      }
+      if (path === '/html.css') {
+        res.writeHead(200, { 'content-type': 'text/html' })
+        return void res.end('<p>not css</p>')
+      }
+      if (path === '/empty.css' || path === '/ok.css' || path === '/real.css') {
+        res.writeHead(200, { 'content-type': 'text/css' })
+        return void res.end(path === '/empty.css' ? '' : 'body{margin:0}')
+      }
+      if (path === '/imports-missing.css') {
+        res.writeHead(200, { 'content-type': 'text/css' })
+        return void res.end('@import url("/missing.css");body{margin:0}')
+      }
+      if (path === '/redir.css') {
+        res.writeHead(302, { location: '/real.css' })
+        return void res.end()
+      }
+      if (path === '/drop.css') return void req.socket.destroy()
+      res.writeHead(404)
+      res.end()
+    })
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  })
+  afterAll(async () => {
+    if (server !== undefined) await new Promise<void>((resolve) => server!.close(() => resolve()))
+  })
+
+  const run = <A>(body: (page: Page) => Effect.Effect<A, unknown>): Promise<A> =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const browser = yield* launchBrowser()
+          const out = yield* browser.useCase('unstyled', (page) => Effect.orDie(body(page)))
+          return out.value
+        }),
+      ),
+    )
+  const open = (path: string) => (page: Page) => page.goto(`${base}${path}`).pipe(Effect.andThen(page.unstyled()))
+
+  it.each([
+    ['404', '/404.html', '/missing.css'],
+    ['200 with text/html', '/htmlcss.html', '/html.css'],
+    ['a dropped connection', '/dropped.html', '/drop.css'],
+    ['a 404 brought in by @import', '/import.html', '/missing.css'],
+  ])(
+    'names a stylesheet that is %s',
+    async (_n, path, css) => {
+      expect(await run(open(path))).toEqual({ url: `${base}${css}`, own: true })
+    },
+    120_000,
+  )
+
+  it.each([
+    ['an empty file', '/empty.html'],
+    ['media="print"', '/print.html'],
+    ['a stylesheet reached through a redirect', '/redirect.html'],
+    ['a clean page', '/ok.html'],
+  ])(
+    'is null for %s',
+    async (_n, path) => {
+      expect(await run(open(path))).toBeNull()
+    },
+    120_000,
+  )
+
+  it('a same-document change of address is not a new document', async () => {
+    expect((await run(open('/push.html')))?.url).toBe(`${base}/missing.css`)
+  }, 120_000)
+
+  it('says nothing about a failure in a document before a navigation', async () => {
+    const out = await run((page) =>
+      page
+        .goto(`${base}/404.html`)
+        .pipe(Effect.andThen(page.goto(`${base}/clean.html`)), Effect.andThen(page.unstyled())),
+    )
+    expect(out).toBeNull()
+  }, 120_000)
+
+  it('says nothing about a failure in a popup, until the tab step moves there, and then names its own', async () => {
+    const [before, after] = await run((page) =>
+      Effect.gen(function* () {
+        yield* page.goto(`${base}/popup.html`)
+        yield* page.act('a', 'click', '').pipe(Effect.ignore)
+        const before = yield* page.unstyled()
+        yield* page.act(null, 'tab', '')
+        return [before, yield* page.unstyled()] as const
+      }),
+    )
+    expect(before).toBeNull()
+    expect(after).toEqual({ url: `${base}/missing.css`, own: true })
+  }, 120_000)
+})
