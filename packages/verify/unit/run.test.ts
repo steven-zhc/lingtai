@@ -49,11 +49,16 @@ interface PageOpts {
   pictureFails?: string
   /** Where each ref is in the picture; a ref with no entry has no box there. */
   pictured?: Record<string, Rect>
+  /** What `unstyled()` answers; `'fails'` makes it fail. Default: nothing failed to load. */
+  unstyled?: { url: string; own: boolean } | 'fails'
+  /** Every screenshot after the first fails with this message. */
+  shotFails?: string
 }
 
 function fakePage(opts: PageOpts = {}) {
   const log: string[] = []
   const snapshotCalls = { n: 0 }
+  const shots = { n: 0 }
   const cookies: (readonly Cookie[])[] = []
   const page: Page = {
     goto: (u) => {
@@ -100,8 +105,12 @@ function fakePage(opts: PageOpts = {}) {
       log.push(`act ${action} ${ref} ${value}`)
       return opts.actFails === undefined ? Effect.succeed(null) : Effect.fail(new PageError({ message: opts.actFails }))
     },
-    screenshot: () => Effect.succeed(new Uint8Array([1])),
+    screenshot: () =>
+      opts.shotFails === undefined || ++shots.n === 1
+        ? Effect.succeed(new Uint8Array([1]))
+        : Effect.fail(new PageError({ message: opts.shotFails })),
     picture: (targets, how) => {
+      if (opts.shotFails !== undefined) return Effect.fail(new PageError({ message: opts.shotFails }))
       log.push(`picture ${targets.map((t) => t.ref).join(',')}${how?.restore === false ? ' keep' : ''}`)
       return opts.pictureFails === undefined
         ? Effect.succeed({
@@ -113,7 +122,10 @@ function fakePage(opts: PageOpts = {}) {
           })
         : Effect.fail(new PageError({ message: opts.pictureFails }))
     },
-    unstyled: () => Effect.succeed(null),
+    unstyled: () =>
+      opts.unstyled === 'fails'
+        ? Effect.fail(new PageError({ message: 'page closed' }))
+        : Effect.succeed(opts.unstyled ?? null),
     addCookies: (c) => Effect.sync(() => void cookies.push(c)),
   }
   return { page, log, cookies, snapshotCalls }
@@ -694,6 +706,70 @@ describe('check:', () => {
     it('a step is named by its line', async () => {
       const r = await run(spaceIn('the window'), { page: { snapshot: SNAPSHOT }, answers: [named(null)] })
       expect(r.summary.results[0]!.steps[1]!.name).toBe('check: same space left and right of the content in the window')
+    })
+
+    describe('a stylesheet that did not load (#2001)', () => {
+      const other = { url: 'https://cdn.example/bootstrap.css', own: false }
+      const mine = { url: 'http://x/app.css', own: true }
+      const both = `## a\n- do: open /x\n- check: align left of the title and the logo\n- check: same space left and right of the content in the window\n- check: the title = "Merged"`
+      it('ends both layout steps skipped, asks no model, keeps the picture, and runs the next step', async () => {
+        const r = await run(both, {
+          page: {
+            snapshot: SNAPSHOT,
+            places: places(40),
+            unstyled: other,
+            elements: { e1: { text: 'Merged' } },
+          },
+          answers: [MERGED],
+        })
+        const steps = r.summary.results[0]!.steps
+        const why = 'cannot be tested: the stylesheet https://cdn.example/bootstrap.css did not load'
+        expect(steps[1]).toMatchObject({ status: 'skipped', message: why, notTested: why })
+        expect(steps[2]).toMatchObject({ status: 'skipped', notTested: why })
+        expect(steps[1]!.screenshot).not.toBeNull()
+        expect(steps[2]!.screenshot).not.toBeNull()
+        expect(r.summary.results[0]!.status).toBe('passed')
+        // The only question asked is the text check's own.
+        expect(r.asks).toHaveLength(1)
+        expect(steps[3]!.status).toBe('passed')
+        expect(steps[3]!.notTested).toBeUndefined()
+      })
+      it('stays skipped with its reason when the screenshot cannot be taken, and the next step runs', async () => {
+        const r = await run(both.replace(/\n- check: the title.*$/, ''), {
+          page: { snapshot: SNAPSHOT, unstyled: other, shotFails: 'gone' },
+        })
+        const steps = r.summary.results[0]!.steps
+        expect(steps[1]!.status).toBe('skipped')
+        expect(steps[1]!.notTested).toContain('bootstrap.css')
+        expect(steps[1]!.message).toContain('screenshot failed: gone')
+        expect(steps[1]!.notTested).not.toContain('screenshot')
+        expect(steps[2]!.status).toBe('skipped')
+        expect(r.summary.results[0]!.status).not.toBe('broken')
+      })
+      it("runs the check when only the application's own stylesheet failed, and a red one says so", async () => {
+        const r = await run(alignCase, {
+          page: { snapshot: SNAPSHOT, places: places(18), unstyled: mine },
+          answers: [named('e2', 'e1')],
+        })
+        const step = r.summary.results[0]!.steps[1]!
+        expect(step.status).toBe('failed')
+        expect(step.notTested).toBeUndefined()
+        expect(step.message).toBe(
+          'left of "the title" is 18, left of "the logo" is 16; the page\'s own stylesheet http://x/app.css did not load',
+        )
+        const green = await run(alignCase, {
+          page: { snapshot: SNAPSHOT, places: places(17), unstyled: mine },
+          answers: [named('e2', 'e1')],
+        })
+        expect(green.summary.results[0]!.steps[1]).toMatchObject({ status: 'passed', message: null })
+      })
+      it('runs as today when the page cannot be asked', async () => {
+        const r = await run(alignCase, {
+          page: { snapshot: SNAPSHOT, places: places(18), unstyled: 'fails' },
+          answers: [named('e2', 'e1')],
+        })
+        expect(r.summary.results[0]!.steps[1]!.message).toBe('left of "the title" is 18, left of "the logo" is 16')
+      })
     })
   })
 
