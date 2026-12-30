@@ -48,6 +48,33 @@ describe('toAllure', () => {
     expect(result.statusDetails).toEqual({ message: 'got "a", want = "b"' })
     expect(files.map((f) => f.name).sort()).toEqual(['id1-attachment.png', 'id2-result.json', 'id3-attachment.zip'])
   })
+  it('attaches a step’s marks as json beside its screenshot, and a step with none is what it was', () => {
+    const marks = {
+      picture: { width: 1, height: 1 },
+      says: 's',
+      expected: null,
+      found: null,
+      boxes: [],
+      compared: null,
+    }
+    const withMarks: UseCaseOutcome = {
+      ...outcome,
+      steps: [{ ...outcome.steps[0]!, marks }, outcome.steps[1]!],
+    }
+    let n = 0
+    const a = toAllure(withMarks, 'e2e/a.md', () => `id${++n}`)
+    expect(a.result.steps[0]!.attachments.map((x) => x.name)).toEqual(['screenshot', 'marks'])
+    expect(a.result.steps[0]!.attachments[1]).toMatchObject({ type: 'application/json', source: 'id2-attachment.json' })
+    expect(a.files.find((f) => f.name === 'id2-attachment.json')!.content).toBe(JSON.stringify(marks))
+    let m = 0
+    const plain = toAllure(outcome, 'e2e/a.md', () => `id${++m}`)
+    expect(JSON.stringify(plain.result.steps)).not.toContain('marks')
+    expect(plain.files.map((f) => f.name).sort()).toEqual([
+      'id1-attachment.png',
+      'id2-result.json',
+      'id3-attachment.zip',
+    ])
+  })
   it('keeps one historyId per cases and use case, so repeated runs line up', () => {
     const a = toAllure(outcome, 'e2e/a.md', () => 'x').result.historyId
     expect(toAllure(outcome, 'e2e/a.md', () => 'y').result.historyId).toBe(a)

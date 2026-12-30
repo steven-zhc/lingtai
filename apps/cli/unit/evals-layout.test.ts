@@ -37,6 +37,14 @@ const browserOf = (o: Opts = {}): Browser => {
     },
     window: () => Effect.succeed({ width: 1280, height: 720 }),
     screenshot: () => Effect.succeed(new Uint8Array([1])),
+    picture: (targets: ReadonlyArray<{ ref: string }>) =>
+      Effect.succeed({
+        png: new Uint8Array([2]),
+        width: 1280,
+        height: 720,
+        window: { left: 0, top: 0, right: 1280, bottom: 720 },
+        boxes: targets.map((t) => (o.places ?? { e1: rect(16), e2: rect(16) })[t.ref] ?? null),
+      }),
   } as unknown as Page
   return {
     useCase: (_n, body) =>

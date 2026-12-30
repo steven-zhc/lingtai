@@ -47,6 +47,7 @@ export function toAllure(
         ? []
         : [{ name: 'screenshot', source: s.look.screenshotSource, type: 'image/png' }]),
       ...(s.screenshot === null ? [] : [attach('screenshot', s.screenshot, 'image/png', 'png')]),
+      ...(s.marks === undefined ? [] : [attach('marks', JSON.stringify(s.marks), 'application/json', 'json')]),
       ...(s.look === undefined
         ? []
         : [

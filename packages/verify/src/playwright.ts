@@ -12,7 +12,9 @@ import { stateDir } from '@lingtai/env'
 import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
-import { type AriaState, type Browser, type Page, PageError, type Seen } from './ports.ts'
+import { placeIn } from './marks.ts'
+import { CLIP, PREPARE, type Placed, RESTORE } from './picture-scripts.ts'
+import { type AriaState, type Browser, type Page, PageError, type Rect, type Seen } from './ports.ts'
 import { replacesDocument, styleRecorder, unstyledOf } from './stylesheets.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
 
@@ -529,6 +531,62 @@ function adapt(first: PwPage): Page {
         return yield* settle(settlingOf(page))
       }),
     screenshot: () => pw(() => page.screenshot()).pipe(Effect.map((b) => new Uint8Array(b))),
+    picture: (targets) =>
+      Effect.gen(function* () {
+        // Handles go to the page as arguments; the scripts are typed by the DOM they read, so the call is untyped here.
+        const run = <R>(fn: unknown, arg: unknown): Effect.Effect<R, PageError> =>
+          pw(() => (page.evaluate as unknown as (f: unknown, a: unknown) => Promise<R>).call(page, fn, arg))
+        // A ref that has gone answers quickly with no handle, not after Playwright's default locator timeout.
+        const handles = yield* Effect.forEach(targets, (t) =>
+          pw(() => locate(t.ref).elementHandle({ timeout: 1000 })).pipe(Effect.orElseSucceed(() => null)),
+        )
+        const present = handles.flatMap((h, i) => (h === null ? [] : [{ h, i }]))
+        const taken = Effect.gen(function* () {
+          const placed = yield* run<Placed>(
+            PREPARE,
+            present.map((p) => p.h),
+          )
+          const inWindow = placed.fits
+          const offset = inWindow ? { x: 0, y: 0 } : { x: placed.scrollX, y: placed.scrollY }
+          const measured: (Rect | null)[] = targets.map(() => null)
+          for (const { h, i } of present) {
+            const seen = yield* pw(() => seenOf(locate(targets[i]!.ref), targets[i]!.box === true)).pipe(
+              Effect.orElseSucceed((): Seen => ({ hidden: true })),
+            )
+            if ('hidden' in seen) continue
+            const clip = yield* run<Rect | null>(CLIP, { el: h, inWindow }).pipe(Effect.orElseSucceed(() => null))
+            if (clip === null) continue
+            const r = {
+              left: Math.max(seen.left, clip.left),
+              top: Math.max(seen.top, clip.top),
+              right: Math.min(seen.right, clip.right),
+              bottom: Math.min(seen.bottom, clip.bottom),
+            }
+            if (r.left >= r.right || r.top >= r.bottom) continue
+            measured[i] = r
+          }
+          const png = new Uint8Array(yield* pw(() => page.screenshot({ fullPage: !inWindow })))
+          // The picture's own size, from its header: `clientWidth` leaves out a scrollbar the picture has.
+          const header = new DataView(png.buffer, png.byteOffset, png.byteLength)
+          const width = header.getUint32(16) / placed.ratio
+          const height = header.getUint32(20) / placed.ratio
+          const size = { width, height }
+          const view = {
+            left: 0,
+            top: 0,
+            right: placed.width,
+            bottom: placed.height,
+          }
+          return {
+            png,
+            width,
+            height,
+            window: placeIn(view, offset, size) ?? view,
+            boxes: measured.map((r) => (r === null ? null : placeIn(r, offset, size))),
+          }
+        })
+        return yield* taken.pipe(Effect.ensuring(pw(() => page.evaluate(RESTORE)).pipe(Effect.ignore)))
+      }),
     // The case's own context: the next case's starts empty.
     addCookies: (cookies) => pw(() => page.context().addCookies(cookies.map((c) => ({ ...c })))),
   }

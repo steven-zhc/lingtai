@@ -23,9 +23,9 @@ export const windowRect = (size: { width: number; height: number }): Rect => ({
 })
 
 /** A number as the red shows it: to the half pixel, with no trailing `.0`. The comparison uses the full value. */
-const shown = (n: number): string => String(Math.round(n * 2) / 2)
+export const shown = (n: number): string => String(Math.round(n * 2) / 2)
 
-const edgeOf = (r: Rect, edge: Edge): number => {
+export const edgeOf = (r: Rect, edge: Edge): number => {
   switch (edge) {
     case 'left':
       return r.left
@@ -69,10 +69,15 @@ export function alignRed(edge: Edge, a: Rect, b: Rect, nameA: string, nameB: str
  * occupies, never its contents: its own contents would enclose A and leave no space. Null within the tolerance, else the
  * red with both gaps.
  */
+export function spaceOf(axis: Axis, a: Rect, within: Rect): { first: number; second: number } {
+  return axis === 'horizontal'
+    ? { first: a.left - within.left, second: within.right - a.right }
+    : { first: a.top - within.top, second: within.bottom - a.bottom }
+}
+
 export function spaceRed(axis: Axis, a: Rect, within: Rect, nameA: string, nameB: string): string | null {
   const [first, second] = SAME_SPACE[axis]
-  const one = axis === 'horizontal' ? a.left - within.left : a.top - within.top
-  const two = axis === 'horizontal' ? within.right - a.right : within.bottom - a.bottom
+  const { first: one, second: two } = spaceOf(axis, a, within)
   if (Math.abs(one - two) <= TOLERANCE_PX) return null
   return `the space ${first} and ${second} of "${nameA}" in "${nameB}" is not the same: ${first} ${shown(one)}, ${second} ${shown(two)}`
 }
