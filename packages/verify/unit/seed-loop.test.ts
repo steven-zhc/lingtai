@@ -582,6 +582,8 @@ describe('the params call ends at a misfit and is asked once more (#2002)', () =
     const two = await go([misfit, misfit, good])
     expect(two.seen).toHaveLength(2)
     expect(two.r._tag).toBe('Failure')
+    const mixed = await go([misfit, conflict, good])
+    expect(mixed.seen).toHaveLength(2)
     const other = await go([{ answer: null, costUsd: 0, failure: 'timeout' }, good])
     expect(other.seen).toHaveLength(1)
   })
