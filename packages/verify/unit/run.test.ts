@@ -21,7 +21,7 @@ import {
   parseCases,
   runCases,
 } from '../src/index.ts'
-import type { AriaState, Seen } from '../src/ports.ts'
+import type { AriaState, Rect, Seen } from '../src/ports.ts'
 import { ACT_SYSTEM, EXTRACT_SYSTEM, resolveOpen } from '../src/run.ts'
 
 const SNAP = '- heading "Merged" [ref=e1]\n- link "PR 2" [ref=e2]\n- link "PR 1" [ref=e3]'
@@ -45,6 +45,10 @@ interface PageOpts {
   places?: Record<string, Seen>
   /** The window `window()` answers; default 1280×720. */
   window?: { width: number; height: number }
+  /** `picture` fails with this message; the plain screenshot is then tried. */
+  pictureFails?: string
+  /** Where each ref is in the picture; a ref with no entry has no box there. */
+  pictured?: Record<string, Rect>
 }
 
 function fakePage(opts: PageOpts = {}) {
@@ -97,6 +101,18 @@ function fakePage(opts: PageOpts = {}) {
       return opts.actFails === undefined ? Effect.succeed(null) : Effect.fail(new PageError({ message: opts.actFails }))
     },
     screenshot: () => Effect.succeed(new Uint8Array([1])),
+    picture: (targets) => {
+      log.push(`picture ${targets.map((t) => t.ref).join(',')}`)
+      return opts.pictureFails === undefined
+        ? Effect.succeed({
+            png: new Uint8Array([2]),
+            width: 1280,
+            height: 720,
+            window: { left: 0, top: 0, right: 1280, bottom: 720 },
+            boxes: targets.map((t) => opts.pictured?.[t.ref] ?? null),
+          })
+        : Effect.fail(new PageError({ message: opts.pictureFails }))
+    },
     unstyled: () => Effect.succeed(null),
     addCookies: (c) => Effect.sync(() => void cookies.push(c)),
   }
@@ -1467,5 +1483,130 @@ describe('a call that ends at an answer that does not fit is asked once more (#2
     const denied: ModelAnswer = { answer: null, costUsd: null, failure: 'permission-denied: the Read was refused' }
     const r = await run(cases, { answers: [denied, judged('YES')] })
     expect(r.asks).toHaveLength(1)
+  })
+})
+
+describe('marks beside a step’s picture (#1998)', () => {
+  const SNAPSHOT = '- link "Logo" [ref=e1]\n- heading "Title" [ref=e2]\n- main "Content" [ref=e3]'
+  const rect = (left: number, top = 0, width = 100, height = 20) => ({
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+  })
+  const named = (a: string | null, b: string | null = null) => answer({ a, b, reason: '' })
+  const alignCase = '## a\n- do: open /x\n- check: align left of the title and the logo'
+  const marksOfStep = (r: Awaited<ReturnType<typeof run>>, i: number) => r.summary.results[0]!.steps[i]!.marks
+
+  it('an align leaves both boxes and the distance, and the picture is taken after every measurement', async () => {
+    const r = await run(alignCase, {
+      page: {
+        snapshot: SNAPSHOT,
+        places: { e1: rect(16), e2: rect(22) },
+        pictured: { e1: rect(16, 40), e2: rect(22, 80) },
+      },
+      answers: [named('e2', 'e1')],
+    })
+    const step = r.summary.results[0]!.steps[1]!
+    expect(step.status).toBe('failed')
+    expect(step.marks).toMatchObject({
+      picture: { width: 1280, height: 720 },
+      compared: { kind: 'align', edge: 'left', by: 6 },
+      expected: null,
+      found: null,
+      boxes: [
+        { name: 'the title', left: 22, top: 80 },
+        { name: 'the logo', left: 16, top: 40 },
+      ],
+    })
+    expect(step.marks!.says).toBe('The left of "the title" is 6 px to the right of the left of "the logo".')
+    // The verdict is decided before any scroll: every measurement precedes the picture.
+    const at = r.log.findIndex((l) => l.startsWith('picture'))
+    expect(at).toBeGreaterThan(-1)
+    expect(r.log.map((l, i) => (/^(seen|window)/.test(l) ? i : -1)).filter((i) => i > at)).toEqual([])
+    expect(r.log).toContain('picture e2,e1')
+  })
+
+  it('same space in the window measures the window as it stood and marks the window as compared', async () => {
+    const r = await run('## a\n- do: open /x\n- check: same space left and right of the content in the window', {
+      page: { snapshot: SNAPSHOT, places: { e3: rect(100, 0, 1080) }, pictured: { e3: rect(100, 0, 1080) } },
+      answers: [named('e3')],
+    })
+    expect(marksOfStep(r, 1)).toMatchObject({
+      compared: { kind: 'space', axis: 'horizontal', first: 100, second: 100, within: { left: 0, right: 1280 } },
+    })
+    expect(marksOfStep(r, 1)!.boxes).toHaveLength(1)
+  })
+
+  it('a value check marks the element read, with what was expected and what was found', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the title = "Merged"', {
+      page: { elements: { e1: { text: 'Merged' } }, pictured: { e1: rect(1, 2) } },
+      answers: [MERGED],
+    })
+    expect(marksOfStep(r, 1)).toMatchObject({
+      expected: 'Merged',
+      found: 'Merged',
+      compared: null,
+      boxes: [{ name: 'the title', left: 1, top: 2 }],
+    })
+    expect(marksOfStep(r, 1)!.says).toBe('"the title" reads "Merged".')
+  })
+
+  it('writes the operator where it is not =', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the title != "Open"', {
+      page: { elements: { e1: { text: 'Merged' } }, pictured: { e1: rect(1, 2) } },
+      answers: [MERGED],
+    })
+    expect(marksOfStep(r, 1)).toMatchObject({ expected: 'not "Open"', found: 'Merged' })
+  })
+
+  it('an element that is not visible in the picture has no box, and the says stands', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the title = "Merged"', {
+      page: { elements: { e1: { text: 'Merged' } } },
+      answers: [MERGED],
+    })
+    expect(marksOfStep(r, 1)!.boxes).toEqual([])
+    expect(marksOfStep(r, 1)!.says).toBe('"the title" reads "Merged".')
+  })
+
+  it('a count’s boxes are in the snapshot’s order, not the model’s', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the links count = 2', {
+      page: { snapshot: SNAPSHOT, pictured: { e1: rect(1), e2: rect(2), e3: rect(3) } },
+      answers: [answer({ refs: ['e3', 'e1', 'e3'], reason: '' })],
+    })
+    expect(r.log).toContain('picture e1,e3')
+    expect(marksOfStep(r, 1)).toMatchObject({ expected: '2', found: '2' })
+    expect(marksOfStep(r, 1)!.boxes.map((b) => b.left)).toEqual([1, 3])
+  })
+
+  it('nothing found marks no element and keeps what was expected', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the title = "Merged"', {
+      page: { elements: { e1: { text: 'Merged' } } },
+      answers: [answer({ found: false, value: '', ref: null, reason: 'no title' })],
+    })
+    expect(marksOfStep(r, 1)).toMatchObject({ boxes: [], expected: 'Merged', found: null })
+  })
+
+  it('the plain picture is taken when the marked one fails, with no marks, and the step stands', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the title = "Merged"', {
+      page: { elements: { e1: { text: 'Merged' } }, pictureFails: 'no room' },
+      answers: [MERGED],
+    })
+    const step = r.summary.results[0]!.steps[1]!
+    expect(step.status).toBe('passed')
+    expect(step.marks).toBeUndefined()
+    expect(step.screenshot).toEqual(new Uint8Array([1]))
+  })
+
+  it('a do: has no marks and its picture as it was; an address check has none either', async () => {
+    const r = await run('## a\n- do: open /x\n- do: click the button\n- check: the address contains "x"', {
+      page: { url: 'http://x/x' },
+      answers: [
+        answer({ ref: 'e1', action: 'click', value: '', reason: '' }),
+        answer({ found: true, value: 'http://x/x', ref: 'url', reason: '' }),
+      ],
+    })
+    expect(r.log.some((l) => l.startsWith('picture'))).toBe(false)
+    expect(r.summary.results[0]!.steps.every((s) => s.marks === undefined)).toBe(true)
   })
 })

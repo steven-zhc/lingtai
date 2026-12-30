@@ -1,0 +1,126 @@
+/**
+ * The functions `Page.picture` runs in the browser (#1998). Each is self-contained, because Playwright serialises it: no
+ * closure, no import. There is no DOM lib here, so what they touch is typed by the fields read.
+ */
+
+type Box = { left: number; top: number; right: number; bottom: number }
+type El = {
+  getBoundingClientRect(): Box
+  parentElement: El | null
+  clientLeft: number
+  clientTop: number
+  clientWidth: number
+  clientHeight: number
+  scrollLeft: number
+  scrollTop: number
+  scrollTo(o: { left: number; top: number; behavior: 'instant' }): void
+  scrollIntoView(o: { block: 'nearest'; inline: 'nearest'; behavior: 'instant' }): void
+}
+type Win = {
+  document: { documentElement: El & { clientWidth: number; clientHeight: number }; body: El | null }
+  getComputedStyle(e: El): { overflowX: string; overflowY: string }
+  scrollX: number
+  scrollY: number
+  devicePixelRatio: number
+  scrollTo(o: { left: number; top: number; behavior: 'instant' }): void
+  __lingtaiScroll?: { el: El | null; left: number; top: number }[]
+}
+
+/** What the page looks like once the elements have been brought in. */
+export interface Placed {
+  /** Every element is wholly inside the window and inside what clips it. */
+  readonly fits: boolean
+  readonly scrollX: number
+  readonly scrollY: number
+  readonly width: number
+  readonly height: number
+  readonly ratio: number
+}
+
+/**
+ * Scrolls the elements that are not wholly in view, and only those: one already wholly in the window is left alone, because
+ * a menu that closes when the page scrolls would be gone for the next step. `behavior: 'instant'`, so a page with
+ * `scroll-behavior: smooth` does not animate and leave the measurements mid-scroll. What it moved is remembered for `RESTORE`.
+ */
+export const PREPARE = (els: El[]): Placed => {
+  const w = globalThis as unknown as Win
+  const doc = w.document.documentElement
+  const scrollers = (e: El): El[] => {
+    const out: El[] = []
+    for (let p = e.parentElement; p !== null && p !== doc && p !== w.document.body; p = p.parentElement) {
+      const s = w.getComputedStyle(p)
+      if (/auto|scroll|hidden|overlay|clip/.test(`${s.overflowX} ${s.overflowY}`)) out.push(p)
+    }
+    return out
+  }
+  const inside = (r: Box, c: Box): boolean =>
+    r.left >= c.left && r.top >= c.top && r.right <= c.right && r.bottom <= c.bottom
+  const window_ = (): Box => ({ left: 0, top: 0, right: doc.clientWidth, bottom: doc.clientHeight })
+  const wholly = (e: El): boolean => {
+    const r = e.getBoundingClientRect()
+    return (
+      inside(r, window_()) &&
+      scrollers(e).every((p) => {
+        const b = p.getBoundingClientRect()
+        return inside(r, {
+          left: b.left + p.clientLeft,
+          top: b.top + p.clientTop,
+          right: b.left + p.clientLeft + p.clientWidth,
+          bottom: b.top + p.clientTop + p.clientHeight,
+        })
+      })
+    )
+  }
+  const saved: { el: El | null; left: number; top: number }[] = [{ el: null, left: w.scrollX, top: w.scrollY }]
+  for (const e of els) {
+    if (wholly(e)) continue
+    for (const p of scrollers(e)) {
+      if (!saved.some((s) => s.el === p)) saved.push({ el: p, left: p.scrollLeft, top: p.scrollTop })
+    }
+    e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  }
+  w.__lingtaiScroll = saved
+  return {
+    fits: els.every(wholly),
+    scrollX: w.scrollX,
+    scrollY: w.scrollY,
+    width: doc.clientWidth,
+    height: doc.clientHeight,
+    ratio: w.devicePixelRatio,
+  }
+}
+
+/** Puts every scroll position `PREPARE` recorded back, containers first, then the window. */
+export const RESTORE = (): void => {
+  const w = globalThis as unknown as Win
+  const saved = w.__lingtaiScroll ?? []
+  delete w.__lingtaiScroll
+  for (const s of [...saved].reverse()) {
+    if (s.el === null) w.scrollTo({ left: s.left, top: s.top, behavior: 'instant' })
+    else s.el.scrollTo({ left: s.left, top: s.top, behavior: 'instant' })
+  }
+}
+
+/**
+ * The part of the page an element can be seen in: what the containers that clip it let through, and for a window picture
+ * the window too. In viewport coordinates, as `getBoundingClientRect` has them; null when nothing is left.
+ */
+export const CLIP = (arg: { el: El; inWindow: boolean }): Box | null => {
+  const w = globalThis as unknown as Win
+  const doc = w.document.documentElement
+  let c: Box = arg.inWindow
+    ? { left: 0, top: 0, right: doc.clientWidth, bottom: doc.clientHeight }
+    : { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }
+  for (let p = arg.el.parentElement; p !== null && p !== doc && p !== w.document.body; p = p.parentElement) {
+    const s = w.getComputedStyle(p)
+    if (!/auto|scroll|hidden|overlay|clip/.test(`${s.overflowX} ${s.overflowY}`)) continue
+    const b = p.getBoundingClientRect()
+    c = {
+      left: Math.max(c.left, b.left + p.clientLeft),
+      top: Math.max(c.top, b.top + p.clientTop),
+      right: Math.min(c.right, b.left + p.clientLeft + p.clientWidth),
+      bottom: Math.min(c.bottom, b.top + p.clientTop + p.clientHeight),
+    }
+  }
+  return c.left < c.right && c.top < c.bottom ? c : null
+}

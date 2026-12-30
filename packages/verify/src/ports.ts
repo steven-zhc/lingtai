@@ -34,6 +34,21 @@ export interface Rect {
 /** What `Page.seen` answers: where the element is, or that it is hidden. */
 export type Seen = Rect | { readonly hidden: true }
 
+/** An element a picture is asked to show; `box` is as for `Page.seen`. */
+export interface PictureTarget {
+  readonly ref: string
+  readonly box?: boolean
+}
+
+/** What `Page.picture` answers: the png, its size in CSS pixels, the window in it, and each target's rectangle in it. */
+export interface Picture {
+  readonly png: Uint8Array
+  readonly width: number
+  readonly height: number
+  readonly window: Rect
+  readonly boxes: readonly (Rect | null)[]
+}
+
 /** The page's own state of an element, each key absent when the element declares none of it. */
 export interface AriaState {
   selected?: 'selected' | 'not selected'
@@ -214,6 +229,14 @@ export interface Page {
    */
   act(ref: string | null, action: PageAction, value: string): Effect.Effect<string | null, PageError>
   screenshot(): Effect.Effect<Uint8Array, PageError>
+  /**
+   * The picture of a check that named elements (#1998): scrolls to `targets` only when one is not wholly in the window,
+   * measures each as `seen` does (`box` as the check asked), takes the picture (the whole page where they do not fit in
+   * one window) and puts every scroll position back. Called after the verdict is decided, never before: `same space … in
+   * the window` is measured against the window as it stood. `boxes` lines up with `targets`; an entry is null when the
+   * element is gone, hidden or not visible in the picture. `window` is the window in the picture's coordinates.
+   */
+  picture(targets: readonly PictureTarget[]): Effect.Effect<Picture, PageError>
   /** Adds cookies to this page's context; one with the same name, domain and path replaces the earlier. */
   addCookies(cookies: readonly Cookie[]): Effect.Effect<void, PageError>
 }

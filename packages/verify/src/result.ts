@@ -1,3 +1,5 @@
+import type { Marks } from './marks.ts'
+
 export type StepStatus = 'passed' | 'failed' | 'broken' | 'skipped'
 
 /** What a `look:` recorded (ADR 0132 §10): never a gate, always an observation. */
@@ -22,6 +24,8 @@ export interface StepOutcome {
   /** A failed `check:`: the snapshot's line for the element the value was read from, or `the address` (#1651). */
   readFrom?: string
   screenshot: Uint8Array | null
+  /** Where the elements a check used are in `screenshot`, and what it expected and found (#1998). */
+  marks?: Marks
   /** Only a `look:` step that got as far as an answer. */
   look?: LookOutcome
   start: number
