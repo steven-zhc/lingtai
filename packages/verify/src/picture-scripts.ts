@@ -23,6 +23,9 @@ type Win = {
     overflowY: string
     position: string
     transform: string
+    translate: string
+    rotate: string
+    scale: string
     filter: string
     perspective: string
     contain: string
@@ -68,6 +71,9 @@ export const PREPARE = (els: El[]): Placed => {
       const s = w.getComputedStyle(p)
       const fixedBlock =
         s.transform !== 'none' ||
+        s.translate !== 'none' ||
+        s.rotate !== 'none' ||
+        s.scale !== 'none' ||
         s.filter !== 'none' ||
         s.perspective !== 'none' ||
         s.backdropFilter !== 'none' ||
@@ -155,6 +161,9 @@ export const CLIP = (arg: { el: El; inWindow: boolean }): Box | null => {
       const s = w.getComputedStyle(p)
       const fixedBlock =
         s.transform !== 'none' ||
+        s.translate !== 'none' ||
+        s.rotate !== 'none' ||
+        s.scale !== 'none' ||
         s.filter !== 'none' ||
         s.perspective !== 'none' ||
         s.backdropFilter !== 'none' ||

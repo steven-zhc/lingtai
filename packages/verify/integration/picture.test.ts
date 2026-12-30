@@ -19,18 +19,30 @@ const chromiumInstalled = await Effect.runPromise(loadPlaywright.pipe(Effect.fla
  * next frame (and so fires no `scroll` event) is still seen. `start` is where the window is put on load: 0 is the page's own.
  */
 const html = (start: number): string => `<!doctype html><title>p</title><style>
-body{margin:0} .gap{height:2400px} h2{margin:0;height:40px;width:300px;background:#cde}
+body{margin:0} .gap{height:2400px} h2{margin:0;height:40px;width:300px;background:#cde;color:#cde}
 </style><h2 id="top">Top</h2><div class="gap"></div><h2 id="middle">Middle</h2><div class="gap"></div><h2 id="bottom">Bottom</h2>
 <h3 id="n" style="position:fixed;top:0;right:0;margin:0">Scrolls 0</h3>
 <script>
 var n = 0
 function bump () { n++; document.getElementById('n').textContent = 'Scrolls ' + n }
-var si = Element.prototype.scrollIntoView
-Element.prototype.scrollIntoView = function () { bump(); return si.apply(this, arguments) }
-var st = Element.prototype.scrollTo
-Element.prototype.scrollTo = function () { bump(); return st.apply(this, arguments) }
+// A call counts only when it moves something: a scrollTo to where the page already is scrolls nothing.
+function pos () {
+  var p = [scrollX, scrollY]
+  document.querySelectorAll('*').forEach(function (e) { p.push(e.scrollLeft, e.scrollTop) })
+  return p.join()
+}
+function counted (orig, self) {
+  return function () {
+    var before = pos()
+    var r = orig.apply(self || this, arguments)
+    if (pos() !== before) bump()
+    return r
+  }
+}
+Element.prototype.scrollIntoView = counted(Element.prototype.scrollIntoView)
+Element.prototype.scrollTo = counted(Element.prototype.scrollTo)
 var wt = window.scrollTo
-window.scrollTo = function () { bump(); return wt.apply(window, arguments) }
+window.scrollTo = counted(wt, window)
 addEventListener('load', function () {
   ${start === 0 ? '' : `wt.call(window, 0, ${start});`}
   setTimeout(function () { n = 0; document.getElementById('n').textContent = 'Scrolls 0' }, 300)
@@ -204,7 +216,7 @@ describe.skipIf(!chromiumInstalled)('Page.picture in a real browser', () => {
 
   it('a fixed button outside a scrolling body is still wholly in the window, and has a box', async () => {
     const doc = `<!doctype html><title>f</title><style>html{overflow:hidden} body{margin:0;height:200px;overflow:auto}
-      button{position:fixed;top:300px;left:20px;width:120px;height:40px;background:#cde;border:0}</style>
+      button{position:fixed;top:300px;left:20px;width:120px;height:40px;background:#cde;color:#cde;border:0}</style>
       <p>x</p><button id="b">Fixed</button>`
     const r = await inPage(
       (page) =>
