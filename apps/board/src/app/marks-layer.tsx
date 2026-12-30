@@ -133,9 +133,14 @@ export function labelSides(marks: StepMarks, scale: number): Record<number, Labe
   const { labels } = drawingOf(marks)
   const s = scale > 0 ? scale : 1
   const out: Record<number, Label['at'] | 'under'> = {}
+  // The sides of each box that a moved label already took: a second one is anchored to the same point.
+  const taken = new Map<number, Label['at'][]>()
   labels.forEach((l, i) => {
     const box = marks.boxes[l.box] ?? marks.boxes[0]!
-    out[i] = placeOf(l, box, marks.picture, { w: (l.text.length * CHAR + LABEL_PAD) / s, h: LABEL_H / s })
+    const mine = taken.get(l.box) ?? []
+    const at = placeOf(l, box, marks.picture, { w: (l.text.length * CHAR + LABEL_PAD) / s, h: LABEL_H / s }, mine)
+    out[i] = at
+    if (at !== 'under' && at !== l.at) taken.set(l.box, [...mine, at])
   })
   return out
 }
@@ -204,14 +209,13 @@ export function MarksLayer({
         const at = sides[i] ?? l.at
         if (at === 'under') {
           // No side has room: a number on the box, the words in the list under the picture.
-          const box = marks.boxes[l.box] ?? marks.boxes[0]!
           return (
             <span
               key={i}
               className="mlabel right num"
               style={{
-                left: `${(box.left / width) * 100}%`,
-                top: `${(box.top / height) * 100}%`,
+                left: `${(l.x / width) * 100}%`,
+                top: `${(l.y / height) * 100}%`,
                 borderColor: colour,
                 color: colour,
               }}

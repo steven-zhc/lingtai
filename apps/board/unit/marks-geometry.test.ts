@@ -101,3 +101,14 @@ describe('a label’s place', () => {
     expect(placeOf({ x: 0, y: 0, at: 'above' }, all, pic, size)).toBe('under')
   })
 })
+
+describe('two labels of one box', () => {
+  it('do not both move to one side: the second takes another or goes under', () => {
+    const box = { left: 20, top: 100, right: 390, bottom: 200 }
+    const pic = { width: 400, height: 300 }
+    const size = { w: 47, h: 20 }
+    const first = placeOf({ x: 20, y: 100, at: 'above' }, { ...box, top: 0 }, pic, size)
+    const second = placeOf({ x: 390, y: 100, at: 'above' }, { ...box, top: 0 }, pic, size, [first as never])
+    expect(second).not.toBe(first)
+  })
+})

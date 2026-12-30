@@ -712,6 +712,7 @@ export function placeOf(
   box: { left: number; top: number; right: number; bottom: number },
   picture: { width: number; height: number },
   size: { w: number; h: number },
+  taken: readonly Side[] = [],
 ): Side | 'under' {
   const rectOf = (at: Side) => {
     // Its own side is where the label was put; another is anchored to that side of the box.
@@ -727,6 +728,8 @@ export function placeOf(
     }
   }
   const fits = (at: Side) => {
+    // A side of the box another label already moved to would put the two at one point.
+    if (at !== label.at && taken.includes(at)) return false
     const q = rectOf(at)
     const inside = q.l >= 0 && q.t >= 0 && q.r <= picture.width && q.b <= picture.height
     const covers = q.l < box.right && q.r > box.left && q.t < box.bottom && q.b > box.top
