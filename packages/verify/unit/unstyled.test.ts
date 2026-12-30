@@ -9,15 +9,19 @@ const ok = (first: string) => ({ first, outcome: 'ok' as const })
 
 describe('responseOutcome', () => {
   it.each([
-    [404, 'text/html', 'failed'],
-    [200, 'text/html; charset=utf-8', 'failed'],
-    [200, 'TEXT/CSS ; charset=utf-8', 'ok'],
-    [200, undefined, 'ok'],
-    [200, '', 'ok'],
-    [304, undefined, 'ok'],
-    [302, undefined, 'pending'],
-    [500, 'text/css', 'failed'],
-  ] as const)('%s %s is %s', (status, type, want) => expect(responseOutcome(status, type)).toBe(want))
+    [404, 'text/html', 'failed', undefined],
+    [200, 'text/html; charset=utf-8', 'failed', undefined],
+    [200, 'TEXT/CSS ; charset=utf-8', 'ok', undefined],
+    [200, undefined, 'ok', undefined],
+    [200, '', 'ok', undefined],
+    [304, undefined, 'ok', undefined],
+    [302, undefined, 'pending', '/x'],
+    [300, 'text/html', 'failed', undefined],
+    [300, 'text/html', 'pending', '/x'],
+    [500, 'text/css', 'failed', undefined],
+  ] as const)('%s %s is %s', (status, type, want, location) =>
+    expect(responseOutcome(status, type, location)).toBe(want),
+  )
 })
 
 describe('replacesDocument', () => {
@@ -28,6 +32,8 @@ describe('replacesDocument', () => {
     [204, {}, false],
     [205, {}, false],
     [302, { location: '/x' }, false],
+    [300, {}, true],
+    [300, { location: '/x' }, false],
     [200, { 'content-disposition': 'attachment; filename=a.zip' }, false],
     [200, { 'content-disposition': 'inline' }, true],
   ] as const)('%s %j replaces: %s', (status, headers, want) => expect(replacesDocument(status, headers)).toBe(want))

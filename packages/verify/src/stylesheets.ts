@@ -12,21 +12,29 @@ export interface StyleRequest {
   readonly outcome: 'ok' | 'failed' | 'pending'
 }
 
-/** Whether a response settles a stylesheet request as loaded: a redirect hop is not an answer yet (null). */
-export function responseOutcome(status: number, contentType: string | undefined): 'ok' | 'failed' | 'pending' {
-  if (status >= 300 && status < 400 && status !== 304) return 'pending'
+/** A redirect hop is a 3xx (not 304) that names where to go: a 300 without `Location` is an answer with a body. */
+const isRedirectHop = (status: number, location: string | undefined): boolean =>
+  status >= 300 && status < 400 && status !== 304 && (location ?? '') !== ''
+
+/** Whether a response settles a stylesheet request as loaded: a redirect hop is not an answer yet (pending). */
+export function responseOutcome(
+  status: number,
+  contentType: string | undefined,
+  location?: string,
+): 'ok' | 'failed' | 'pending' {
+  if (isRedirectHop(status, location)) return 'pending'
   if (status >= 400) return 'failed'
   const type = (contentType ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
   return type !== '' && type !== 'text/css' ? 'failed' : 'ok'
 }
 
 /**
- * Whether the response to a main-frame navigation request replaces the document on display. A redirect hop is not the
+ * Whether the response to a main-frame navigation request replaces the document on display. A redirect hop (a 3xx but 304 with a `Location`) is not the
  * answer yet; a 204 or 205 and a download (`content-disposition: attachment`) leave the current document where it is.
  */
 export function replacesDocument(status: number, headers: Readonly<Record<string, string>>): boolean {
   if (status === 204 || status === 205) return false
-  if (status >= 300 && status < 400 && status !== 304) return false
+  if (isRedirectHop(status, headers['location'])) return false
   return !/^\s*attachment/i.test(headers['content-disposition'] ?? '')
 }
 
@@ -68,7 +76,7 @@ export function unstyledOf(
  */
 export interface StyleRecorder<P, R> {
   request(page: P, req: R, url: string, redirectedFrom: R | null): void
-  response(req: R, status: number, contentType: string | undefined): void
+  response(req: R, status: number, contentType: string | undefined, location?: string): void
   failed(req: R): void
   /** The main frame of `page` got the response to a navigation: a new document. */
   navigated(page: P): void
@@ -100,7 +108,7 @@ export function styleRecorder<P, R>(): StyleRecorder<P, R> {
       const from = redirectedFrom === null ? undefined : recs.get(redirectedFrom)
       recs.set(req, { page, doc: docs.get(page) ?? 0, first: from?.first ?? url, outcome: 'pending', seq: 0 })
     },
-    response: (req, status, contentType) => settle(req, responseOutcome(status, contentType)),
+    response: (req, status, contentType, location) => settle(req, responseOutcome(status, contentType, location)),
     failed: (req) => settle(req, 'failed'),
     navigated: (page) => {
       const n = (docs.get(page) ?? 0) + 1

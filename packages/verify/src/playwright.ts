@@ -422,7 +422,7 @@ function adapt(first: PwPage): Page {
       }
       return
     }
-    styles.response(req, res.status(), res.headers()['content-type'])
+    styles.response(req, res.status(), res.headers()['content-type'], res.headers()['location'])
   })
   context.on('requestfailed', (req) => styles.failed(req))
   context.on('requestfinished', (req) => inFlight.delete(req))

@@ -14,7 +14,8 @@ import type { Page } from '../src/ports.ts'
 
 const chromiumInstalled = await Effect.runPromise(loadPlaywright.pipe(Effect.flatMap(isInstalled)))
 
-const html = (body: string): string => `<!doctype html><title>t</title>${body}`
+// A body with text: `goto` settles only on a nonempty ARIA snapshot, and a head-only page has none.
+const html = (body: string): string => `<!doctype html><title>t</title>${body}<p>page</p>`
 const link = (href: string, extra = ''): string => `<link rel="stylesheet" href="${href}" ${extra}>`
 const PAGES: Record<string, string> = {
   '/404.html': html(link('/missing.css')),
