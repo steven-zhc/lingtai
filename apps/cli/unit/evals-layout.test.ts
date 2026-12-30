@@ -329,7 +329,7 @@ describe('evalsMain', () => {
     const { out, launched, deps: d } = deps()
     expect(await Effect.runPromise(evalsMain(['layout'], d))).toBe(1)
     expect(launched.n).toBe(0)
-    expect(out.join('\n')).toContain('not built')
+    expect(out.join('\n')).toContain('needs its dependencies')
   })
 
   it('refuses without launching or downloading where Chromium is not installed', async () => {
@@ -357,5 +357,92 @@ describe('the Chromium preflight', () => {
       if (before === undefined) delete process.env['PLAYWRIGHT_BROWSERS_PATH']
       else process.env['PLAYWRIGHT_BROWSERS_PATH'] = before
     }
+  })
+})
+
+describe('evalsMain, the real run', () => {
+  const setup = (over: { cases?: CaseFile[]; mkdirNew?: () => Effect.Effect<void, Error>; cost?: number } = {}) => {
+    const out: string[] = []
+    const ids: string[] = []
+    const files = new Map<string, string>()
+    const model: Model = {
+      ask: (q) => {
+        ids.push(q.callId)
+        return Effect.succeed({ answer: { a: 'e1', b: 'e2', reason: 'x' }, costUsd: over.cost ?? 0.01, failure: null })
+      },
+    }
+    const controller = new AbortController()
+    const d = {
+      casesDir: '/x',
+      read: () => Effect.succeed({ cases: over.cases ?? [aligned], refused: [] }),
+      launch: () => Effect.succeed(browserOf()),
+      serve: () => Effect.succeed('http://x'),
+      installed: () => Effect.succeed(true),
+      out: (l: string) => void out.push(l),
+      signal: controller.signal,
+      real: {
+        now: () => new Date('2026-12-29T09:05:00Z'),
+        commit: () => Effect.succeed('abc1234'),
+        evalsDir: '/e',
+        home: '/h',
+        fs: {
+          mkdirp: () => Effect.void,
+          mkdirNew: over.mkdirNew ?? (() => Effect.void),
+          write: (p: string, t: string) => Effect.sync(() => void files.set(p, t)),
+        },
+        makeModel: () => Effect.succeed(model),
+      },
+    }
+    return { d, out, ids, files }
+  }
+
+  it('asks each case three times, each under a call id of its own, and writes the summary', async () => {
+    const { d, ids, files, out } = setup()
+    expect(await Effect.runPromise(evalsMain(['layout'], d))).toBe(0)
+    expect(ids).toHaveLength(3)
+    expect(new Set(ids).size).toBe(3)
+    expect(ids.map((i) => i.split(':')[1])).toEqual([
+      'evals-layout-2026-12-29-0905-c-1',
+      'evals-layout-2026-12-29-0905-c-2',
+      'evals-layout-2026-12-29-0905-c-3',
+    ])
+    expect(files.get('/e/layout/results/2026-12-29-0905.md')).toMatch(/passes\n$/)
+    expect(files.has('/e/layout/prompt.snapshot.md')).toBe(true)
+    expect(files.has('/h/evals/layout/2026-12-29-0905/c/2/grade.json')).toBe(true)
+    expect(out.join('\n')).toContain('passes')
+  })
+
+  it('is refused by name before any call where the run folder exists', async () => {
+    const { d, ids, out } = setup({ mkdirNew: () => Effect.fail(new Error('EEXIST')) })
+    expect(await Effect.runPromise(evalsMain(['layout'], d))).toBe(1)
+    expect(ids).toHaveLength(0)
+    expect(out.join('\n')).toContain('/h/evals/layout/2026-12-29-0905')
+  })
+
+  it('leaves the held-out cases out and counts them; --held-out runs only those', async () => {
+    const held = { ...aligned, name: 'h', heldOut: true }
+    const a = setup({ cases: [aligned, held] })
+    await Effect.runPromise(evalsMain(['layout'], a.d))
+    expect(a.ids).toHaveLength(3)
+    expect([...a.files.values()].find((t) => t.startsWith('# layout'))).toContain('left out: 1 held-out case')
+    const b = setup({ cases: [aligned, held] })
+    await Effect.runPromise(evalsMain(['layout', '--held-out'], b.d))
+    expect(b.ids).toHaveLength(3)
+    expect(b.ids[0]).toContain('-h-1')
+  })
+
+  it('writes an incomplete summary and exits 1 when one call costs over $0.30', async () => {
+    const { d, ids, files } = setup({ cost: 0.5 })
+    expect(await Effect.runPromise(evalsMain(['layout'], d))).toBe(1)
+    expect(ids).toHaveLength(1)
+    const text = files.get('/e/layout/results/2026-12-29-0905.md')!
+    expect(text).toContain('one call cost $0.50 in case c')
+    expect(text).toMatch(/incomplete\n$/)
+  })
+
+  it('refuses --model with --dry', async () => {
+    const { d, out } = setup()
+    expect(await Effect.runPromise(evalsMain(['layout', '--dry', '--model', 'x'], d))).toBe(2)
+    expect(out.join('\n')).toContain('--dry')
   })
 })

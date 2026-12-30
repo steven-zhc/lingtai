@@ -144,7 +144,7 @@ export interface Recording {
  * only once the browser has the page open. A refusal aborts the case's run (`abort`, a signal of the case's own: Ctrl+C's would interrupt the host before it printed the refusal) and
  * answers nothing, so the inner model is never asked.
  *
- * A real run (#1996) should start with a full `--dry` pass, so that every label is proven before any money is spent.
+ * A real run (#1996) starts with a full `--dry` pass, so that every label is proven before any money is spent.
  */
 export function recording(inner: Model, c: CaseFile, abort: () => void): { model: Model; rec: Recording } {
   const rec: Recording = { calls: [], refusal: null }
@@ -241,6 +241,8 @@ export interface RunOne {
   base: string
   signal: AbortSignal
   abort: () => void
+  /** Names the run's calls and its Claude sessions; two runs of one case must not share one. */
+  runStamp?: string
 }
 
 /** Runs one case through `runCases` and grades it. */
@@ -257,7 +259,7 @@ export function runCase(c: CaseFile, deps: RunOne): Effect.Effect<CaseResult> {
       write: () => Effect.void,
       base: deps.base,
       signal: deps.signal,
-      runStamp: `evals-${c.name}`,
+      runStamp: deps.runStamp ?? `evals-${c.name}`,
     }).pipe(Effect.orDie)
     const stop = stopOf(summary, rec)
     if (stop !== null) return { case: c, stop }
