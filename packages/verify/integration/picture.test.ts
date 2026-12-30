@@ -233,6 +233,25 @@ describe.skipIf(!chromiumInstalled)('Page.picture in a real browser', () => {
     expectBoxIsPainted(r.png, sizeOf(r.png).height / r.height, box!)
   })
 
+  it('a fixed button inside a scaled, clipping container keeps its box (clip and layout offsets share one space)', async () => {
+    const doc = `<!doctype html><title>s</title><style>body{margin:0}
+      #c{width:100px;height:100px;overflow:hidden;scale:2;transform-origin:0 0}
+      button{position:fixed;left:60px;top:10px;width:20px;height:20px;padding:0;border:0;background:#cde;color:#cde}</style>
+      <div id="c"><button>Scaled</button></div>`
+    const r = await inPage(
+      (page) =>
+        Effect.gen(function* () {
+          const snapshot = yield* page.snapshot()
+          return yield* page.picture([{ ref: /button "Scaled"[^\n]*\[ref=([a-z0-9]+)\]/.exec(snapshot)![1]! }])
+        }),
+      doc,
+    )
+    const box = r.boxes[0]
+    expect(box).not.toBeNull()
+    expect(Math.abs(box!.left - 120)).toBeLessThanOrEqual(1)
+    expect(Math.abs(box!.right - 160)).toBeLessThanOrEqual(1)
+  })
+
   it('two elements further apart than a window give a whole-page picture, boxes at their place in the document', async () => {
     const r = await inPage((page) =>
       Effect.gen(function* () {

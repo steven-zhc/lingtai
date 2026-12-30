@@ -11,6 +11,8 @@ type El = {
   clientTop: number
   clientWidth: number
   clientHeight: number
+  offsetWidth: number
+  offsetHeight: number
   scrollLeft: number
   scrollTop: number
   scrollTo(o: { left: number; top: number; behavior: 'instant' }): void
@@ -64,6 +66,16 @@ export const PREPARE = (els: El[]): Placed => {
   // otherwise its overflow went to the viewport and the window is what scrolls.
   const root = w.getComputedStyle(doc)
   const bodyOwn = !(root.overflowX === 'visible' && root.overflowY === 'visible')
+  // The padding box of `p` in viewport coordinates. `clientLeft`/`clientWidth` are in layout pixels and the bounding rect is
+  // in transformed ones, so the layout offsets are scaled by what the transform did to the box (a `scale`, a zoom).
+  const padBox = (p: El): Box => {
+    const b = p.getBoundingClientRect()
+    const sx = p.offsetWidth > 0 ? (b.right - b.left) / p.offsetWidth : 1
+    const sy = p.offsetHeight > 0 ? (b.bottom - b.top) / p.offsetHeight : 1
+    const left = b.left + p.clientLeft * sx
+    const top = b.top + p.clientTop * sy
+    return { left, top, right: left + p.clientWidth * sx, bottom: top + p.clientHeight * sy }
+  }
   const scrollers = (e: El): { el: El; x: boolean; y: boolean }[] => {
     const out: { el: El; x: boolean; y: boolean }[] = []
     let cur = e
@@ -98,12 +110,12 @@ export const PREPARE = (els: El[]): Placed => {
     return (
       inside(r, window_()) &&
       scrollers(e).every(({ el: p, x, y }) => {
-        const b = p.getBoundingClientRect()
+        const b = padBox(p)
         return inside(r, {
-          left: x ? b.left + p.clientLeft : -Infinity,
-          top: y ? b.top + p.clientTop : -Infinity,
-          right: x ? b.left + p.clientLeft + p.clientWidth : Infinity,
-          bottom: y ? b.top + p.clientTop + p.clientHeight : Infinity,
+          left: x ? b.left : -Infinity,
+          top: y ? b.top : -Infinity,
+          right: x ? b.right : Infinity,
+          bottom: y ? b.bottom : Infinity,
         })
       })
     )
@@ -154,6 +166,16 @@ export const CLIP = (arg: { el: El; inWindow: boolean }): Box | null => {
   // otherwise its overflow went to the viewport and the window is what scrolls.
   const root = w.getComputedStyle(doc)
   const bodyOwn = !(root.overflowX === 'visible' && root.overflowY === 'visible')
+  // The padding box of `p` in viewport coordinates. `clientLeft`/`clientWidth` are in layout pixels and the bounding rect is
+  // in transformed ones, so the layout offsets are scaled by what the transform did to the box (a `scale`, a zoom).
+  const padBox = (p: El): Box => {
+    const b = p.getBoundingClientRect()
+    const sx = p.offsetWidth > 0 ? (b.right - b.left) / p.offsetWidth : 1
+    const sy = p.offsetHeight > 0 ? (b.bottom - b.top) / p.offsetHeight : 1
+    const left = b.left + p.clientLeft * sx
+    const top = b.top + p.clientTop * sy
+    return { left, top, right: left + p.clientWidth * sx, bottom: top + p.clientHeight * sy }
+  }
   const scrollers = (e: El): { el: El; x: boolean; y: boolean }[] => {
     const out: { el: El; x: boolean; y: boolean }[] = []
     let cur = e
@@ -181,12 +203,12 @@ export const CLIP = (arg: { el: El; inWindow: boolean }): Box | null => {
     return out
   }
   for (const { el: p, x, y } of scrollers(arg.el)) {
-    const b = p.getBoundingClientRect()
+    const b = padBox(p)
     c = {
-      left: x ? Math.max(c.left, b.left + p.clientLeft) : c.left,
-      top: y ? Math.max(c.top, b.top + p.clientTop) : c.top,
-      right: x ? Math.min(c.right, b.left + p.clientLeft + p.clientWidth) : c.right,
-      bottom: y ? Math.min(c.bottom, b.top + p.clientTop + p.clientHeight) : c.bottom,
+      left: x ? Math.max(c.left, b.left) : c.left,
+      top: y ? Math.max(c.top, b.top) : c.top,
+      right: x ? Math.min(c.right, b.right) : c.right,
+      bottom: y ? Math.min(c.bottom, b.bottom) : c.bottom,
     }
   }
   return c.left < c.right && c.top < c.bottom ? c : null
