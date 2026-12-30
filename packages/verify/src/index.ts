@@ -45,6 +45,8 @@ export {
   lookPrompt,
 } from './run.ts'
 export type { RunDeps, RunEnd, RunSummary } from './run.ts'
+export { ABILITIES, abilityOf, measured, promptIdOf } from './abilities.ts'
+export type { Ability, AbilityAsk, AbilityId, Measured, Passed } from './abilities.ts'
 export { toAllure, prepareResultsDir, fsResultWriter, fsStash } from './allure.ts'
 export { SEED_NAME, SeedFiles, SeedFilesError, parseSeedMd, readSeeds } from './seeds.ts'
 export { PARAM_NAME, paramExports } from './seed-lint.ts'
