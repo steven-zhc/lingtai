@@ -73,6 +73,12 @@ one unheld ticket at a time, so an unheld ticket is one you are asking the next
 queue pass to claim. In team mode a ticket is also taken only once it is assigned
 to `steven-zhc` (`source.assignee`, `take: mine`).
 
+**Size it before filing.** Can you describe the diff, finish it in one attempt
+and review it in one sitting? Split distinct decisions into separately checkable
+tickets. For a broad mechanical change, give the expected reach in Watch out. If
+you already expect to split, do it now (#1118). Order dependent tickets with
+GitHub's blocked by.
+
 **A chain goes in GitHub's own *blocked by*, never in the body.** The queue
 orders by kind and then by number, so a dependent ticket of a higher-priority
 kind is taken first — `#123` was, ahead of the two `feature` tickets it needed,
