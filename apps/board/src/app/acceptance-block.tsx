@@ -1,4 +1,6 @@
-import { type AcceptanceCase, type AcceptanceView, acceptanceLine } from '@/lib/acceptance-view'
+import Link from 'next/link'
+
+import { type AcceptanceCase, type AcceptanceView, acceptanceLine, stepKindOf } from '@/lib/acceptance-view'
 
 /**
  * The build row's acceptance block (#1651, the mock `doc/design/ticket-page-b.html` §1): a facts line, each failed use
@@ -39,7 +41,7 @@ function UseCase({ c, n }: { c: AcceptanceCase; n: number }) {
             </p>
           )}
           {c.sameAsBefore ? <p className="muted">the same both times</p> : null}
-          {f.screenshot === null ? null : (
+          {f.screenshot === null || stepKindOf(f.name) === 'given' ? null : (
             <a className="thumb" href={f.screenshot}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={f.screenshot} alt={`the page at ${f.name}`} width={160} />
@@ -68,7 +70,16 @@ function Looks({ c, label = 'with an observation' }: { c: AcceptanceCase; label?
   )
 }
 
-export function AcceptanceBlock({ view, problem }: { view: AcceptanceView | null; problem?: string | null }) {
+export function AcceptanceBlock({
+  view,
+  problem,
+  useCasesHref = null,
+}: {
+  view: AcceptanceView | null
+  problem?: string | null
+  /** The ticket's Use cases view, offered only on the attempt whose results it shows (#1961); absent elsewhere. */
+  useCasesHref?: string | null
+}) {
   if (view === null && !problem) return null
   if (view === null)
     return (
@@ -93,10 +104,16 @@ export function AcceptanceBlock({ view, problem }: { view: AcceptanceView | null
         {view.durationMs === null ? '' : ` · ${secs(view.durationMs)}`}
         {view.gone ? '' : view.costUsd === null ? ' · cost unknown' : ` · $${view.costUsd.toFixed(2)}`}
         {view.executions > 1 ? ' · after a rerun' : ''}
+        {useCasesHref === null ? null : (
+          <>
+            {' · '}
+            <Link href={useCasesHref}>use cases →</Link>
+          </>
+        )}
         {view.zip === null ? null : (
           <>
             {' · '}
-            <a href={view.zip}>allure-results.zip ↓</a>
+            <a href={view.zip}>export allure-results.zip</a>
           </>
         )}
         {view.keptUntil === null ? '' : ` · kept until ${when(view.keptUntil)}`}

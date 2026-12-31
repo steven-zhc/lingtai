@@ -2848,6 +2848,19 @@ describe('the paragraph a step redone whole ends its brief with (#1245)', () => 
     expect(text).toContain('do not redo what is committed')
   })
 
+  it('names the refused block and shows no Implemented example where one was found (#1965)', () => {
+    const text = redoParagraph({
+      ...REDO,
+      unread: '{"outcome":"Disputed","reason":"x"}',
+      refused: '`findings` is required; unknown key `reason`',
+    })
+    expect(text).toContain('This step was interrupted')
+    expect(text).toContain('    {"outcome":"Disputed","reason":"x"}')
+    expect(text).toContain('An outcome block was found in it and refused: `findings` is required; unknown key `reason`')
+    expect(text).not.toContain('No outcome could be read')
+    expect(text).not.toContain('"outcome": "Implemented"')
+  })
+
   it('drops the whole clause about saved work when none was kept', () => {
     expect(redoParagraph(REDO, [])).not.toContain('saved for you')
     expect(redoParagraph(REDO)).not.toContain('including')

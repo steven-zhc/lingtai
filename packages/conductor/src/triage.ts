@@ -203,6 +203,11 @@ export function triageBrief(input: {
   roundsLeft: number
   /** The recipe's `triage.prompt`, appended after the fixed brief and never substituted for it. */
   prompt?: string
+  /**
+   * How the agent reads the files: `served` — it asks for them and the mirror serves them — or `checkout`, where it
+   * has the files itself and is told to inspect them rather than ask.
+   */
+  reading: 'served' | 'checkout'
 }): string {
   const { evidence } = input
 
@@ -326,7 +331,7 @@ ${JSON.stringify({ reply: evidence.routed.reply, decision: evidence.routed.decis
       ? `You may ask for files ${input.roundsLeft} more time(s) before you have to answer.`
       : 'You have no reading left. Answer with the JSON answer shape, using what you have.'
 
-  return `You are triaging one held ticket. An attempt at it stopped, and nobody has
+  const brief = `You are triaging one held ticket. An attempt at it stopped, and nobody has
 looked at it yet. Name why it stopped, as one of seven causes. You are not fixing anything and you are not deciding anything — you name the cause, and a person or the system decides what follows.
 
 ## The ticket
@@ -365,6 +370,12 @@ ${RULES}${runLimitBlock}
 
 ${budget}
 ${input.prompt === undefined || input.prompt.trim() === '' ? '' : `\n${input.prompt.trim()}\n`}`
+  return (
+    brief +
+    (input.reading === 'checkout'
+      ? '\n\nInspect the checked-out files directly with your CLI tools before answering. This checkout is disposable; give one final triage answer without requesting mirror-served files.'
+      : '')
+  )
 }
 
 // ----------------------------------------------------------------- reply ----

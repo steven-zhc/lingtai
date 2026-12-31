@@ -224,3 +224,75 @@ describe('parseCases', () => {
     expect(refusalsOf('## a\ndo:\ncheck: x\nlook:').map((r) => r.line)).toEqual([2, 3, 4])
   })
 })
+
+describe('check: align and check: same space (#1988)', () => {
+  const stepOf = (line: string) => {
+    const r = parseCases(`## a\n- check: ${line}`)
+    if (!r.ok) throw new Error(r.refusals[0]!.reason)
+    return r.useCases[0]!.steps[0]!
+  }
+  it.each(['left', 'right', 'top', 'bottom', 'center', 'middle'])('parses align %s', (edge) => {
+    expect(stepOf(`align ${edge} of the title and the logo in the bar`)).toMatchObject({
+      kind: 'align',
+      edge,
+      a: 'the title',
+      b: 'the logo in the bar',
+    })
+  })
+  it('a quoted name that holds and is one label', () => {
+    expect(stepOf('align left of "Terms and conditions" and the logo')).toMatchObject({
+      a: '"Terms and conditions"',
+      b: 'the logo',
+    })
+  })
+  it.each([
+    ['align left of the title', 'align takes two elements'],
+    ['align left of a and b and c', 'align takes two elements'],
+    ['align up of a and b', 'align has no edge "up"'],
+    ['align left of  and b', 'align needs both elements'],
+  ])('refuses %s, with the form', (line, reason) => {
+    const r = parseCases(`## a\n- check: ${line}`)
+    if (r.ok) throw new Error('expected a refusal')
+    expect(r.refusals[0]!.reason).toContain(reason)
+    expect(r.refusals[0]!.reason).toContain('check: align <left|right|top|bottom|center|middle> of <A> and <B>')
+  })
+  it('parses same space left and right, splitting at the last in', () => {
+    expect(stepOf('same space left and right of the logo in the bar in the header')).toMatchObject({
+      kind: 'space',
+      axis: 'horizontal',
+      a: 'the logo in the bar',
+      b: 'the header',
+    })
+  })
+  it('parses above and below, and the window in any of its words', () => {
+    expect(stepOf('same space above and below of the banner in the page')).toMatchObject({
+      axis: 'vertical',
+      b: 'the page',
+    })
+    for (const w of ['the window', 'window', 'The Viewport'])
+      expect(stepOf(`same space left and right of the content in ${w}`)).toMatchObject({ b: 'window' })
+  })
+  it('a quoted in is a label', () => {
+    expect(stepOf('same space left and right of "Sign in" in the card')).toMatchObject({
+      a: '"Sign in"',
+      b: 'the card',
+    })
+  })
+  it.each([
+    'same space left and right of the content',
+    'same space left of the content in the window',
+    'same space left and right of in the window',
+    'same space left and right of the content in',
+  ])('refuses %s, with the form', (line) => {
+    const r = parseCases(`## a\n- check: ${line}`)
+    if (r.ok) throw new Error('expected a refusal')
+    expect(r.refusals[0]!.reason).toContain('check: same space left and right of <A> in <B>')
+  })
+  it('an emoji before an unquoted separator does not shift the quote map', () => {
+    expect(stepOf('align left of "👨‍👩‍👧‍👦 Family" and "Logo"')).toMatchObject({ a: '"👨‍👩‍👧‍👦 Family"', b: '"Logo"' })
+    expect(stepOf('same space left and right of "👨‍👩‍👧‍👦 Family" in "Card"')).toMatchObject({ b: '"Card"' })
+  })
+  it('an ordinary check is untouched', () => {
+    expect(stepOf('the aligned list = "x"')).toMatchObject({ kind: 'check', description: 'the aligned list' })
+  })
+})

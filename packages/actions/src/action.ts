@@ -577,6 +577,8 @@ export interface RedoNote {
   readonly answeredAfterCases?: true
   /** The last 300 characters of a final message no outcome could be read from (#1398): quoted back with the block to end with. */
   readonly unread?: string
+  /** Where a block was found in that message and refused (#1965): what it got wrong. The brief names it instead of asking for an `Implemented`. */
+  readonly refused?: string
 }
 
 export interface ActionContext {
@@ -1918,7 +1920,7 @@ export function afterOpeningLines<T extends string | { readonly text: string }>(
 }
 
 const REDO_PARAGRAPH =
-  'This step was interrupted \\([^\\n]*\\); it began at [^\\n]* and is committed to [^\\n]*\\. Carry on, and do not redo what is committed\\.(?:\\n\\nYour last message ended:\\n\\n(?: {4}[^\\n]*\\n)*\\nNo outcome could be read from it\\.[^\\n]*\\n\\n {4}```outcome\\n {4}\\{"outcome": "Implemented"\\}\\n {4}```\\n\\nor another block as the brief (?:above|below) shows it\\.)?'
+  'This step was interrupted \\([^\\n]*\\); it began at [^\\n]* and is committed to [^\\n]*\\. Carry on, and do not redo what is committed\\.(?:\\n\\nYour last message ended:\\n\\n(?: {4}[^\\n]*\\n)*\\n(?:No outcome could be read from it\\.[^\\n]*\\n\\n {4}```outcome\\n {4}\\{"outcome": "Implemented"\\}\\n {4}```\\n\\nor another block as the brief (?:above|below) shows it\\.|An outcome block was found in it and refused: [^\\n]*\\nEnd your next message with the block exactly as the brief (?:above|below) shows it, and nothing after it\\.))?'
 
 /**
  * `prompt` with its own redo paragraph (a cut-off call that was itself a redo) replaced by `paragraph`, if any.
@@ -1963,6 +1965,8 @@ export function redoParagraph(redo: RedoNote, kept: readonly string[] = [], forC
     .split(/\r?\n/)
     .map((l) => `    ${l}`)
     .join('\n')
+  if (redo.refused !== undefined)
+    return `${base}\n\nYour last message ended:\n\n${quoted}\n\nAn outcome block was found in it and refused: ${redo.refused}\nEnd your next message with the block exactly as the brief below shows it, and nothing after it.`
   return `${base}\n\nYour last message ended:\n\n${quoted}\n\nNo outcome could be read from it. End your next message with the block, and nothing after it:\n\n    \`\`\`outcome\n    {"outcome": "Implemented"}\n    \`\`\`\n\nor another block as the brief below shows it.`
 }
 

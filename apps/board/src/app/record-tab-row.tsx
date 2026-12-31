@@ -13,7 +13,7 @@ import Link from 'next/link'
 import { useSelectedLayoutSegments } from 'next/navigation'
 import { useEffect } from 'react'
 
-import { tabPath, ticketPanelPath, ticketPath } from '@/lib/paths'
+import { tabPath, ticketPanelPath, ticketPath, useCasesPath } from '@/lib/paths'
 import { chipClass, selectedOf, stepperOf, tabOfFragment, type TabKey } from '@/lib/tabs'
 
 export interface AttemptTabFact {
@@ -32,16 +32,20 @@ export function AttemptStepper({
   taskId,
   attempts,
   fallback,
+  results = null,
 }: {
   taskId: string
   attempts: readonly AttemptTabFact[]
   /** The attempt `/p/<project>/ticket/<n>` itself shows — the same function the default page uses. */
   fallback: TabKey | null
+  /** The attempt the Use cases chip opens, or null where no attempt has acceptance results: then there is no chip (#1961). */
+  results?: number | null
 }) {
-  const selected = selectedOf(useSelectedLayoutSegments(), fallback)
-  const { chosen, prev, next, shown, earlier, extra } = stepperOf({
+  const selected = selectedOf(useSelectedLayoutSegments(), fallback, results)
+  const { chosen, prev, next, shown, earlier, extra, useCases, onUseCases } = stepperOf({
     attempts: attempts.map((a) => a.attempt),
     selected,
+    results,
   })
   const byNumber = new Map(attempts.map((a) => [a.attempt, a]))
   const now = chosen === null ? null : byNumber.get(chosen)!
@@ -72,7 +76,8 @@ export function AttemptStepper({
       </Link>
     )
 
-  // One attempt, and it is the one open: a line, no controls.
+  // One attempt, and it is the one open: a line, no arrows. 0118's *no chips* is about attempt chips: with results
+  // the Use cases chip is drawn, and so is the attempt's, or the attempt would be unreachable from Use cases.
   const lone = attempts.length === 1 && now !== null
   return (
     <nav className="stepper" aria-label="Attempts">
@@ -90,16 +95,28 @@ export function AttemptStepper({
         </>
       )}
       {lone ? null : arrow(next, '→', 'next attempt')}
-      {lone ? null : (
+      {lone && useCases === null ? null : (
         <span className="chips">
-          {earlier.length === 0 ? null : (
+          {useCases === null ? null : (
+            <Link
+              href={useCasesPath(taskId)}
+              scroll={false}
+              className="chip usecases"
+              title={`Use cases · attempt ${useCases}`}
+              aria-current={onUseCases ? 'page' : undefined}
+            >
+              Use cases
+            </Link>
+          )}
+          {lone && now !== null && useCases !== null && attempts.length === 1 ? chip(now.attempt) : null}
+          {lone ? null : earlier.length === 0 ? null : (
             <details className="earlier">
               <summary className="k">earlier ({earlier.length})</summary>
               <span className="earlierlist">{earlier.map(chip)}</span>
             </details>
           )}
-          {extra === null ? null : chip(extra)}
-          {shown.map(chip)}
+          {lone || extra === null ? null : chip(extra)}
+          {lone ? null : shown.map(chip)}
         </span>
       )}
     </nav>

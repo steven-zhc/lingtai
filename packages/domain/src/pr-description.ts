@@ -7,8 +7,19 @@
  */
 
 import type { AcceptanceNotPassed, CaseEdit, TranslatedStep } from './action.ts'
-import { blockedWords } from './blocked-line.ts'
+import { blockedWords, reportLink } from './blocked-line.ts'
+import { LINGTAI_VERSION } from './lingtai-version.ts'
 import { hostIsReachable, verifyFileHref } from './verify-files.ts'
+
+/**
+ * A quote made safe inside one list item: the characters Markdown reads are escaped (`~` strikethrough, `&` entities
+ * included), and a word GitHub reads as an issue-closing keyword has a zero-width space put inside it, so a quoted
+ * `fixes #123` cannot close an issue when the PR merges.
+ */
+const escapeMarkdown = (q: string): string =>
+  q
+    .replace(/\b(clos|fix|resolv)(e[sd]?|ed|es)?\b/gi, (w) => `${w.slice(0, 1)}\u200b${w.slice(1)}`)
+    .replace(/[`*_[\]<>\\~&]/g, (c) => `\\${c}`)
 
 /** One ticket the PR holds, with the fact read for it: `open` is null where it could not be read. */
 export interface DescribedTicket {
@@ -83,20 +94,30 @@ const acceptanceSection: PrSection = (pr) => {
       .map((a) => {
         const env = all.length > 1 ? ` (${a.environment})` : ''
         const head =
-          a.why === 'blocked'
-            ? `${label(t, pr)}${env} — acceptance passed with lines blocked by tooling`
-            : a.why === 'verification-path'
-              ? `${label(t, pr)}${env} — acceptance skipped: this change is the verification path`
-              : a.why !== 'red'
-                ? `${label(t, pr)}${env} — no acceptance cases: ${a.reason ?? 'no reason is recorded'}`
-                : `${label(t, pr)}${env} — acceptance not passed`
+          a.nothingTested === true
+            ? `${label(t, pr)}${env} — not accepted: nothing could be tested`
+            : a.why === 'blocked'
+              ? `${label(t, pr)}${env} — acceptance passed with lines blocked by tooling`
+              : a.why === 'untested'
+                ? `${label(t, pr)}${env} — acceptance passed with lines that could not be tested`
+                : a.why === 'verification-path'
+                  ? `${label(t, pr)}${env} — acceptance skipped: this change is the verification path`
+                  : a.why !== 'red'
+                    ? `${label(t, pr)}${env} — no acceptance cases: ${a.reason ?? 'no reason is recorded'}`
+                    : `${label(t, pr)}${env} — acceptance not passed`
         // A landing's dispute and ruling (#1859): said under the red heading, where an older row has none.
         const why =
           a.why === 'red' && a.reason !== null && a.reason !== '' ? a.reason.split('\n').map((l) => `  > ${l}`) : []
         const files = (a.files ?? []).map((f) => `  - \`${f}\``)
         const lines = a.useCases.flatMap((u) => [
           `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot, pr.board)}`}`,
-          ...(u.blocked ?? []).map((b) => `    - ${blockedWords(b)}`),
+          ...(u.blocked ?? []).map((b) => {
+            const link = reportLink(b, LINGTAI_VERSION)
+            return `    - ${blockedWords(b, escapeMarkdown)}${link === null ? '' : ` [Report it to Lingtai](${link})`}`
+          }),
+          ...(u.untested ?? []).map(
+            (n) => `    - line ${n.line} could not be tested: ${escapeMarkdown(n.step)} — ${escapeMarkdown(n.reason)}`,
+          ),
         ])
         return [`- ${head}`, ...why, ...files, ...lines].join('\n')
       })

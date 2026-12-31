@@ -12,7 +12,10 @@ import { stateDir } from '@lingtai/env'
 import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
-import { type Browser, type Page, PageError } from './ports.ts'
+import { placeIn } from './marks.ts'
+import { CLIP, FORGET, PREPARE, type Placed, RESTORE } from './picture-scripts.ts'
+import { type AriaState, type Browser, type Page, PageError, type Rect, type Seen } from './ports.ts'
+import { replacesDocument, styleRecorder, unstyledOf } from './stylesheets.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
 
 type Pw = typeof import('playwright-core')
@@ -36,6 +39,18 @@ export interface ElementFacts {
   /** What each selected option of a `<select>` shows: its `label` attribute if it has one, else its text. */
   readonly selected: readonly string[]
   readonly text: string
+  /**
+   * The raw ARIA state attributes of the element itself, then its ancestors inside the same control (nearest first, up to
+   * and including the first control), then its descendants that are not inside a nested control, in document order; each value null when absent.
+   */
+  readonly aria: readonly AriaAttrs[]
+}
+
+export interface AriaAttrs {
+  readonly current: string | null
+  readonly selected: string | null
+  readonly pressed: string | null
+  readonly expanded: string | null
 }
 
 const TEXT_INPUTS = new Set(['text', 'search', 'email', 'number', 'url', 'tel', 'password'])
@@ -51,6 +66,31 @@ const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts>
         checked?: unknown
         selectedOptions?: ArrayLike<{ label: string }>
       }
+      const read = (n: typeof el): Record<string, string | null> => ({
+        current: n.getAttribute('aria-current'),
+        selected: n.getAttribute('aria-selected'),
+        pressed: n.getAttribute('aria-pressed'),
+        expanded: n.getAttribute('aria-expanded'),
+      })
+      // A role that only strips or leaves semantics (presentation, none, generic) does not make a control.
+      const isControl = (n: typeof el) => {
+        if (['button', 'a', 'input', 'select', 'textarea', 'summary'].includes(n.tagName.toLowerCase())) return true
+        const role = (n.getAttribute('role') ?? '').trim().split(/\s+/)[0] ?? ''
+        return role !== '' && !['presentation', 'none', 'generic'].includes(role)
+      }
+      const aria = [read(el)]
+      if (!isControl(el)) {
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          aria.push(read(p))
+          if (isControl(p)) break
+        }
+      }
+      // A descendant counts only when no control (itself included) stands between it and the element.
+      const sameControl = (d: typeof el) => {
+        for (let n: typeof el | null = d; n && n !== el; n = n.parentElement) if (isControl(n)) return false
+        return true
+      }
+      for (const d of Array.from(el.querySelectorAll('*')).filter(sameControl)) aria.push(read(d))
       return {
         tag: el.tagName.toLowerCase(),
         type: typeof e.type === 'string' ? e.type : '',
@@ -58,19 +98,145 @@ const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts>
         checked: e.checked === true,
         selected: el.tagName === 'SELECT' ? Array.from(e.selectedOptions ?? []).map((o) => o.label) : [],
         text: el.textContent ?? '',
+        aria: aria as unknown as ElementFacts['aria'],
       }
     },
     undefined,
     { timeout: 2000 },
   )
 
+/**
+ * Where an element is, as a person sees it (`align`, `same space`, #1988); self-contained, because Playwright serialises it.
+ * Never `locator.boundingBox()`: that is the border box, and a heading's box is as wide as its parent with its padding
+ * inside, so boxes alone pass a crooked page and fail a straight one. An element that draws something itself (a
+ * background, a border, or a replaced element) is its box; any other is the rectangle of its contents, which is the union
+ * of its text's line boxes and the boxes of descendants that draw something themselves (an unpainted wrapper, a hidden one
+ * or a `display: contents` one contributes only what it holds, so its padding is left out). Contents with no size fall back to the box.
+ */
+const seenOf = (loc: ReturnType<PwPage['locator']>, boxOnly: boolean): Promise<Seen> =>
+  loc.evaluate(
+    (el, wholeBox) => {
+      type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number }
+      type Rng = {
+        selectNodeContents(n: unknown): void
+        selectNode(n: unknown): void
+        getClientRects(): ArrayLike<Box>
+      }
+      type Node_ = {
+        nodeType: number
+        nodeValue: string | null
+        childNodes: ArrayLike<Node_>
+        parentElement: Node_ | null
+        tagName: string
+        ownerDocument: { createRange(): Rng }
+        getBoundingClientRect(): Box
+        checkVisibility?: (o?: { visibilityProperty?: boolean; contentVisibilityAuto?: boolean }) => boolean
+      }
+      // No DOM lib here: the nodes and the window are typed by the fields read.
+      const styleOf = (n: unknown): Record<string, string> =>
+        (globalThis as unknown as { getComputedStyle(n: unknown): Record<string, string> }).getComputedStyle(n)
+      const e = el as unknown as Node_
+      const box = e.getBoundingClientRect()
+      if (
+        box.width === 0 ||
+        box.height === 0 ||
+        (e.checkVisibility !== undefined &&
+          !e.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true }))
+      )
+        return { hidden: true as const }
+      const replaced = ['img', 'svg', 'video', 'canvas', 'input', 'select', 'textarea', 'button', 'iframe']
+      // Transparent is `transparent` or an alpha of 0 (`rgba(r, g, b, 0)`, `rgb(r g b / 0)`): a zero last channel of an opaque rgb() is not alpha.
+      const clear = (c: string | undefined): boolean =>
+        c === undefined ||
+        c === 'transparent' ||
+        /^rgba\([^,)]+,[^,)]+,[^,)]+,\s*0(\.0+)?\s*\)$/.test(c) ||
+        /\/\s*0(\.0+)?%?\s*\)$/.test(c)
+      const draws = (n: Node_): boolean => {
+        const style = styleOf(n)
+        return (
+          replaced.includes(n.tagName.toLowerCase()) ||
+          !clear(style['backgroundColor']) ||
+          (style['backgroundImage'] ?? 'none') !== 'none' ||
+          ['Top', 'Right', 'Bottom', 'Left'].some(
+            (side) =>
+              parseFloat(style[`border${side}Width`] ?? '0') > 0 &&
+              !['none', 'hidden'].includes(style[`border${side}Style`] ?? 'none') &&
+              !clear(style[`border${side}Color`]),
+          )
+        )
+      }
+      if (wholeBox || draws(e)) return { left: box.left, top: box.top, right: box.right, bottom: box.bottom }
+      // The contents: the text's line boxes, and the boxes of descendants that draw something themselves. An unpainted
+      // wrapper contributes only what it holds, never its own box.
+      let left = Infinity
+      let top = Infinity
+      let right = -Infinity
+      let bottom = -Infinity
+      const add = (r: Box): void => {
+        if (r.width === 0 && r.height === 0) return
+        left = Math.min(left, r.left)
+        top = Math.min(top, r.top)
+        right = Math.max(right, r.right)
+        bottom = Math.max(bottom, r.bottom)
+      }
+      const walk = (n: Node_): void => {
+        for (const c of Array.from(n.childNodes)) {
+          if (c.nodeType === 3) {
+            if ((c.nodeValue ?? '').trim() === '') continue
+            if (c.parentElement !== null && styleOf(c.parentElement)['visibility'] === 'hidden') continue
+            const range = e.ownerDocument.createRange()
+            range.selectNode(c)
+            for (const r of Array.from(range.getClientRects())) add(r)
+          } else if (c.nodeType === 1) {
+            const style = styleOf(c)
+            if (style['display'] === 'none') continue
+            // A hidden element paints nothing itself, but a child may restore `visibility: visible`; a `display: contents`
+            // element has no box. Either way only what it holds counts, so its children are still walked.
+            if (style['visibility'] !== 'hidden' && style['display'] !== 'contents' && draws(c))
+              add(c.getBoundingClientRect())
+            else walk(c)
+          }
+        }
+      }
+      walk(e)
+      if (left === Infinity) return { left: box.left, top: box.top, right: box.right, bottom: box.bottom }
+      return { left, top, right, bottom }
+    },
+    boxOnly,
+    { timeout: 2000 },
+  )
+
 /** What an element shows, by its kind; `state` says the text is a state, to be matched whole. */
-export function shownOf(f: ElementFacts): { text: string; state: boolean } {
-  if (f.tag === 'textarea' || (f.tag === 'input' && TEXT_INPUTS.has(f.type))) return { text: f.value, state: false }
-  if (f.tag === 'select') return { text: f.selected.join(', '), state: false }
+export function shownOf(f: ElementFacts): { text: string; state: boolean; aria: AriaState | null } {
+  if (f.tag === 'textarea' || (f.tag === 'input' && TEXT_INPUTS.has(f.type)))
+    return { text: f.value, state: false, aria: null }
+  if (f.tag === 'select') return { text: f.selected.join(', '), state: false, aria: null }
   if (f.tag === 'input' && (f.type === 'checkbox' || f.type === 'radio'))
-    return { text: f.checked ? 'checked' : 'not checked', state: true }
-  return { text: f.text, state: false }
+    return { text: f.checked ? 'checked' : 'not checked', state: true, aria: null }
+  return { text: f.text, state: false, aria: ariaStateOf(f.aria) }
+}
+
+/**
+ * The state the page declares. Each family is answered by the nearest record (the element, its ancestors inside the control,
+ * then its descendants) that declares that family, so an attribute of another family never hides it. `aria-current` other
+ * than `false` or empty, and `aria-selected="true"`, are selected; an empty `aria-current` is false (WAI-ARIA: an empty
+ * value takes the default). An absent attribute is never a negative.
+ */
+export function ariaStateOf(records: readonly AriaAttrs[]): AriaState {
+  const out: AriaState = {}
+  const sel = records.find((a) => a.current !== null || a.selected !== null)
+  if (sel) {
+    const cur = sel.current !== null && sel.current !== '' && sel.current !== 'false'
+    out.selected = cur || sel.selected === 'true' ? 'selected' : 'not selected'
+  }
+  const pressed = records.find((a) => a.pressed !== null)?.pressed
+  if (pressed === 'true') out.pressed = 'pressed'
+  else if (pressed === 'false') out.pressed = 'not pressed'
+  else if (pressed === 'mixed') out.pressed = 'mixed'
+  const expanded = records.find((a) => a.expanded !== null)?.expanded
+  if (expanded === 'true') out.expanded = 'expanded'
+  else if (expanded === 'false') out.expanded = 'collapsed'
+  return out
 }
 
 type Ref = { getByRef(ref: string): ReturnType<PwPage['locator']> }
@@ -129,6 +295,31 @@ const settlingOf = (page: PwPage): Settling => ({
       }),
     ),
 })
+
+/** Runs in the page: the stylesheets the document uses, in its order, with `@import`s after their parent, and its origin. */
+const USES_SCRIPT = `(() => {
+  const uses = []
+  const media = (m) => { try { return matchMedia(m || 'all').matches } catch { return true } }
+  const imports = (sheet) => {
+    let rules
+    try { rules = sheet.cssRules } catch { return }
+    for (const r of rules) {
+      if (r.type !== CSSRule.IMPORT_RULE) continue
+      if (!media(r.media && r.media.mediaText)) continue
+      uses.push(new URL(r.href, sheet.href || document.baseURI).href)
+      if (r.styleSheet) imports(r.styleSheet)
+    }
+  }
+  for (const el of document.querySelectorAll('link[rel~="stylesheet"], style')) {
+    if (el.localName === 'style') { if (el.sheet && media(el.media)) imports(el.sheet); continue }
+    if (el.disabled || !media(el.media)) continue
+    // An alternate sheet is applied only once script enabled it; until then its sheet is disabled.
+    if (/(^|\\s)alternate(\\s|$)/i.test(el.rel) && el.sheet && el.sheet.disabled) continue
+    uses.push(el.href)
+    if (el.sheet) imports(el.sheet)
+  }
+  return { uses, origin: location.origin }
+})()`
 
 /**
  * The tab a `tab` step moves to: the newest page still open, the case's first one not counted. `pages` lists open pages in
@@ -209,6 +400,33 @@ function adapt(first: PwPage): Page {
     // Any frame of the first page (an iframe too) is the first page's, not a new tab's.
     if (owner !== first) inFlight.set(req, { url: req.url(), page: owner })
   })
+  const styles = styleRecorder<PwPage, object>()
+  context.on('request', (req) => {
+    if (req.resourceType() !== 'stylesheet') return
+    try {
+      const frame = req.frame()
+      const owner = frame.page()
+      if (frame !== owner.mainFrame()) return
+      styles.request(owner, req, req.url(), req.redirectedFrom())
+    } catch {
+      // A frame Playwright has not listed yet may throw: the answer can only be null, never a wrong name.
+    }
+  })
+  context.on('response', (res) => {
+    const req = res.request()
+    if (req.isNavigationRequest()) {
+      try {
+        const frame = req.frame()
+        const owner = frame.page()
+        if (frame === owner.mainFrame() && replacesDocument(res.status(), res.headers())) styles.navigated(owner)
+      } catch {
+        // See above.
+      }
+      return
+    }
+    styles.response(req, res.status(), res.headers()['content-type'], res.headers()['location'])
+  })
+  context.on('requestfailed', (req) => styles.failed(req))
   context.on('requestfinished', (req) => inFlight.delete(req))
   context.on('requestfailed', (req) => inFlight.delete(req))
   const locate = (ref: string) => (page as unknown as Ref).getByRef(ref)
@@ -240,6 +458,18 @@ function adapt(first: PwPage): Page {
           settle(settlingOf(page)).pipe(Effect.map((note) => ({ note, status: response?.status() ?? null }))),
         ),
       ),
+    unstyled: () =>
+      Effect.gen(function* () {
+        const at = page
+        const doc = styles.document(at)
+        const read = yield* pw(() => at.evaluate<{ uses: string[]; origin: string }>(USES_SCRIPT))
+        if (styles.document(at) !== doc) {
+          return yield* Effect.fail(
+            new PageError({ message: 'the page navigated while its stylesheets were being read' }),
+          )
+        }
+        return unstyledOf(styles.requests(at), read.uses, read.origin)
+      }),
     setViewport: (width, height) => pw(() => page.setViewportSize({ width, height })),
     snapshot: () => pw(() => page.ariaSnapshot({ mode: 'ai' } as never)),
     url: () => page.url(),
@@ -249,9 +479,17 @@ function adapt(first: PwPage): Page {
         const loc = locate(ref)
         const facts = yield* pw(() => elementFacts(loc))
         const href = yield* pw(() => loc.getAttribute('href', { timeout: 2000 })).pipe(Effect.orElseSucceed(() => null))
-        const { text, state } = shownOf(facts)
-        return { text: norm(text), href: href ?? '', state }
+        const { text, state, aria } = shownOf(facts)
+        return { text: norm(text), href: href ?? '', state, aria }
       }),
+    seen: (ref, box) => pw(() => seenOf(locate(ref), box === true)),
+    // `clientWidth` leaves out the scrollbar, where `innerWidth` includes it: a long page's right-hand space is not off by it.
+    window: () =>
+      pw(() =>
+        page.evaluate<{ width: number; height: number }>(
+          '({ width: document.documentElement.clientWidth, height: document.documentElement.clientHeight })',
+        ),
+      ),
     act: (ref, action, value) =>
       Effect.gen(function* () {
         if (action === 'tab') {
@@ -293,6 +531,64 @@ function adapt(first: PwPage): Page {
         return yield* settle(settlingOf(page))
       }),
     screenshot: () => pw(() => page.screenshot()).pipe(Effect.map((b) => new Uint8Array(b))),
+    picture: (targets, opts) =>
+      Effect.gen(function* () {
+        // Handles go to the page as arguments; the scripts are typed by the DOM they read, so the call is untyped here.
+        const run = <R>(fn: unknown, arg: unknown): Effect.Effect<R, PageError> =>
+          pw(() => (page.evaluate as unknown as (f: unknown, a: unknown) => Promise<R>).call(page, fn, arg))
+        // A ref that has gone answers quickly with no handle, not after Playwright's default locator timeout.
+        const handles = yield* Effect.forEach(targets, (t) =>
+          pw(() => locate(t.ref).elementHandle({ timeout: 1000 })).pipe(Effect.orElseSucceed(() => null)),
+        )
+        const present = handles.flatMap((h, i) => (h === null ? [] : [{ h, i }]))
+        const taken = Effect.gen(function* () {
+          const placed = yield* run<Placed>(
+            PREPARE,
+            present.map((p) => p.h),
+          )
+          const inWindow = placed.fits
+          const offset = inWindow ? { x: 0, y: 0 } : { x: placed.scrollX, y: placed.scrollY }
+          const measured: (Rect | null)[] = targets.map(() => null)
+          for (const { h, i } of present) {
+            const seen = yield* pw(() => seenOf(locate(targets[i]!.ref), targets[i]!.box === true)).pipe(
+              Effect.orElseSucceed((): Seen => ({ hidden: true })),
+            )
+            if ('hidden' in seen) continue
+            const clip = yield* run<Rect | null>(CLIP, { el: h, inWindow }).pipe(Effect.orElseSucceed(() => null))
+            if (clip === null) continue
+            const r = {
+              left: Math.max(seen.left, clip.left),
+              top: Math.max(seen.top, clip.top),
+              right: Math.min(seen.right, clip.right),
+              bottom: Math.min(seen.bottom, clip.bottom),
+            }
+            if (r.left >= r.right || r.top >= r.bottom) continue
+            measured[i] = r
+          }
+          const png = new Uint8Array(yield* pw(() => page.screenshot({ fullPage: !inWindow })))
+          // The picture's own size, from its header: `clientWidth` leaves out a scrollbar the picture has.
+          const header = new DataView(png.buffer, png.byteOffset, png.byteLength)
+          const width = header.getUint32(16) / placed.ratio
+          const height = header.getUint32(20) / placed.ratio
+          const size = { width, height }
+          const view = {
+            left: 0,
+            top: 0,
+            right: placed.width,
+            bottom: placed.height,
+          }
+          return {
+            png,
+            width,
+            height,
+            window: placeIn(view, offset, size) ?? view,
+            boxes: measured.map((r) => (r === null ? null : placeIn(r, offset, size))),
+          }
+        })
+        return yield* taken.pipe(
+          Effect.ensuring(pw(() => page.evaluate(opts?.restore === false ? FORGET : RESTORE)).pipe(Effect.ignore)),
+        )
+      }),
     // The case's own context: the next case's starts empty.
     addCookies: (cookies) => pw(() => page.context().addCookies(cookies.map((c) => ({ ...c })))),
   }

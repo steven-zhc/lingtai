@@ -1,0 +1,85 @@
+{
+  "uuid": "seed-uc3",
+  "historyId": "seed-uc3",
+  "name": "A removed book leaves the list",
+  "fullName": "cases/books.uc: A removed book leaves the list",
+  "status": "failed",
+  "stage": "finished",
+  "start": 2000,
+  "stop": 2900,
+  "statusDetails": {
+    "message": "the seed did not take: the books table has no row \"Dune\""
+  },
+  "labels": [
+    {
+      "name": "suite",
+      "value": "cases/books.uc"
+    }
+  ],
+  "links": [],
+  "parameters": [
+    {
+      "name": "line",
+      "value": "20"
+    }
+  ],
+  "steps": [
+    {
+      "name": "given: a book named \"Dune\" exists",
+      "status": "failed",
+      "stage": "finished",
+      "start": 2100,
+      "stop": 2150,
+      "statusDetails": {
+        "message": "the seed did not take: the books table has no row \"Dune\""
+      },
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "given-blank-attachment.png",
+          "type": "image/png"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "21"
+        }
+      ]
+    },
+    {
+      "name": "do: remove \"Dune\"",
+      "status": "skipped",
+      "stage": "finished",
+      "start": 2200,
+      "stop": 2250,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "22"
+        }
+      ]
+    },
+    {
+      "name": "check: the list has no \"Dune\"",
+      "status": "skipped",
+      "stage": "finished",
+      "start": 2300,
+      "stop": 2350,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "23"
+        }
+      ]
+    }
+  ],
+  "attachments": []
+}

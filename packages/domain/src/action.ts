@@ -38,7 +38,7 @@ export const AcceptanceNotPassed = z.object({
   /** The `verify.environments` name it ran in: a ticket may carry several `verify` actions, one flag each. */
   environment: z.string(),
   /** `no-script` is the word a row written before #1715 carries for `no-cases`: read, never written. */
-  why: z.enum(['red', 'no-cases', 'no-script', 'blocked', 'verification-path']),
+  why: z.enum(['red', 'no-cases', 'no-script', 'blocked', 'verification-path', 'untested']),
   /** Absent on a row written before #1715, which called it `scriptPath`. */
   casesPath: z.string().optional(),
   reason: z.string().nullable(),
@@ -52,8 +52,14 @@ export const AcceptanceNotPassed = z.object({
       screenshot: z.string().nullable(),
       /** The lines of it a judge read as the tooling's and the attempt went on with (#1826); absent on a row written before it. */
       blocked: z.array(BlockedLine).optional(),
+      /** The steps that could not be tested, with the reason (#2005); absent on a row written before it. */
+      untested: z
+        .array(z.object({ line: z.number().int().nonnegative(), step: z.string(), reason: z.string() }))
+        .optional(),
     }),
   ),
+  /** Every `check:` of the run was not tested (#2005); absent on a row written before it. */
+  nothingTested: z.literal(true).optional(),
 })
 export type AcceptanceNotPassed = z.infer<typeof AcceptanceNotPassed>
 

@@ -56,6 +56,18 @@ describe('redoParagraph with an unreadable outcome (#1398)', () => {
       ),
     ).toBe(true)
   })
+  it('a redo of a refused redo carries exactly one paragraph (#1965)', () => {
+    const refused = (u: string) => redoParagraph({ ...note, unread: u, refused: '`findings` is required' })
+    const first = withRedoParagraph('brief', refused('one'))
+    const second = withRedoParagraph(first, refused('two'))
+    expect(second).toBe(`${refused('two')}\n\nbrief`)
+    expect(withRedoParagraph(first, redoParagraph({ ...note, unread: 'x' }))).toBe(
+      `${redoParagraph({ ...note, unread: 'x' })}\n\nbrief`,
+    )
+    expect(withRedoParagraph(withRedoParagraph('brief', redoParagraph({ ...note, unread: 'x' })), refused('y'))).toBe(
+      `${refused('y')}\n\nbrief`,
+    )
+  })
   it('replaces a recorded brief that opens with the paragraph with exactly one', () => {
     const first = withRedoParagraph('brief', redoParagraph({ ...note, unread: 'one' }))
     const second = withRedoParagraph(first, redoParagraph({ ...note, unread: 'two' }))

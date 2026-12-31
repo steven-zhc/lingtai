@@ -64,7 +64,11 @@ export const ticketPanelPath = (t: TicketTarget, panel: 'whole' | 'events'): str
 /** Absolute, because a relative `attempt/N` resolves to `…/attempt/attempt/N` from inside an attempt's tab. */
 export const attemptTabPath = (t: TicketTarget, attempt: number): string => `${ticketPath(t)}/attempt/${attempt}`
 
-export const tabPath = (t: TicketTarget, key: TabKey): string => attemptTabPath(t, key.attempt)
+/** The ticket's Use cases view (#1961): the stepper's first chip, and the build row's link. */
+export const useCasesPath = (t: TicketTarget): string => `${ticketPath(t)}/use-cases`
+
+export const tabPath = (t: TicketTarget, key: TabKey): string =>
+  'attempt' in key ? attemptTabPath(t, key.attempt) : useCasesPath(t)
 
 /** A project's home, or all projects' (`/`) for `undefined`. */
 export const homePath = (project: string | undefined): string =>

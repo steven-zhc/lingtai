@@ -37,6 +37,27 @@ export interface TicketFileLinks {
   readonly cases: boolean
 }
 
+/** What the landed ticket's record is written from; a part that could not be read is `null`. */
+export interface TicketFileAbout {
+  readonly title: string | null
+  readonly body: string | null
+  readonly design: string | null
+  readonly stat: string | null
+}
+
+/** The whole text the record's model is handed. */
+export const ticketFilePrompt = (about: TicketFileAbout): string =>
+  [
+    'You write the record of one landed ticket. Answer only with JSON of the shape {"summary": string, "domain": string[]}.',
+    '`summary`: one or two sentences — what changed and the decision taken. `domain`: a short list of the domain objects the change touched, by name.',
+    'Read nothing and run nothing: everything you need is below.',
+    '',
+    `# Title\n${about.title ?? '(none)'}`,
+    `# Body\n${about.body ?? '(none)'}`,
+    `# Design note\n${about.design ?? '(there is no note)'}`,
+    `# Diff stat\n${about.stat ?? '(unreadable)'}`,
+  ].join('\n')
+
 /** The model's answer read: an object under the schema's keys and nothing else, else why not. */
 export function parseTicketFileAnswer(text: string | null, structured: unknown): TicketFileAnswer {
   let value: unknown = structured

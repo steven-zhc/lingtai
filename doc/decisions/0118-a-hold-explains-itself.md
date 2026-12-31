@@ -387,11 +387,22 @@ which kind a wait was got inferred again in each place that needed it, from
      numbered chip per attempt coloured by its outcome. More than nine
      attempts fold the oldest into one *earlier* control. With one attempt
      the bar is one line with no arrows and no chips; with none, the left
-     column is the state's panel alone. The attempt that opens is the one the
-     panel above points at (`deciding`), else the newest. Each attempt is
-     addressed by the URL, so a link opens it and the stepper works without
-     JavaScript. There is no Ticket tab and no Sandbox tab: the ticket is the
-     right column's, and an attempt's sandbox is part of its recipe.
+     column is the state's panel alone. Each attempt is addressed by the URL,
+     so a link opens it and the stepper works without JavaScript. There is no
+     Ticket tab and no Sandbox tab: the ticket is the right column's, and an
+     attempt's sandbox is part of its recipe.
+   - **The stepper's first chip is *Use cases*,** present only where an
+     attempt has acceptance results, and it is a chip in the same bar, never a
+     row of tabs. It shows the use cases of the newest attempt that has
+     results, each as its steps in order with each page step's screenshot as a
+     thumbnail that opens large; a step that seeds data is a label, never a
+     picture, because it never touches the page. It is addressed by its own
+     URL (`/use-cases`) and, like an attempt, is the only thing the left
+     column sends when chosen.
+   - **What opens.** While the ticket waits on a person, the attempt the panel
+     above points at (`deciding`). Otherwise *Use cases* where there are
+     results, because a person reading a ticket asks what it does on the page
+     before how it got there; else the newest attempt.
      - **An attempt is always in the same order, under the stepper:** one
        line of what it was (its outcome and the step it reached, turns, time,
        cost, the size of its diff, base → head and branch, and why it exists
@@ -404,9 +415,9 @@ which kind a wait was got inferred again in each place that needed it, from
        done and the recommendation, whole); then **this attempt's record**,
        one row of **Changes**, **Prompt**, **Recipe** (with the sandbox it
        ran in), **Run log** and **Events**, none open until chosen.
-     - **Only the chosen attempt is sent**, and a record entry is read when
-       it is opened, so what the page costs grows with one attempt, not with
-       how many there were.
+     - **Only what the stepper chose is sent** — one attempt, or the use
+       cases — and a record entry is read when it is opened, so what the page
+       costs grows with one attempt, not with how many there were.
      - **Nothing is shown twice.** Each attempt's facts are under the stepper
        only, the ticket's in the right column only, and an event is shown as
        its sentence, with its type and fields one click further, never the

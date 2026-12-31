@@ -60,7 +60,9 @@ in the source.
 4. **A step may be omitted from the file; the resolved recipe has all ten.** An
    absent step resolves to `[]`, and the board, `lingtai doctor` and
    `lingtai add` draw all ten. An empty step is shown as skipped, never left
-   out.
+   out. Decided and not built: a recipe's `verify:` block puts acceptance's three
+   plugins at `design`, `implement` and `build`, and the resolved recipe shows them
+   as added by it ([0134](0134-cases-are-built-from-a-list-of-abilities.md) §3).
 
 5. **Each setting has one home, on the step it bounds or uses.** Values flow from
    that home to whatever else needs them; they are never declared twice.

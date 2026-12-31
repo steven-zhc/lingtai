@@ -52,7 +52,10 @@ The row's objects:
 of two segments, reported and estimated, written as two figures
 (*$26.15 + ~$22.03 of $200*, unknown said and never $0, the whole sentence on
 hover); on `/`, how many landed, as plain text; the projections' currency in
-faint type; and the home, last. **It carries no links.** `/landed` is reached
+faint type; one tip about the page, in the middle (#1992); and the home, last.
+**The tip never moves by itself**: it is picked after mount, so the server draws
+none, and again only when the path changes, so a data refresh or an append keeps
+it; it is hidden under 1000 pixels so it cannot wrap the footer. **It carries no links.** `/landed` is reached
 from the Landed column's count on the board, the report from the bar, a card
 from its title, a repository's recipe from its row in the filter. Spend is a
 part of `/report`, and the recipe's pass limits are on the recipe page.

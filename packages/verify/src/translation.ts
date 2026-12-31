@@ -9,7 +9,16 @@ import { createHash, randomUUID } from 'node:crypto'
 
 import { Effect } from 'effect'
 
-import { type SentenceUseCase, type Parsed, type Step, type UseCase, parseSentences, parseStep } from './cases.ts'
+import {
+  ALIGN_FORM,
+  SPACE_FORM,
+  type SentenceUseCase,
+  type Parsed,
+  type Step,
+  type UseCase,
+  parseSentences,
+  parseStep,
+} from './cases.ts'
 import { type JsonSchema, type Model, UPLOAD_REFUSAL, actionList } from './ports.ts'
 
 export const STEPS_FILE = 'cases.steps.json'
@@ -456,6 +465,31 @@ const sentenceCarries = (sentence: string, word: string): boolean => {
 }
 
 /**
+ * Words that mean a position or a drawn shape, outside quotes (#1985). A closed list on purpose: bare "edge" and bare
+ * "line" are never on it, since "the line of "Upcoming Copy"" is a row of text and a good check.
+ */
+const POSITION_WORDS: readonly RegExp[] = [
+  /\d\s*(?:px|pixels?)\b/i,
+  /\b(?:left|right|top|bottom)\s+edges?\b/i,
+  /\bborders?\b/i,
+  /\bhorizontal\s+rules?\b/i,
+  /\bcomputed\b/i,
+  /\b(?:aligned|lines\s+up|margin|padding)\b/i,
+]
+const PIXELS = POSITION_WORDS[0]!
+const outOfQuotes = (text: string) => text.replace(/"[^"]*"|\u201c[^\u201d]*\u201d|`[^`]*`/g, ' ')
+
+const POSITION_REASON = `where something sits is read by code, never as text: write \`${ALIGN_FORM}\` or \`${SPACE_FORM}\`; a drawn line or box is a look: question; an exact pixel amount or font size is not a case, so leave it out`
+
+/** A `check:` that reads a position as text, or a `look:` that asks for an exact pixel amount; otherwise `null`. */
+function positionAsText(step: Step): string | null {
+  if (step.kind === 'look') return PIXELS.test(outOfQuotes(step.question)) ? POSITION_REASON : null
+  if (step.kind !== 'check') return null
+  const read = outOfQuotes(step.quoted ? step.description : `${step.description} ${step.expected}`)
+  return POSITION_WORDS.some((w) => w.test(read)) ? POSITION_REASON : null
+}
+
+/**
  * Why a translated line is not accepted, or `null`: it parses, and it leaves the comparison to code. A yes/no expected
  * value is the model comparing, unless the sentence itself carries that word as the page's literal text.
  */
@@ -465,6 +499,8 @@ function badTranslation(line: number, text: string, sentence: string | undefined
   const parsed = parseStep(line, m[1]!, m[2]!.trim())
   if (!('step' in parsed)) return parsed.reason
   const step = parsed.step
+  const placed = positionAsText(step)
+  if (placed !== null) return placed
   if (step.kind === 'check' && step.op !== 'count =' && /^(yes|no)$/i.test(step.expected)) {
     if (sentence !== undefined && sentenceCarries(sentence, step.expected)) return null
     return `the expected value is a yes/no, which makes the model the comparer: name what to read, and compare it with contains, does not contain or =`
@@ -486,15 +522,18 @@ export const CASE_WRITING_RULES = `Write each check as a sentence, by these rule
   value its \`given:\` lines chose (a title, an imprint, a name) and compare them with each other: "the line containing "A"
   comes before the line containing "B"" (a sentence about order may become a \`look:\`). Never a count of the whole list, nor a
   row by its position in it, unless the ticket asks for that.
+- Where something sits is what it lines up with, never a number of pixels: write "the title and the logo line up on the left", never "the left edge of the title = the left edge of the logo" or "16 pixels from the left edge". A ticket that gives only a number: name what the thing lines up with if the ticket or the use case says so, else say the space is the same on both sides if the ticket gives both, else leave the number out.
 - One thing per sentence: one subject and one expected value, so two things are two sentences.
 - An expected value is copied word for word from the ticket's own quoted text or use-case wording, with its case and
   punctuation. You never see the page, so never paraphrase ("waiting on a person" for "waiting on you"). Where the ticket gives
-  no exact words, check a fragment it does quote, a count of the case's own rows, or ask a question about how it looks.`
+  no exact words, check a fragment it does quote, a count of the case's own rows, or ask a question about how it looks (never about where something sits: name what it lines up with).`
 
 export const RULES = `A step is one of these forms:
 - \`do: open /path\` or \`do: open /path at <W>×<H>\`: navigate to a path on the application.
 - \`do: <instruction>\`: ONE action on ONE element of the page (${actionList()}, choosing an option). ${UPLOAD_REFUSAL}
 - \`check: <description> <op> <expected>\`: \`<op>\` is \`=\`, \`!=\`, \`contains\`, \`does not contain\`, \`matches\` or \`count =\`.
+- \`check: align <edge> of <A> and <B>\`: two elements share an edge; \`<edge>\` is \`left\`, \`right\`, \`top\`, \`bottom\`, \`center\` (left to right) or \`middle\` (top to bottom). Code reads where each is, to 1 pixel.
+- \`check: same space left and right of <A> in <B>\` (or \`above and below\`): \`<A>\` has the same space on both sides inside \`<B>\`, an element or \`the window\`.
 - \`look: <question>\`: a question about how the page looks, answered yes or no from a screenshot.
 
 Rules:
@@ -506,7 +545,11 @@ Rules:
   \`matches\` or \`count =\` name a thing on the page instead. The address is a subject only when the sentence names it (the address, the URL).
 - A ticked or unticked checkbox or radio button is read as \`checked\` or \`not checked\`: "the remember-me box is ticked" is
   \`check: the remember-me box = checked\`.
-- A sentence about how the page LOOKS (colour, layout, whether something is muted) is a \`look:\`. A use case made only of
+- A tab, chip, button or option that is selected, pressed or expanded is read from the page's own state, as one of
+  \`selected\`, \`not selected\`, \`pressed\`, \`not pressed\`, \`expanded\` or \`collapsed\`: "the first chip is selected" is
+  \`check: the first chip = selected\`. A state word the sentence quotes is text on the page and is written quoted.
+- A sentence about where something sits: "starts where X starts" is \`check: align left of <A> and <B>\`; "N px on both sides", or the same space on the left and the right, is \`check: same space left and right of <A> in the window\`. A single number with nothing to line up with is refused: say in \`why\` to name what it lines up with, or leave the number out.
+- A sentence about how the page LOOKS (colour, muted, bold, a drawn line or box) is a \`look:\`. A use case made only of
   \`look:\` steps is fine.
 - A sentence that says several things joined by "and" is split into one step per assertion, and each part may be any form:
   "the line is not red and does not say Overdue" is a \`look:\` ("is the line not red?": YES passes, so the question asserts what the sentence says) and a
@@ -626,6 +669,7 @@ export function unanchoredNegatives(useCases: readonly UseCase[]): { line: numbe
         anchored = false
         since = `the open of ${st.path} (line ${st.line})`
       } else if (st.kind === 'untranslated') anchored = true
+      else if (st.kind === 'align' || st.kind === 'space') anchored = true
       else if (st.kind === 'style') {
         if (st.op !== '!=') anchored = true
       } else if (st.kind === 'check') {

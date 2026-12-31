@@ -192,5 +192,14 @@ export {
 export { runtimesOf } from './runtimes-of.ts'
 export * from './pr.ts'
 export { buildAt, type BuildAtOptions } from './pr-build.ts'
-export { joinedSinceSummary, parseSummary, type PrSummarizer } from './pr-summary.ts'
+export {
+  joinedSinceSummary,
+  parseSummary,
+  prSummaryPrompt,
+  type PrSummarizer,
+  type PrSummaryPromptInput,
+  type PrSummaryRead,
+  type PrSummaryTicket,
+} from './pr-summary.ts'
 export { type PassSandbox, type SandboxService, decidePassSandbox } from './sandbox-decision.ts'
+export { ticketFilePrompt, type TicketFileAbout } from './ticket-file.ts'

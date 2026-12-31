@@ -7,6 +7,7 @@ import { TimingMeta } from '@/lib/timing-meta'
 import { AttemptTab } from '../../../../attempt-tab.tsx'
 import { TabFailed } from '../../../../tab-failed.tsx'
 import { loadDefaultTab } from '../../../../tab-view.ts'
+import { UseCasesView } from '../../../../use-cases-view.tsx'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,7 +35,9 @@ export default async function TaskDefaultTab({
       <TimingMeta timings={timings} />
       {read.status === 'failed' ? (
         <TabFailed what="this tab" />
-      ) : read.detail.kind === 'none' ? null : (
+      ) : read.detail.kind === 'none' ? null : read.detail.kind === 'use-cases' ? (
+        <UseCasesView detail={read.detail.detail} />
+      ) : (
         <AttemptTab key={read.detail.detail.run.runId} detail={read.detail.detail} recipeOpen={recipeOpen} />
       )}
     </>

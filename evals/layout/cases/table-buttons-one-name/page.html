@@ -1,0 +1,49 @@
+<!doctype html><title>Report</title>
+<style>
+/* the report's ticket table, as apps/board/src/app/report/panels.tsx (TopPanel) draws it inside grid.tsx's Panel, with globals.css's rules for them (light palette, system fonts) */
+:root{--fs-xs:11px;--fs-sm:12px;--fs-md:13.5px;--fs-xl:20px;--radius:3px;--ground:#f1f4f4;--surface:#fff;--ink:#0f181c;--ink-2:#3a4a50;--muted:#5e6e74;--rule:#d8e0e1;--rule-2:#c3cfd1;--accent-ink:#075056;--accent-soft:#dcecec;--sans:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:var(--fs-md)/1.5 var(--sans)}
+a,a:visited{color:var(--accent-ink);text-decoration:underline}
+.rp-seg a,.rp-table td.t a{text-decoration:none}
+.sec-h{font-family:var(--sans);font-size:var(--fs-xs);font-weight:600;letter-spacing:.08em;color:var(--muted)}
+.rp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:16px}
+.rp-panel{background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:12px 14px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.rp-panel.wide{grid-column:1 / -1}
+.rp-panel h2{margin:0}
+.rp-panel .sub{color:var(--muted);font-size:var(--fs-sm);margin:-4px 0 0}
+.rp-tablewrap{overflow-x:auto}
+.rp-table{border-collapse:collapse;width:100%;font-size:var(--fs-sm)}
+.rp-table th,.rp-table td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--rule);vertical-align:top}
+.rp-table th{color:var(--muted);font-weight:500;font-size:var(--fs-xs);font-family:var(--mono);white-space:nowrap}
+.rp-table .num{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:var(--fs-sm)}
+.rp-table td.t{max-width:380px}
+.rp-table td.t .why{color:var(--muted);font-size:var(--fs-sm)}
+.rp-table td.t a{color:var(--ink)}
+.rp-panel button.sa{display:block;width:201px;height:24px;padding:0;border:1px solid var(--rule-2);background:var(--surface);font:inherit;font-size:var(--fs-sm);overflow:hidden}
+.rp-seg{display:inline-flex;align-self:flex-start;border:1px solid var(--rule);border-radius:var(--radius);overflow:hidden;font-size:var(--fs-sm)}
+.rp-seg a{padding:4px 11px;color:var(--ink-2)}
+.rp-seg a+a{border-left:1px solid var(--rule)}
+.rp-seg a.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.rp-more{margin-top:2px;font-size:var(--fs-xs);color:var(--muted)}
+.rp-more .why{margin-left:1rem}
+/* fixed sizes, so the right edges do not depend on a font: each heading is 201px wide, each "Show all" button is 24px tall and 201px wide, the second 209px */
+.rp-panel h2.sec-h{width:201px;height:24px;line-height:24px;overflow:hidden;background:#ddd}
+.rp-seg a.on{background:var(--accent-soft)}
+</style>
+<section class="rp-grid">
+<div class="rp-panel wide"><h2 class="sec-h">Tickets that took the most work</h2><button type="button" class="sa">Show all</button><p class="sub">most fix rounds or most spend</p>
+<nav class="rp-seg" aria-label="order"><a href="#" class="on">most fix rounds</a><a href="#">most spend</a></nav>
+<div class="rp-tablewrap"><table class="rp-table"><thead><tr><th>ticket</th><th>type</th><th class="num">fix rounds</th><th class="num">attempts</th><th class="num">cost</th><th>outcome</th></tr></thead><tbody>
+<tr><td class="t"><a href="#">#41</a><div class="why">Add retry to the importer</div><details class="rp-more"><summary>2 more lines — where the money went and each wait</summary><div class="why">build 60% · review 40%</div><div class="why">waited for a person · triage: no cause · resumed</div></details></td><td>feature</td><td class="num">4</td><td class="num">3</td><td class="num">$6.10</td><td>landed</td></tr>
+<tr><td class="t"><a href="#">#37</a><div class="why">Fix the sample parser on empty input</div></td><td>bug</td><td class="num">3</td><td class="num">2</td><td class="num">$2.40</td><td>landed</td></tr>
+<tr><td class="t"><a href="#">#52</a><div class="why">Document the example settings</div></td><td>documentation</td><td class="num">1</td><td class="num">1</td><td class="num">$0.90</td><td>landed</td></tr>
+</tbody></table></div></div>
+<div class="rp-panel wide"><h2 class="sec-h">Tickets in the earlier window</h2><button type="button" class="sa" style="width:209px">Show all</button><p class="sub">most fix rounds or most spend</p>
+<nav class="rp-seg" aria-label="order"><a href="#">most fix rounds</a><a href="#" class="on">most spend</a></nav>
+<div class="rp-tablewrap"><table class="rp-table"><thead><tr><th>ticket</th><th>type</th><th class="num">fix rounds</th><th class="num">attempts</th><th class="num">cost</th><th>outcome</th></tr></thead><tbody>
+<tr><td class="t"><a href="#">#29</a><div class="why">Rename the sample config keys</div></td><td>tech-debt</td><td class="num">2</td><td class="num">2</td><td class="num">$3.75</td><td>landed</td></tr>
+<tr><td class="t"><a href="#">#33</a><div class="why">Show the sample total on the summary</div></td><td>feature</td><td class="num">2</td><td class="num">1</td><td class="num">$2.05</td><td>landed</td></tr>
+<tr><td class="t"><a href="#">#25</a><div class="why">Handle a missing field in the sample file</div></td><td>bug</td><td class="num">1</td><td class="num">1</td><td class="num">$1.20</td><td>landed</td></tr>
+</tbody></table></div></div>
+</section>

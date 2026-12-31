@@ -22,6 +22,7 @@ import { parseCookies } from './cookies.ts'
 import { expand } from './placeholders.ts'
 import {
   INVOCATION,
+  type GivenRan,
   type Cookie,
   type JsonSchema,
   type Model,
@@ -177,7 +178,16 @@ const asParams = (
   return { params }
 }
 
-const paramsPrompt = (chain: readonly SeedEntry[], sentence: string): string =>
+/**
+ * The params call's whole prompt. `refused` is why the last answer was refused, when this is the ask-again: the text is
+ * then the first prompt and one more paragraph, and what an eval grades is the first (no `refused`).
+ */
+export const paramsPrompt = (
+  chain: readonly SeedEntry[],
+  sentence: string,
+  refused?: string,
+  before: readonly GivenRan[] = [],
+): string =>
   [
     `You choose the params for a chain of seeds, from one sentence. A seed is instructions for making one kind of state; the seeds are listed parents first and each is run in that order with the params you choose here.`,
     `Answer with an object keyed by seed name, each an object of the params that seed declares, every value a string.`,
@@ -193,7 +203,24 @@ const paramsPrompt = (chain: readonly SeedEntry[], sentence: string): string =>
       const groups = s.oneOf.map((g) => `  One of: ${g.join(', ')}`)
       return `Seed: ${s.name} — ${s.description}\n${params.length === 0 ? '  (no params)' : `  Params:\n${[...params, ...groups].join('\n')}`}`
     }),
+    ...(before.length === 0
+      ? []
+      : [
+          [
+            `These given lines of the same use case ran before this one:`,
+            ...before.map(
+              (b) =>
+                `- ${b.seed} — ${b.sentence}\n${Object.entries(b.params)
+                  .map(([seed, p]) => `  ${seed}: ${paramsText(p)}`)
+                  .join('\n')}`,
+            ),
+            `A seed of this chain that one of them made keeps the params it was made with, unless the sentence asks for another one.`,
+          ].join('\n'),
+        ]),
     `The sentence: ${sentence}`,
+    ...(refused === undefined
+      ? []
+      : [`Your last answer was refused: ${refused}. Answer again, setting at most one param of each one-of group.`]),
   ].join('\n\n')
 
 /** The `Seed` port over a model and a shell. Its `n` is how many lines it has been asked to run. */
@@ -223,7 +250,7 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
     return loaded
   })
 
-  return (name: string, sentence: string) =>
+  return (name: string, sentence: string, before: readonly GivenRan[] = []) =>
     Effect.gen(function* () {
       const n = (lines += 1)
       const invocation = `${portId}-${n}`
@@ -256,6 +283,7 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
       const read = yield* load
       deps.log(`\n=== given: ${name} ${expand(sentence, deps.vars)}\n${INVOCATION}${invocation}\n`)
       if (deps.tcp) deps.log(`${TCP_SENTENCE}\n`)
+      for (const b of before) deps.log(`before: ${b.seed} (${Object.keys(b.params).join(', ')})\n`)
       if ('failed' in read) return yield* refuse(`the seeds could not be read: ${read.failed}`)
       const named = read.seeds.find((s) => s.name === name)
       if (named === undefined) {
@@ -275,19 +303,21 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
       // One call chooses every seed's params.
       if (deps.signal.aborted) return yield* refuse('interrupted')
       if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
-      const basePrompt = paramsPrompt(chain, expand(sentence, deps.vars))
+      const expanded = expand(sentence, deps.vars)
       // An answer that sets two of a one-of is asked for again once, told which: the schema permits it, so the
-      // model's own schema retry never sees it.
-      let again = ''
+      // model's own schema retry never sees it. An answer that did not fit ends the call and is asked again
+      // unchanged, within the same two attempts.
+      let refused: string | undefined
       let checked: ReturnType<typeof asParams>
       for (let attempt = 1; ; attempt++) {
         const t0 = now()
         const chosen = yield* deps.model.ask({
-          prompt: again === '' ? basePrompt : `${basePrompt}\n\n${again}`,
+          prompt: paramsPrompt(chain, expanded, refused, before),
           schema: paramsSchema(chain),
           model: deps.seedModel,
           signal: deps.signal,
           callId: `verify:${deps.runStamp}:seed:${n}${attempt === 1 ? '' : `:${attempt}`}:params`,
+          misfit: 'end',
         })
         yield* deps.spent({
           costUsd: chosen.costUsd,
@@ -302,6 +332,7 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
         )
         if (deps.signal.aborted) return yield* refuse('interrupted')
         if (chosen.answer === null) {
+          if (chosen.misfit === true && attempt < 2 && now() < deadline) continue
           return yield* didNotTake(
             `the model did not choose the params${chosen.failure === null ? '' : `: ${chosen.failure}`}`,
           )
@@ -309,7 +340,7 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
         checked = asParams(chosen.answer, chain)
         if ('why' in checked) {
           if ('conflict' in checked && attempt < 2 && now() < deadline) {
-            again = `Your last answer was refused: ${checked.why}. Answer again, setting at most one param of each one-of group.`
+            refused = checked.why
             continue
           }
           return yield* didNotTake(
@@ -448,6 +479,11 @@ const lineOver = (deps: SeedLoopDeps, proof: boolean) => {
         deps.report?.({ kind: 'took', seed: lowest.name })
       }
       return {
+        ran: {
+          seed: name,
+          sentence: expanded,
+          params: Object.fromEntries(chain.map((s) => [s.name, paramsOf(s)])),
+        },
         note: deps.tcp ? TCP_SENTENCE : null,
         cookies,
         takenWhen:

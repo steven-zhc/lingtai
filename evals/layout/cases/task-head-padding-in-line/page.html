@@ -1,0 +1,24 @@
+<!doctype html><title>Task</title>
+<style>
+/* the task page's head, as apps/board/src/app/object-title.tsx draws it (the `lead` form), with globals.css's rules for it (light palette, system fonts) */
+:root{--fs-2xs:10px;--fs-sm:12px;--fs-md:13.5px;--fs-xl:20px;--ground:#f1f4f4;--surface:#fff;--ink:#0f181c;--muted:#5e6e74;--rule:#d8e0e1;--accent:#0b6a70;--accent-ink:#075056;--sans:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:var(--fs-md)/1.5 var(--sans)}
+.ot{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;min-width:0;margin:0 0 12px;--ot-colour:var(--muted);--ot-text:var(--surface)}
+.ot--accent{--ot-colour:var(--accent)}
+.ot-title{margin:0;min-width:0;flex:1 1 18rem;font-family:var(--sans);font-size:var(--fs-xl);font-weight:700;line-height:1.3;color:var(--ink);overflow-wrap:anywhere;text-wrap:pretty}
+.ot .sstate{color:var(--ot-colour)}
+.ot-meta{flex:1 0 100%;margin:0;font-family:var(--mono);font-size:var(--fs-2xs);color:var(--muted);font-variant-numeric:tabular-nums}
+.ot-meta a{color:var(--accent-ink)}
+.pagefacts{margin:0 0 12px;font-family:var(--mono);font-size:var(--fs-2xs);color:var(--muted)}
+.wrap{padding:16px}
+.row{padding:6px 0;border-top:1px solid var(--rule);font-size:var(--fs-sm)}
+/* the heading is padded 24px, and its text starts at 40px, where the status icon does; the icon is placed, not flowed */
+.ot-title{padding-left:24px}
+.ico{position:absolute;left:40px;top:96px;width:16px;height:16px;display:block}
+</style>
+<div class="wrap"><p class="pagefacts">recipe 3f9a1c2 · branch main</p>
+<div class="ot ot--accent"><h1 class="ot-title"><span data-rank="state" class="sstate">Running</span> <span data-rank="subject">Add retry to the importer</span></h1>
+<p class="ot-meta">task 12 · 2 attempts · started 04:12</p></div>
+<img class="ico" alt="Status" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+<div class="row">Attempt 1: red</div><div class="row">Attempt 2: green</div><div class="row">Review: waiting</div></div>

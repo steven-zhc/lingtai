@@ -5,8 +5,23 @@
  */
 import { Clock, Effect } from 'effect'
 
+import { alignRed, edgeOf, hiddenRed, sameElementRed, spaceOf, spaceRed, windowRect } from './align.ts'
 import { subjectOf, type CheckOp, type Step, type UseCase } from './cases.ts'
 import type { EnvironmentFailed } from './environment.ts'
+import {
+  MARK_CAP,
+  type Marks,
+  type MarkPlan,
+  expectedWords,
+  marksOf,
+  noElement,
+  saysAlign,
+  elementOf,
+  saysAct,
+  saysCount,
+  saysReads,
+  saysSpace,
+} from './marks.ts'
 import {
   type Browser,
   type JsonSchema,
@@ -14,6 +29,8 @@ import {
   type ModelAnswer,
   type Page,
   type PageAction,
+  type GivenRan,
+  type Rect,
   type Seed,
   type Spent,
   type Stash,
@@ -81,8 +98,50 @@ export const EXTRACT_SCHEMA: JsonSchema = {
   required: ['found', 'value', 'ref'],
 }
 
+export const COUNT_SYSTEM = `You list elements on a web page for an acceptance test.
+You get a description of a kind of thing and an accessibility snapshot where elements carry [ref=eN].
+Return the ref of every element that is one of the things described, once each, taking the outermost element of each thing.
+If there are none on the page, return an empty list. Never answer with a number: code counts the refs.`
+
+export const COUNT_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { refs: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' } },
+  required: ['refs'],
+}
+
+export const PLACE_SYSTEM = `You name elements on a web page for an acceptance test.
+You get one or two descriptions, A and B, and an accessibility snapshot where elements carry [ref=eN].
+Return the ref of the one element each description names, taking the outermost element of the thing described. The two descriptions name two different elements.
+If a description matches nothing on the page, return null for it. Never answer with a position, a size or a distance: code reads where the elements are.`
+
+export const PLACE_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { a: { type: ['string', 'null'] }, b: { type: ['string', 'null'] }, reason: { type: 'string' } },
+  required: ['a'],
+}
+
 export const JUDGE_SYSTEM = `You judge a screenshot for an acceptance test. Read the image file you are given with the Read tool,
 then answer the question about what it shows: YES, NO, or INVALID when the screenshot cannot answer it. Give the reason in one or two sentences, naming what you saw.`
+
+/** The act call's whole prompt: what to do, and the page as the snapshot shows it. */
+export const actPrompt = (input: { instruction: string; snapshot: string }): string =>
+  `${ACT_SYSTEM}\n\nInstruction: ${input.instruction}\n\nSnapshot:\n${input.snapshot}`
+
+/** The read call's whole prompt. `address` is the page's URL, given only when the value is read off the address. */
+export const extractPrompt = (input: { description: string; snapshot: string; address: string | null }): string =>
+  `${EXTRACT_SYSTEM}\n\nDescribe: ${input.description}\n\n${input.address === null ? '' : `Page address: ${input.address}\n\n`}Snapshot:\n${input.snapshot}`
+
+/** The listing call's whole prompt, for a `count =` check. */
+export const countPrompt = (input: { description: string; snapshot: string }): string =>
+  `${COUNT_SYSTEM}\n\nDescribe: ${input.description}\n\nSnapshot:\n${input.snapshot}`
+
+/** The naming call's whole prompt, for `align` and `space`. `b` is null where the second element is the window. */
+export const placePrompt = (input: { a: string; b: string | null; snapshot: string }): string =>
+  `${PLACE_SYSTEM}\n\nDescription A: ${input.a}\n${input.b === null ? '' : `Description B: ${input.b}\n`}\nSnapshot:\n${input.snapshot}`
+
+/** The screenshot call's whole prompt, for `look:` and a seed's `taken-when:`: one question and the file to read. */
+export const lookPrompt = (input: { question: string; path: string }): string =>
+  `${JUDGE_SYSTEM}\n\nQuestion: ${input.question}\n\nScreenshot: ${input.path}`
 
 export const JUDGE_SCHEMA: JsonSchema = {
   type: 'object',
@@ -122,6 +181,24 @@ export interface RunSummary {
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim()
 
+const STATE_FAMILY: ReadonlyMap<string, 'selected' | 'pressed' | 'expanded'> = new Map([
+  ['selected', 'selected'],
+  ['not selected', 'selected'],
+  ['pressed', 'pressed'],
+  ['not pressed', 'pressed'],
+  ['expanded', 'expanded'],
+  ['collapsed', 'expanded'],
+])
+
+/**
+ * Which ARIA state a check reads (#1984): `=` or `!=` against one of the state words, written unquoted. A quoted word is
+ * the text on the page, and stays text.
+ */
+export function stateFamily(step: Extract<Step, { kind: 'check' }>): 'selected' | 'pressed' | 'expanded' | null {
+  if ((step.op !== '=' && step.op !== '!=') || step.quoted) return null
+  return STATE_FAMILY.get(step.expected.trim().replace(/\s+/g, ' ').toLowerCase()) ?? null
+}
+
 export function compare(op: CheckOp, actual: string, expected: string): boolean {
   const a = norm(actual)
   switch (op) {
@@ -136,7 +213,7 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
     case 'matches':
       return new RegExp(expected).test(a)
     case 'count =':
-      return a.split(', ').filter(Boolean).length === Number(expected)
+      return Number(a) === Number(expected)
   }
 }
 
@@ -168,6 +245,10 @@ export function stepName(step: Step): string {
       return `check: ${step.description} ${step.op} ${step.op === 'matches' ? step.expected : JSON.stringify(step.expected)}`
     case 'style':
       return `check: style ${step.property} of ${step.description} ${step.op ?? '='} ${JSON.stringify(step.expected)}`
+    case 'align':
+      return `check: align ${step.edge} of ${step.a} and ${step.b}`
+    case 'space':
+      return `check: same space ${step.axis === 'horizontal' ? 'left and right' : 'above and below'} of ${step.a} in ${step.b === 'window' ? 'the window' : step.b}`
     case 'look':
       return `look: ${step.question}`
   }
@@ -214,6 +295,28 @@ function asRead(a: unknown): Read | null {
   return { found: a['found'], value, ref: ref === '' ? null : ref, reason: reason ?? '' }
 }
 
+/** A `count =` answer: a list of refs, nothing else. */
+function asRefs(a: unknown): { refs: string[]; reason: string } | null {
+  if (!isRecord(a)) return null
+  const refs = a['refs']
+  const reason = a['reason']
+  if (!Array.isArray(refs) || !refs.every((r): r is string => typeof r === 'string')) return null
+  if (reason !== undefined && typeof reason !== 'string') return null
+  return { refs, reason: reason ?? '' }
+}
+
+/** A `align` or `same space` answer: the ref of each description, or null where it matched nothing. */
+export function asPlace(a: unknown): { a: string | null; b: string | null; reason: string } | null {
+  if (!isRecord(a)) return null
+  const refA = a['a']
+  const refB = a['b'] ?? null
+  const reason = a['reason']
+  if (refA !== null && typeof refA !== 'string') return null
+  if (refB !== null && typeof refB !== 'string') return null
+  if (reason !== undefined && typeof reason !== 'string') return null
+  return { a: refA === '' ? null : refA, b: refB === '' ? null : refB, reason: reason ?? '' }
+}
+
 /** Every part, in order, each after the one before it: a reordered or repeated list is not in the text. */
 function partsInOrder(text: string, parts: readonly string[]): boolean {
   let at = 0
@@ -238,7 +341,16 @@ function isAddress(actual: string, value: string): boolean {
   }
 }
 
-type Done = { status: StepStatus; message: string | null; readFrom?: string }
+type Done = {
+  status: StepStatus
+  message: string | null
+  readFrom?: string
+  /** The step could not be tested, and why; set with `skipped` (#2001). */
+  notTested?: string
+  mark?: MarkPlan
+  /** A `do:` on an element: the picture from just before the act and its marks (#2003). */
+  before?: { png: Uint8Array; marks: Marks }
+}
 const ok: Done = { status: 'passed', message: null }
 const fail = (message: string): Done => ({ status: 'failed', message })
 const broken = (message: string): Done => ({ status: 'broken', message })
@@ -262,17 +374,31 @@ export function resolveOpen(base: string, path: string): { url: string } | { bro
   }
 }
 
-const inSnapshot = (snapshot: string, ref: string): boolean => snapshot.includes(`[ref=${ref}]`)
+/** The line's own metadata: its quoted names and the text after `: ` are page text, and a `[ref=…]` in them is not a ref. */
+const metadataOf = (line: string): string => line.replace(/"(?:[^"\\]|\\.)*"/g, '""').split(': ')[0] ?? ''
+
+export const hasRef = (line: string, ref: string): boolean => metadataOf(line).includes(`[ref=${ref}]`)
+
+const inSnapshot = (snapshot: string, ref: string): boolean => snapshot.split('\n').some((l) => hasRef(l, ref))
+
+/** A snapshot line as Lingtai names an element by it: trimmed, without the list dash. */
+export const lineText = (line: string): string => line.trim().replace(/^-\s*/, '')
+
+/** The `[ref=…]` in a line's own metadata, or null: page text that looks like a ref is not one. */
+export const refOfLine = (line: string): string | null => /\[ref=([^\]]+)\]/.exec(metadataOf(line))?.[1] ?? null
 
 /** The snapshot's own line for `ref`: its role and accessible name, which is all Lingtai has to name an element by. */
 const snapshotLine = (snapshot: string, ref: string): string | null => {
-  const at = snapshot.split('\n').find((l) => l.includes(`[ref=${ref}]`))
-  return at === undefined ? null : at.trim().replace(/^-\s*/, '')
+  const at = snapshot.split('\n').find((l) => hasRef(l, ref))
+  return at === undefined ? null : lineText(at)
 }
 
 /** A failure that names the element the value was read from (#1651). */
 const failReading = (message: string, readFrom: string | null): Done =>
   readFrom === null ? fail(message) : { status: 'failed', message, readFrom }
+
+/** A `Done` with what to mark: a new object, never `ok` itself, which every passing step shares. */
+const marked = (done: Done, mark: MarkPlan): Done => ({ ...done, mark })
 
 /** Runs one use case's steps on a page. Never fails: every problem is a step's status. */
 function runSteps(
@@ -300,6 +426,7 @@ function runSteps(
           signal: deps.signal,
           callId: `verify:${deps.runStamp}:${uc.line}:${callTag}`,
           ...(read === undefined ? {} : { read }),
+          misfit: 'end',
         })
         const t1 = yield* Clock.currentTimeMillis
         yield* deps.spent({
@@ -325,9 +452,10 @@ function runSteps(
     const shoot = (
       tag: string,
       question: string,
+      again: (spentSoFar: number) => boolean,
     ): Effect.Effect<
       | { failed: string; screenshot: Uint8Array | null; where?: { path: string | null; source: string | null } }
-      | { where: { path: string; source: string }; got: ModelAnswer }
+      | { where: { path: string; source: string }; got: ModelAnswer; costUsd: number }
     > =>
       Effect.gen(function* () {
         const shot = yield* page.screenshot().pipe(Effect.result)
@@ -338,14 +466,15 @@ function runSteps(
           return { failed: `no screenshot: ${stashed.failure.message}`, screenshot: shot.success }
         }
         const where = { path: stashed.success.path, source: stashed.success.source }
-        const got = yield* call(
-          `${JUDGE_SYSTEM}\n\nQuestion: ${question}\n\nScreenshot: ${where.path}`,
-          JUDGE_SCHEMA,
-          tag,
-          LOOK_MODEL,
-          where.path,
-        )
-        return { where, got }
+        const prompt = lookPrompt({ question, path: where.path })
+        let got = yield* call(prompt, JUDGE_SCHEMA, tag, LOOK_MODEL, where.path)
+        let costUsd = got.costUsd ?? 0
+        // An answer that did not fit ends the call; asked once more, from the start, on the same screenshot.
+        if (got.answer === null && got.misfit === true && again(costUsd)) {
+          got = yield* call(prompt, JUDGE_SCHEMA, `${tag}:2`, LOOK_MODEL, where.path)
+          costUsd += got.costUsd ?? 0
+        }
+        return { where, got, costUsd }
       })
 
     /**
@@ -374,7 +503,7 @@ function runSteps(
           },
         })
         const none = { path: null, source: null }
-        const taken = yield* shoot(`${callLine(step)}:look`, step.question)
+        const taken = yield* shoot(`${callLine(step)}:look`, step.question, () => !deps.signal.aborted)
         if ('failed' in taken) return invalid(taken.failed, taken.screenshot, taken.where ?? none, null)
         const { where, got } = taken
         if (deps.signal.aborted) return { done: broken('interrupted'), screenshot: null }
@@ -393,13 +522,15 @@ function runSteps(
         }
       })
 
+    // The `given:` lines of this use case that took, for the next line's params call.
+    const ran: GivenRan[] = []
     const doStep = (step: Step): Effect.Effect<Done> =>
       Effect.gen(function* () {
         switch (step.kind) {
           case 'given': {
             if (deps.seed === undefined) return broken('no seed declared')
             // Only a seed that was tried and did not take is red; a seed that was not tried is broken (#1699).
-            const seeded = yield* deps.seed(step.seed, step.sentence).pipe(Effect.result)
+            const seeded = yield* deps.seed(step.seed, step.sentence, [...ran]).pipe(Effect.result)
             if (seeded._tag === 'Failure') {
               return seeded.failure._tag === 'SeedNotTaken'
                 ? fail(seeded.failure.message)
@@ -425,7 +556,14 @@ function runSteps(
               const went = yield* page.goto(url).pipe(Effect.result)
               if (went._tag === 'Failure') return broken(`taken-when: ${went.failure.message}`)
               state.reached = true
-              const asked = yield* shoot(`${callLine(step)}:taken`, takenWhen.description)
+              const asked = yield* shoot(
+                `${callLine(step)}:taken`,
+                takenWhen.description,
+                (spentSoFar) =>
+                  !deps.signal.aborted &&
+                  takenWhen.now() < takenWhen.deadline &&
+                  takenWhen.usd + spentSoFar < takenWhen.maxUsd,
+              )
               if ('failed' in asked) return broken(`taken-when: ${asked.failed}`)
               if (deps.signal.aborted) return broken('interrupted')
               const judged = asLook(asked.got.answer)
@@ -440,7 +578,7 @@ function runSteps(
                       : `answer outside the schema: ${JSON.stringify(asked.got.answer).slice(0, 200)}`
                 return broken(`taken-when "${takenWhen.description}" could not be checked: ${why}`)
               }
-              const usd = takenWhen.usd + (asked.got.costUsd ?? 0)
+              const usd = takenWhen.usd + asked.costUsd
               if (usd >= takenWhen.maxUsd) return notTaken(`$${takenWhen.maxUsd.toFixed(2)}`)
               if (takenWhen.now() >= takenWhen.deadline) return notTaken(takenWhen.timeoutLabel)
               if (judged.verdict === 'NO') {
@@ -448,6 +586,7 @@ function runSteps(
               }
               takenWhen.took?.()
             }
+            if (seeded.success.ran !== undefined) ran.push(seeded.success.ran)
             return note === null ? ok : { status: 'passed', message: note }
           }
           case 'open': {
@@ -480,6 +619,9 @@ function runSteps(
             return yield* checkValue(step)
           case 'style':
             return { status: 'skipped', message: 'not run before #1642' } as Done
+          case 'align':
+          case 'space':
+            return yield* placeValue(step)
           case 'look':
             // Taken by the loop below, which owns this step's one screenshot.
             return ok
@@ -505,17 +647,15 @@ function runSteps(
         for (let tries = 1; ; tries++) {
           const snapshot = yield* page.snapshot().pipe(Effect.result)
           if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
-          const got = yield* ask(
-            `${ACT_SYSTEM}\n\nInstruction: ${instruction}\n\nSnapshot:\n${snapshot.success}`,
-            ACT_SCHEMA,
-            line,
-            tries,
-          )
+          const got = yield* ask(actPrompt({ instruction, snapshot: snapshot.success }), ACT_SCHEMA, line, tries)
           let act = asAct(got.answer)
           if (act === null) {
             // Only an answer that never came is asked again; a ref the model named is not.
             if (tries < 2) continue
-            return fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
+            return marked(
+              fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`),
+              noElement(`Nothing was found for "${instruction}".`, null),
+            )
           }
           // The model keeps answering a click with no ref for a tab switch, because the snapshot lists no tab. Where it found no
           // element and the instruction asks to move to a tab the page opened, the step is the `tab` action.
@@ -529,12 +669,36 @@ function runSteps(
             act = { ...act, action: 'press', value: act.action === 'press' && act.value !== '' ? act.value : pageKey }
           const ref = act.action === 'tab' ? null : act.ref
           if (ref === null && act.action !== 'tab' && act.action !== 'scroll' && act.action !== 'press')
-            return fail(`no element: ${act.reason}`)
-          if (ref !== null && !inSnapshot(snapshot.success, ref)) return fail(`ref ${ref} is not in the snapshot`)
-          return yield* page.act(ref, act.action, act.value).pipe(
+            return marked(fail(`no element: ${act.reason}`), noElement(`Nothing was found for "${instruction}".`, null))
+          if (ref !== null && !inSnapshot(snapshot.success, ref))
+            return marked(
+              fail(`ref ${ref} is not in the snapshot`),
+              noElement(`Nothing was found for "${instruction}".`, null),
+            )
+          // The picture from just before the act (#2003): evidence never stops an act, so a failure here is no `before`.
+          // The page is left scrolled where the picture needed it; an element already in the window is not scrolled to.
+          const pic =
+            ref !== null && act.action !== 'scroll'
+              ? yield* page.picture([{ ref }], { restore: false }).pipe(Effect.result)
+              : null
+          if (pic !== null && deps.signal.aborted) return broken('interrupted')
+          const done = yield* page.act(ref, act.action, act.value).pipe(
             Effect.map((note): Done => (note === null ? ok : { status: 'passed', message: note })),
             Effect.catch((e) => Effect.succeed(fail(`${act.action}${ref === null ? '' : ` on ${ref}`}: ${e.message}`))),
           )
+          if (pic === null || pic._tag === 'Failure' || ref === null) return done
+          // Built after the act, because the words say whether it failed.
+          const marks = marksOf(
+            {
+              targets: [{ ref, name: elementOf(act.action, instruction, act.value) }],
+              says: saysAct(act.action, instruction, act.value, done.status !== 'passed'),
+              expected: null,
+              found: null,
+              compared: null,
+            },
+            pic.success,
+          )
+          return { ...done, before: { png: pic.success.png, marks } }
         }
       })
 
@@ -556,13 +720,71 @@ function runSteps(
             'the page',
           )
         }
+        const wanted = expectedWords(step.op, step.expected)
+        // The address is no element: a check of it has no marks file, whatever it found.
+        const nothing = (message: string): Done =>
+          subject === 'address'
+            ? fail(message)
+            : marked(fail(message), noElement(`Nothing was found for "${step.description}".`, wanted))
         let last: Done = fail('not run')
         for (let tries = 1; tries <= 2; tries++) {
           const snapshot = yield* page.snapshot().pipe(Effect.result)
           if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
+          if (step.op === 'count =') {
+            // The model lists refs; code checks each is in the snapshot, drops repeats and counts (0132 §2).
+            const listed = yield* ask(
+              countPrompt({ description: step.description, snapshot: snapshot.success }),
+              COUNT_SCHEMA,
+              callLine(step),
+              tries,
+            )
+            const r = asRefs(listed.answer)
+            if (r === null) {
+              last = nothing(`the model did not answer${listed.failure === null ? '' : `: ${listed.failure}`}`)
+              continue
+            }
+            const missing = r.refs.find((x) => !inSnapshot(snapshot.success, x))
+            if (missing !== undefined) {
+              last = nothing(`ref ${missing} is not in the snapshot`)
+              continue
+            }
+            // The snapshot's order is the page's; the model's is not.
+            const order = snapshot.success.split('\n')
+            const at = (x: string) => order.findIndex((l) => hasRef(l, x))
+            const found = [...new Set(r.refs)].sort((x, y) => at(x) - at(y))
+            const countMark = (passed: boolean): MarkPlan => ({
+              targets: found.slice(0, MARK_CAP).map((x) => ({ name: snapshotLine(snapshot.success, x) ?? x, ref: x })),
+              says: saysCount(step.description, found.length, passed ? null : wanted),
+              expected: step.expected,
+              found: String(found.length),
+              compared: null,
+            })
+            if (compare(step.op, String(found.length), step.expected)) {
+              return marked(
+                found.length === 0 ? { status: 'passed', message: `nothing found: ${r.reason}` } : ok,
+                countMark(true),
+              )
+            }
+            const lines = found.map((x) => `  ${snapshotLine(snapshot.success, x) ?? x}`).join('\n')
+            last = marked(
+              fail(
+                `found ${found.length}, want count = ${step.expected}${lines === '' ? '' : `:\n${lines}`}${
+                  found.length < Number(step.expected)
+                    ? '\nOnly elements with text or a name (a title, a label) are in the snapshot.'
+                    : ''
+                }`,
+              ),
+              countMark(false),
+            )
+            continue
+          }
           // The expected value is not in this prompt: the model reads, code compares.
           const got = yield* ask(
-            `${EXTRACT_SYSTEM}\n\nDescribe: ${step.description}\n\n${subject === 'address' ? `Page address: ${page.url()}\n\n` : ''}Snapshot:\n${snapshot.success}`,
+            extractPrompt({
+              description: step.description,
+              snapshot: snapshot.success,
+              address: subject === 'address' ? page.url() : null,
+            }),
             EXTRACT_SCHEMA,
             callLine(step),
             tries,
@@ -570,18 +792,15 @@ function runSteps(
           const read = asRead(got.answer)
           let actual = ''
           if (read === null) {
-            last = fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
+            last = nothing(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
             continue
           }
           if (!read.found) {
-            // `count = 0` is how cases say "this is not on the page".
-            if (step.op === 'count =' && Number(step.expected) === 0)
-              return { status: 'passed', message: `nothing found: ${read.reason}` }
-            last = fail(`not found: ${read.reason}`)
+            last = nothing(`not found: ${read.reason}`)
             continue
           }
           if (read.ref === null) {
-            last = fail('provenance: the model named no element it read the value from')
+            last = nothing('provenance: the model named no element it read the value from')
             continue
           }
           if (read.ref === 'url' && subject !== 'address') {
@@ -598,12 +817,42 @@ function runSteps(
             actual = page.url()
           } else {
             if (!inSnapshot(snapshot.success, read.ref)) {
-              last = fail(`ref ${read.ref} is not in the snapshot`)
+              last = nothing(`ref ${read.ref} is not in the snapshot`)
               continue
             }
             const el = yield* page.shown(read.ref).pipe(Effect.result)
             if (el._tag === 'Failure') {
-              last = fail(`ref ${read.ref}: ${el.failure.message}`)
+              last = nothing(`ref ${read.ref}: ${el.failure.message}`)
+              continue
+            }
+            const readRef = read.ref
+            const readMark = (found: string, passed: boolean): MarkPlan => ({
+              targets: [{ name: step.description, ref: readRef }],
+              says: saysReads(step.description, found, passed ? null : wanted),
+              expected: wanted,
+              found,
+              compared: null,
+            })
+            const family = stateFamily(step)
+            if (family !== null && !el.success.state && el.success.aria !== null) {
+              // The model only named the element: code reads the state the page declares and compares that.
+              const declared = el.success.aria[family]
+              if (declared === undefined) {
+                last = marked(
+                  failReading(`ref ${read.ref} declares no ${family} state`, snapshotLine(snapshot.success, read.ref)),
+                  { ...readMark('', false), says: `"${step.description}" declares no ${family} state.`, found: null },
+                )
+                continue
+              }
+              if (compare(step.op, declared, norm(step.expected).toLowerCase()))
+                return marked(ok, readMark(declared, true))
+              last = marked(
+                failReading(
+                  `got "${declared}", want ${step.op} "${step.expected}"`,
+                  snapshotLine(snapshot.success, read.ref),
+                ),
+                readMark(declared, false),
+              )
               continue
             }
             const text = norm(el.success.text)
@@ -620,21 +869,196 @@ function runSteps(
               : (parts.every((p) => p !== '') && partsInOrder(bare, parts)) ||
                 (el.success.href !== '' && el.success.href === value)
             if (!inElement) {
-              last = failReading(
-                `provenance: "${read.value}" is not in ${read.ref}'s text "${text.slice(0, 200)}"`,
-                snapshotLine(snapshot.success, read.ref),
+              last = marked(
+                failReading(
+                  `provenance: "${read.value}" is not in ${read.ref}'s text "${text.slice(0, 200)}"`,
+                  snapshotLine(snapshot.success, read.ref),
+                ),
+                readMark(read.value, false),
               )
               continue
             }
           }
           if (read.ref !== 'url') actual = read.value
-          if (compare(step.op, actual, step.expected)) return ok
-          last = failReading(
+          // The address is no element: it has no mark.
+          const valueMark = (passed: boolean): MarkPlan | null =>
+            read.ref === 'url'
+              ? null
+              : {
+                  targets: [{ name: step.description, ref: read.ref! }],
+                  says: saysReads(step.description, actual, passed ? null : wanted),
+                  expected: wanted,
+                  found: actual,
+                  compared: null,
+                }
+          if (compare(step.op, actual, step.expected)) {
+            const m = valueMark(true)
+            return m === null ? ok : marked(ok, m)
+          }
+          const red = failReading(
             `got "${actual}", want ${step.op} "${step.expected}"`,
             read.ref === 'url' ? 'the address' : snapshotLine(snapshot.success, read.ref),
           )
+          const m = valueMark(false)
+          last = m === null ? red : marked(red, m)
         }
         return last
+      })
+
+    /**
+     * `align` and `same space` (#1988): the model names the elements, code reads where they are and compares, 1 px. The
+     * window is `documentElement.clientWidth` and `clientHeight`, which leave out a scrollbar that `innerWidth` includes.
+     */
+    const placeChecked = (step: Extract<Step, { kind: 'align' | 'space' }>): Effect.Effect<Done> =>
+      Effect.gen(function* () {
+        const inWindow = step.kind === 'space' && step.b === 'window'
+        const nameB = step.kind === 'space' && step.b === 'window' ? 'the window' : step.b
+        const remedy = '\nOnly elements with text or a name (a title, a label) are in the snapshot.'
+        const nothing = (message: string): Done =>
+          marked(
+            fail(message),
+            noElement(
+              `Nothing was found for "${step.a}"${step.kind === 'align' || !inWindow ? ` and "${nameB}"` : ''}.`,
+              null,
+            ),
+          )
+        let last: Done = fail('not run')
+        for (let tries = 1; tries <= 2; tries++) {
+          const snapshot = yield* page.snapshot().pipe(Effect.result)
+          if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
+          const got = yield* ask(
+            placePrompt({ a: step.a, b: inWindow ? null : step.b, snapshot: snapshot.success }),
+            PLACE_SCHEMA,
+            callLine(step),
+            tries,
+          )
+          const named = asPlace(got.answer)
+          if (named === null) {
+            last = nothing(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
+            continue
+          }
+          if (named.a === null || (!inWindow && named.b === null)) {
+            last = nothing(`not found: ${named.reason}${remedy}`)
+            continue
+          }
+          const refA = named.a
+          const refB = inWindow ? null : named.b
+          const missing = [refA, refB].find((r) => r !== null && !inSnapshot(snapshot.success, r))
+          if (missing !== undefined && missing !== null) {
+            last = nothing(`ref ${missing} is not in the snapshot`)
+            continue
+          }
+          const twice = refB === null ? null : sameElementRed(refA, refB, step.a, nameB)
+          if (twice !== null) {
+            last = nothing(twice)
+            continue
+          }
+          // Both elements are marked wherever the verdict stopped; the container is measured by its own box, as compared.
+          const targets = [
+            { name: step.a, ref: refA },
+            ...(refB === null ? [] : [{ name: step.b, ref: refB, ...(step.kind === 'space' ? { box: true } : {}) }]),
+          ]
+          const unmeasured = (): MarkPlan => ({
+            targets,
+            says: `"${step.a}" and "${nameB}" could not both be placed.`,
+            expected: null,
+            found: null,
+            compared: null,
+          })
+          const readFrom = [refA, refB]
+            .flatMap((r) => (r === null ? [] : [snapshotLine(snapshot.success, r)]))
+            .filter((l): l is string => l !== null)
+            .join('\n')
+          const reading = (message: string, mark: MarkPlan): Done =>
+            marked(failReading(message, readFrom === '' ? null : readFrom), mark)
+          const seenA = yield* page.seen(refA).pipe(Effect.result)
+          if (seenA._tag === 'Failure') {
+            last = marked(fail(`ref ${refA}: ${seenA.failure.message}`), unmeasured())
+            continue
+          }
+          const hiddenA = hiddenRed(seenA.success, step.a, refA)
+          // A hidden element was found: that is the finding, and a second try would find it again.
+          if (hiddenA !== null) return reading(hiddenA, unmeasured())
+          if (step.kind === 'space' && step.b === 'window') {
+            const size = yield* page.window().pipe(Effect.result)
+            if (size._tag === 'Failure') {
+              last = fail(`the window: ${size.failure.message}`)
+              continue
+            }
+            const within = windowRect(size.success)
+            const red = spaceRed(step.axis, seenA.success as Rect, within, step.a, nameB)
+            const { first, second } = spaceOf(step.axis, seenA.success as Rect, within)
+            const mark: MarkPlan = {
+              targets,
+              says: saysSpace(step.axis, first, second, step.a, nameB),
+              expected: null,
+              found: null,
+              compared: { kind: 'space', axis: step.axis, first, second, within: 'window' },
+            }
+            if (red === null) return marked(ok, mark)
+            return reading(red, mark)
+          }
+          const seenB = yield* page.seen(refB!, step.kind === 'space').pipe(Effect.result)
+          if (seenB._tag === 'Failure') {
+            last = marked(fail(`ref ${refB}: ${seenB.failure.message}`), unmeasured())
+            continue
+          }
+          const hiddenB = hiddenRed(seenB.success, step.b, refB!)
+          if (hiddenB !== null) return reading(hiddenB, unmeasured())
+          const a = seenA.success as Rect
+          const b = seenB.success as Rect
+          const red =
+            step.kind === 'align'
+              ? alignRed(step.edge, a, b, step.a, step.b)
+              : spaceRed(step.axis, a, b, step.a, step.b)
+          const mark: MarkPlan =
+            step.kind === 'align'
+              ? {
+                  targets,
+                  says: saysAlign(step.edge, edgeOf(a, step.edge), edgeOf(b, step.edge), step.a, step.b),
+                  expected: null,
+                  found: null,
+                  compared: {
+                    kind: 'align',
+                    edge: step.edge,
+                    by: Math.abs(edgeOf(a, step.edge) - edgeOf(b, step.edge)),
+                  },
+                }
+              : {
+                  targets,
+                  says: saysSpace(
+                    step.axis,
+                    spaceOf(step.axis, a, b).first,
+                    spaceOf(step.axis, a, b).second,
+                    step.a,
+                    step.b,
+                  ),
+                  expected: null,
+                  found: null,
+                  compared: { kind: 'space', axis: step.axis, ...spaceOf(step.axis, a, b), within: 'container' },
+                }
+          if (red === null) return marked(ok, mark)
+          return reading(red, mark)
+        }
+        return last
+      })
+
+    /**
+     * A layout check measures the page as it stands (#2001, ADR 0134 §2): when a stylesheet from another server did not
+     * load it is not tested, and no model is asked. One of the application's own is not that: the check runs, and a red
+     * one says so. When the page cannot be asked, the step runs as it always did.
+     */
+    const placeValue = (step: Extract<Step, { kind: 'align' | 'space' }>): Effect.Effect<Done> =>
+      Effect.gen(function* () {
+        const bare = yield* page.unstyled().pipe(Effect.result)
+        const sheet = bare._tag === 'Success' ? bare.success : null
+        if (sheet !== null && !sheet.own) {
+          const m = `cannot be tested: the stylesheet ${sheet.url} did not load`
+          return { status: 'skipped', message: m, notTested: m } satisfies Done
+        }
+        const done = yield* placeChecked(step)
+        if (sheet === null || done.status !== 'failed') return done
+        return { ...done, message: `${done.message ?? ''}; the page's own stylesheet ${sheet.url} did not load` }
       })
 
     let halted = false
@@ -683,16 +1107,36 @@ function runSteps(
       const done = yield* doStep(step)
       const stop = yield* Clock.currentTimeMillis
       let screenshot: Uint8Array | null = null
+      let marks: Marks | undefined
       let final = done
-      if (done.status !== 'skipped') {
-        const shot = yield* page.screenshot().pipe(Effect.result)
-        if (shot._tag === 'Success') screenshot = shot.success
-        else {
-          // The screenshot is evidence the step owes: without it the step is broken, whatever it did.
-          final = {
-            status: 'broken',
-            message: `screenshot failed: ${shot.failure.message}${done.message === null ? '' : ` (${done.message})`}`,
+      if (done.status !== 'skipped' || done.notTested !== undefined) {
+        // The verdict is already decided above: scrolling for the picture can never move it. A step with marks asks
+        // for the picture of its elements; when that fails, the plain window is tried, with no marks.
+        let shot: Uint8Array | null = null
+        const plan = done.mark
+        if (plan !== undefined && !deps.signal.aborted) {
+          const pic = yield* page
+            .picture(plan.targets.map(({ ref, box }) => ({ ref, ...(box === true ? { box } : {}) })))
+            .pipe(Effect.result)
+          if (pic._tag === 'Success') {
+            shot = pic.success.png
+            marks = marksOf(plan, pic.success)
           }
+        }
+        const plain = shot === null ? yield* page.screenshot().pipe(Effect.result) : null
+        if (shot !== null) screenshot = shot
+        else if (plain !== null && plain._tag === 'Success') screenshot = plain.success
+        else if (plain !== null) {
+          const failure = plain.failure
+          // The screenshot is evidence the step owes: without it the step is broken, whatever it did.
+          // An untested step stays skipped: it is not the change's doing, and a broken one ends the whole acceptance.
+          final =
+            done.notTested !== undefined
+              ? { ...done, message: `${done.message ?? ''} (screenshot failed: ${failure.message})` }
+              : {
+                  status: 'broken',
+                  message: `screenshot failed: ${failure.message}${done.message === null ? '' : ` (${done.message})`}`,
+                }
         }
       }
       out.push({
@@ -701,7 +1145,10 @@ function runSteps(
         status: final.status,
         message: final.message,
         ...(final.readFrom === undefined ? {} : { readFrom: final.readFrom }),
+        ...(final.notTested === undefined ? {} : { notTested: final.notTested }),
         screenshot,
+        ...(marks === undefined || screenshot === null ? {} : { marks }),
+        ...(done.before === undefined ? {} : { before: { screenshot: done.before.png, marks: done.before.marks } }),
         start,
         stop,
       })

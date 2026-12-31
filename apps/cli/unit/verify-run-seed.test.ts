@@ -158,6 +158,15 @@ describe('the runner with the entered port', () => {
       goto: () => Effect.succeed({ note: null, status: null }),
       url: () => 'http://x/',
       screenshot: () => Effect.succeed(new Uint8Array([1])),
+      picture: (targets: readonly unknown[]) =>
+        Effect.succeed({
+          png: new Uint8Array([7]),
+          width: 1280,
+          height: 720,
+          window: { left: 0, top: 0, right: 1280, bottom: 720 },
+          boxes: targets.map(() => ({ left: 0, top: 0, right: 10, bottom: 10 })),
+        }),
+      unstyled: () => Effect.succeed(null),
       addCookies: (c: readonly Cookie[]) => Effect.sync(() => void added.push(c)),
     } as unknown as Page
     const browser: Browser = {

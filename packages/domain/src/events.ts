@@ -1951,6 +1951,8 @@ export const StepRedone = z.object({
   askedAgain: z.boolean().optional(),
   /** Set where `said` is the tail of a message no outcome could be read from (#1398): only such a redo quotes it again after a stop. */
   unread: z.boolean().optional(),
+  /** Set beside `unread` where a block was found and refused (#1965): what it got wrong, so a stop's continuation names it. */
+  refused: z.string().optional(),
   /**
    * Set on an `acceptance-blocked` redo (#1826): this one's number among the attempt's blocked reruns, which have a bound of their
    * own, owed by progress. It is spent here, where the redo is durable, and not only on the route that is appended

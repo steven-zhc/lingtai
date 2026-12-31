@@ -1,0 +1,122 @@
+[
+  {
+    "hash": "38f5db92b33d63c1bee0ed5ed0db8bdbfe133eb1998bf0370117e9d1ed5df66c",
+    "sentence": "Open /p/demo/ticket in a window 1600×900.",
+    "step": "do: open /p/demo/ticket at 1600×900"
+  },
+  {
+    "hash": "61c474041b340b77d60cbdd656c00879b85071f3fc3c1623351a7d276a977581",
+    "sentence": "Check that the number of tips in the footer is 1.",
+    "step": "check: the tips in the footer count = 1"
+  },
+  {
+    "hash": "2dc05fc64bf8910121a8195df5f9701ec899d47ddbaab795c658d2ccb8f07dc5",
+    "sentence": "check: The footer's tip is one of \"Type ⌘K to search tickets, PRs, projects and recipes.\" (or the same with Ctrl K), \"Type # and a number to jump to a ticket or PR.\", \"In search, ⌘↵ opens a result in a new tab.\" (or the same with Ctrl ↵), \"Type G S to switch project.\" or \"Type G P to open this project's PRs.\".",
+    "step": "check: the footer's tip matches ^(Type (⌘K|Ctrl K) to search tickets, PRs, projects and recipes\\.|Type # and a number to jump to a ticket or PR\\.|In search, (⌘↵|Ctrl ↵) opens a result in a new tab\\.|Type G S to switch project\\.|Type G P to open this project's PRs\\.)$"
+  },
+  {
+    "hash": "133b8d1a7af37eb5866879b92e120a784f72d2fa9842892cacbb06ad1407bdc2",
+    "sentence": "look: Does the footer's tip have a small outline bulb just before it, in the same colour as the tip's words?",
+    "step": "look: Does the footer's tip have a small outline bulb just before it, in the same colour as the tip's words?"
+  },
+  {
+    "hash": "4afe60a5786bf8ddb077bd7d2c71311007bef8aa3ffc987f1b11d6c7c904fdde",
+    "sentence": "look: Does the footer's tip sit between the projections' currency and the home, on the same line as both?",
+    "step": "look: Does the footer's tip sit between the projections' currency and the home, on the same line as both?"
+  },
+  {
+    "hash": "683a39d6f9dc63f4852e4389c715fc27b1181273b5720be1e1e16e69e1204dc5",
+    "sentence": "look: Is the footer's tip small muted text, with any key it names drawn as a small bordered key cap?",
+    "step": "look: Is the footer's tip small muted text, with any key it names drawn as a small bordered key cap?"
+  },
+  {
+    "hash": "e39e0fa9b1e3961c966a3d3a155453e19412689d8ddd318e980af3d9c8f7d903",
+    "sentence": "look: If the footer's tip names ⌘K or ⌘↵, is only one system's label shown, without the Mac and PC labels side by side?",
+    "step": "look: If the footer's tip names ⌘K or ⌘↵, is only one system's label shown, without the Mac and PC labels side by side?"
+  },
+  {
+    "hash": "9a031e882dc3647c7d75cf86f7955269a61168c95fda6a785f314052127f5965",
+    "sentence": "look: Is the footer one line high, with the tip not making it any taller?",
+    "step": "look: Is the footer one line high, with the tip not making it any taller?"
+  },
+  {
+    "hash": "38001797340b768a0b226aa252b8efe85ebc15dc03a13f55460bcbfe320438d2",
+    "sentence": "Check that the footer has 0 links inside its tip.",
+    "step": "check: the links inside the footer's tip count = 0"
+  },
+  {
+    "hash": "7ad8c5a273093bec6b1106d15f862bc43badc93c539e15fbea1a7ba15aa15bda",
+    "sentence": "Check that the footer has 0 buttons inside its tip.",
+    "step": "check: the buttons inside the footer's tip count = 0"
+  },
+  {
+    "hash": "98ebb1bb6bd3f108a97beb8458d24888ec3e3ea73d31dbfd39af28267b9bd545",
+    "sentence": "Check that the page does not say \"ProTip!\".",
+    "step": "check: the page does not contain \"ProTip!\""
+  },
+  {
+    "hash": "6424ba03d7ede1cfa90115c9685b2dd1548462ee56789fc44904bd1cac34e552",
+    "sentence": "Open /p/demo/ticket in a window 1100×900.",
+    "step": "do: open /p/demo/ticket at 1100×900"
+  },
+  {
+    "hash": "c614a888f2bf5fe9b55709c1446cc5fcea709935f4f930416b75a31a9f9b96f1",
+    "sentence": "look: At this width, is the footer still one line high, with the tip clear of the currency and the home?",
+    "step": "look: At this width, is the footer still one line high, with the tip clear of the currency and the home?"
+  },
+  {
+    "hash": "12ff687be1c4d11e807ac4d591ed26a0515ee94fba0f4b49c6fd1da32ab1903e",
+    "sentence": "Open /report.",
+    "step": "do: open /report"
+  },
+  {
+    "hash": "ecf88a73e77b0bce77cd038f9af17cd3ac8b46115f7e8edb38d2a4187cd48ee0",
+    "sentence": "check: The footer's tip is one of \"Type ⌘K to search tickets, PRs, projects and recipes.\" (or the same with Ctrl K), \"Type # and a number to jump to a ticket or PR.\", \"In search, ⌘↵ opens a result in a new tab.\" (or the same with Ctrl ↵), or \"Set from and to to report on any days.\".",
+    "step": "check: the footer's tip matches ^(Type (⌘K|Ctrl K) to search tickets, PRs, projects and recipes\\.|Type # and a number to jump to a ticket or PR\\.|In search, (⌘↵|Ctrl ↵) opens a result in a new tab\\.|Set from and to to report on any days\\.)$"
+  },
+  {
+    "hash": "aa094aa73a80a2dbd0c61bad5ee1c0cbe33a69f65857014f760cebf978097ba4",
+    "sentence": "look: Does the footer's tip have a small bulb before it and sit between the projections' currency and the home?",
+    "step": "look: Does the footer's tip have a small bulb before it and sit between the projections' currency and the home?"
+  },
+  {
+    "hash": "bac180229ccadd0c7339e43658056988ea4571c70b3926b75ea1b8c15f171ca4",
+    "sentence": "Check that the page does not say \"to switch project\".",
+    "step": "check: the page does not contain \"to switch project\""
+  },
+  {
+    "hash": "c0d954da89f68148f4e814be057b064af5612f91e947a29ddbe23d98f2917c7d",
+    "sentence": "Check that the page does not say \"to open this project's PRs\".",
+    "step": "check: the page does not contain \"to open this project's PRs\""
+  },
+  {
+    "hash": "8ed3cd010beffe455fed0ae548d27635174540b69681434c240f32b952f85b23",
+    "sentence": "Check that the page does not say \"to go back to the tickets\".",
+    "step": "check: the page does not contain \"to go back to the tickets\""
+  },
+  {
+    "hash": "83c2ba916493b8cda136d6a7d18379dfcdb0c6f3421e0b9d567c51ae4771360e",
+    "sentence": "Check that the page does not say \"to move between them\".",
+    "step": "check: the page does not contain \"to move between them\""
+  },
+  {
+    "hash": "0da160c9c5d0118ccfd47cf8f982b6716287e6c515e82ef68a953653c91ccf7d",
+    "sentence": "Open /p/demo/ticket in a window 1280×720.",
+    "step": "do: open /p/demo/ticket at 1280×720"
+  },
+  {
+    "hash": "41c30b990d5487773a98ded71d4bbb03f3c730de2a299165c5745685cfa22458",
+    "sentence": "Open /p/demo/ticket in a window 900×720.",
+    "step": "do: open /p/demo/ticket at 900×720"
+  },
+  {
+    "hash": "b10f2b633e56219371d351c21a52c944e596b6970219da49aa509f47c1114c8e",
+    "sentence": "look: Does the footer still show its currency and its home, laid out as usual, with no bulb and no empty space held open for a tip?",
+    "step": "look: Does the footer still show its currency and its home, laid out as usual, with no bulb and no empty space held open for a tip?"
+  },
+  {
+    "hash": "ca5cfbf0af59e66e70a0851b6f49bdee028ffb1714a1ba66cefc4cd791d136b6",
+    "sentence": "Check that the number of visible tips in the footer is 0.",
+    "step": "check: the visible tips in the footer count = 0"
+  }
+]

@@ -454,6 +454,14 @@ a, a:where(:visited) {
 .bar .search .k-pc { display: none; }
 html[data-os="pc"] .bar .search .k-pc { display: inline; }
 html[data-os="pc"] .bar .search .k-mac { display: none; }
+/* The footer's tip (#1992): one line, never moves; gone under 1000px so it cannot wrap the footer. */
+.footer .tip { margin: 0 auto; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--muted); }
+.footer .tip svg { flex: none; }
+.footer .tip kbd { font-family: var(--mono); font-size: var(--fs-xs); padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px; color: var(--ink); }
+.footer .tip .k-pc { display: none; }
+html[data-os="pc"] .footer .tip .k-pc { display: inline; }
+html[data-os="pc"] .footer .tip .k-mac { display: none; }
+@media (max-width: 999px) { .footer .tip { display: none; } }
 /* A selected project's actions, a separator, then Report (#993). */
 .pacts { display: inline-flex; gap: 4px; }
 .vsep { width: 1px; align-self: stretch; background: var(--rule-2); margin: 2px 8px; }
@@ -709,6 +717,7 @@ html[data-os="pc"] .bar .search .k-mac { display: none; }
 }
 .pill.pass { color: var(--pass); border-color: var(--pass); background: var(--pass-soft); }
 .pill.fail { color: var(--fail); border-color: var(--fail); background: var(--fail-soft); }
+.pill.muted { color: var(--muted); border-color: var(--muted); background: transparent; }
 .pill.run { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
 .pill.hold {
   color: var(--held);
@@ -3566,6 +3575,71 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .acc > .muted { color: var(--muted); margin: 2px 0; }
 .acc .thumb { display: inline-block; margin: 4px 10px 0 0; border: 1px solid var(--muted); }
 .acc .thumb img { display: block; }
+/* The ticket's Use cases view (#1961): one block per use case, a row of steps, thumbnails that open large. */
+.chip.usecases { width: auto; padding: 0 8px; white-space: nowrap; border-color: var(--accent); color: var(--accent-ink); }
+.chip.usecases[aria-current='page'] { background: var(--accent); color: var(--surface); }
+.usecases { font-size: var(--fs-sm); margin: 6px 0 10px; }
+.usecases .facts { color: var(--muted); margin: 0 0 8px; }
+.usecases .muted { color: var(--muted); margin: 2px 0; }
+.usecases .no { color: var(--fail); margin: 2px 0; }
+.usecases .hold { color: var(--held); margin: 2px 0; }
+.usecases details.uc { border-left: 2px solid var(--pass); padding: 2px 0 2px 10px; margin: 8px 0; }
+.usecases details.uc.red { border-left-color: var(--fail); }
+.usecases details.uc.hold { border-left-color: var(--held); }
+.usecases details.uc > summary { display: flex; align-items: baseline; gap: 6px; cursor: pointer; }
+.usecases details.uc > summary::before { content: '\25B8'; color: var(--muted); }
+.usecases details.uc[open] > summary::before { content: '\25BE'; }
+.usecases .hist { margin-left: auto; font-family: var(--mono); font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+.usecases .hist i { display: inline-block; width: 9px; height: 9px; margin-left: 3px; vertical-align: -1px; box-sizing: border-box; border: 1px solid transparent; }
+.usecases .hist i.g { background: var(--pass); border-color: var(--pass); }
+.usecases .hist i.r { background: var(--fail); border-color: var(--fail); }
+.usecases .hist i.h { border-color: var(--muted); }
+.usecases .hist i.d { background: transparent; border-style: dashed; }
+.usecases .hist i.w { background: var(--muted); opacity: 0.25; }
+.usecases .title { font-weight: 600; }
+.usecases .line { color: var(--muted); }
+.usecases .pill { border: 1px solid; border-radius: 999px; padding: 0 8px; font-size: var(--fs-xs); }
+.usecases .pill.red { color: var(--fail); border-color: var(--fail); }
+.usecases .pill.green { color: var(--pass); border-color: var(--pass); }
+.usecases .pill.hold { color: var(--held); border-color: var(--held); }
+.ucrow { display: flex; gap: 10px; overflow-x: auto; list-style: none; margin: 6px 0; padding: 0 0 4px; align-items: flex-start; }
+.ucrow > li { flex: 0 0 auto; max-width: 180px; display: flex; flex-direction: column; gap: 3px; }
+.ucrow .thumb, .ucrow .frame { display: block; width: 160px; height: 100px; border: 1px solid var(--muted); overflow: hidden; }
+.ucrow .thumb { position: relative; background: var(--surface-2, transparent); }
+.ucrow .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
+.ucrow .thumb .crop { position: absolute; overflow: hidden; }
+.ucrow .thumb .crop img { position: absolute; max-width: none; object-fit: fill; }
+.ucrow .thumb .crop svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ucrow .frame { background: var(--surface-2, transparent); color: var(--muted); display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px; box-sizing: border-box; }
+.ucrow .step.red .thumb, .ucrow .step.red .frame { border: 2px solid var(--fail); }
+.ucrow .step.not-reached { opacity: 0.55; }
+.ucrow .cap { color: var(--muted); }
+.ucrow .note { color: var(--held); }
+.ucrow .seed { max-width: 220px; flex-direction: row; gap: 4px; border: 1px dashed var(--muted); padding: 2px 6px; align-self: center; }
+.ucrow .seed.ok .mark { color: var(--pass); }
+.ucrow .seed.failed .mark, .ucrow .seed.failed .why { color: var(--fail); }
+.ucrow .seed.broken, .ucrow .seed.skipped { color: var(--held); border-color: var(--held); }
+.lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.78); display: flex; align-items: center; justify-content: center; }
+.lightbox figure { margin: 0; max-width: 92vw; max-height: 92vh; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.lightbox img { max-width: 92vw; max-height: 82vh; object-fit: contain; background: var(--surface); }
+.lightbox figcaption { color: #fff; }
+.lightbox .shot { position: relative; display: inline-block; line-height: 0; }
+.lightbox .says { display: flex; align-items: baseline; gap: 10px; color: #fff; width: 100%; }
+.lightbox .says .sentence { font-size: var(--fs-lg); flex: 1; min-width: 0; }
+.lightbox .says .hide-marks { margin-left: auto; }
+.lightbox .marks { position: absolute; inset: 0; pointer-events: none; }
+.lightbox .marks svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lightbox .marks .mlabel { position: absolute; line-height: 1.2; font: var(--fs-xs) var(--mono); border: 2px solid; padding: 0 4px; white-space: nowrap; }
+.lightbox .marks.pass .mlabel { background: var(--pass-soft); }
+.lightbox .marks.fail .mlabel { background: var(--fail-soft); }
+.lightbox .marks .mlabel.above { transform: translateY(-100%); }
+.lightbox .marks .mlabel.right { transform: translateX(4px); }
+.lightbox .marks .mlabel.left { transform: translateX(-100%); }
+.lightbox .marks .mlabel.below { transform: translateY(4px); }
+.lightbox .zoom { background: var(--surface); border: 1px solid var(--muted); }
+.lightbox .under { color: #fff; margin: 0; padding: 0; list-style: none; font: var(--fs-xs) var(--mono); }
+.lightbox .close { position: absolute; top: 8px; right: 8px; line-height: 1; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
+
 .acc .passed > summary { color: var(--pass); cursor: pointer; }
 .acc .passed p { margin: 2px 0; color: var(--muted); }
 .acc > .no { color: var(--fail); margin: 2px 0; }

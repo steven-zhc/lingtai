@@ -21,12 +21,13 @@ import {
   parseCases,
   runCases,
 } from '../src/index.ts'
+import type { AriaState, Rect, Seen } from '../src/ports.ts'
 import { ACT_SYSTEM, EXTRACT_SYSTEM, resolveOpen } from '../src/run.ts'
 
 const SNAP = '- heading "Merged" [ref=e1]\n- link "PR 2" [ref=e2]\n- link "PR 1" [ref=e3]'
 
 interface PageOpts {
-  elements?: Record<string, { text: string; href?: string; state?: boolean }>
+  elements?: Record<string, { text: string; href?: string; state?: boolean; aria?: AriaState | null }>
   url?: string
   gotoFails?: string
   gotoUnsettled?: boolean
@@ -36,10 +37,28 @@ interface PageOpts {
   /** What the page's visible text reads; a page check compares against it. */
   text?: string
   textFails?: string
+  /** The accessibility snapshot the page returns; the default has three refs. */
+  snapshot?: string
+  /** One snapshot per call, in order (the last repeats); calls are counted in `snapshotCalls`. */
+  snapshots?: string[]
+  /** Where each ref is (`seen`); a ref with no entry answers an error. */
+  places?: Record<string, Seen>
+  /** The window `window()` answers; default 1280×720. */
+  window?: { width: number; height: number }
+  /** `picture` fails with this message; the plain screenshot is then tried. */
+  pictureFails?: string
+  /** Where each ref is in the picture; a ref with no entry has no box there. */
+  pictured?: Record<string, Rect>
+  /** What `unstyled()` answers; `'fails'` makes it fail. Default: nothing failed to load. */
+  unstyled?: { url: string; own: boolean } | 'fails'
+  /** Every screenshot after the first fails with this message. */
+  shotFails?: string
 }
 
 function fakePage(opts: PageOpts = {}) {
   const log: string[] = []
+  const snapshotCalls = { n: 0 }
+  const shots = { n: 0 }
   const cookies: (readonly Cookie[])[] = []
   const page: Page = {
     goto: (u) => {
@@ -54,7 +73,10 @@ function fakePage(opts: PageOpts = {}) {
           )
     },
     setViewport: (w, h) => Effect.sync(() => void log.push(`viewport ${w}×${h}`)),
-    snapshot: () => Effect.succeed(SNAP),
+    snapshot: () => {
+      const n = ++snapshotCalls.n
+      return Effect.succeed(opts.snapshots?.[Math.min(n, opts.snapshots.length) - 1] ?? opts.snapshot ?? SNAP)
+    },
     url: () => opts.url ?? 'http://x/p/demo/pr',
     text: () => {
       log.push('text')
@@ -66,16 +88,47 @@ function fakePage(opts: PageOpts = {}) {
       const el = opts.elements?.[ref]
       return el === undefined
         ? Effect.fail(new PageError({ message: 'no such element' }))
-        : Effect.succeed({ text: el.text, href: el.href ?? '', state: el.state ?? false })
+        : Effect.succeed({
+            text: el.text,
+            href: el.href ?? '',
+            state: el.state ?? false,
+            aria: el.aria === undefined ? {} : el.aria,
+          })
     },
+    seen: (ref, box) => {
+      log.push(box === true ? `seen ${ref} box` : `seen ${ref}`)
+      const at = opts.places?.[ref]
+      return at === undefined ? Effect.fail(new PageError({ message: 'no such element' })) : Effect.succeed(at)
+    },
+    window: () => Effect.succeed(opts.window ?? { width: 1280, height: 720 }),
     act: (ref, action, value) => {
       log.push(`act ${action} ${ref} ${value}`)
       return opts.actFails === undefined ? Effect.succeed(null) : Effect.fail(new PageError({ message: opts.actFails }))
     },
-    screenshot: () => Effect.succeed(new Uint8Array([1])),
+    screenshot: () =>
+      opts.shotFails === undefined || ++shots.n === 1
+        ? Effect.succeed(new Uint8Array([1]))
+        : Effect.fail(new PageError({ message: opts.shotFails })),
+    picture: (targets, how) => {
+      if (opts.shotFails !== undefined) return Effect.fail(new PageError({ message: opts.shotFails }))
+      log.push(`picture ${targets.map((t) => t.ref).join(',')}${how?.restore === false ? ' keep' : ''}`)
+      return opts.pictureFails === undefined
+        ? Effect.succeed({
+            png: new Uint8Array([2]),
+            width: 1280,
+            height: 720,
+            window: { left: 0, top: 0, right: 1280, bottom: 720 },
+            boxes: targets.map((t) => opts.pictured?.[t.ref] ?? null),
+          })
+        : Effect.fail(new PageError({ message: opts.pictureFails }))
+    },
+    unstyled: () =>
+      opts.unstyled === 'fails'
+        ? Effect.fail(new PageError({ message: 'page closed' }))
+        : Effect.succeed(opts.unstyled ?? null),
     addCookies: (c) => Effect.sync(() => void cookies.push(c)),
   }
-  return { page, log, cookies }
+  return { page, log, cookies, snapshotCalls }
 }
 
 const browserOf = (make: () => Page): Browser => ({
@@ -116,6 +169,8 @@ function run(
     stash?: Stash
     /** Aborts the run while the model call is in flight. */
     abortOnAsk?: boolean
+    /** Aborts the run as the first picture is taken. */
+    abortOnPicture?: boolean
     /** Use cases already resolved, in place of parsing `cases`. */
     resolved?: UseCase[]
     /** The application's address; default `http://x`. */
@@ -128,6 +183,10 @@ function run(
   const { model, prompts, asks } = modelOf(o.answers ?? [], o.abortOnAsk === true ? () => ctl.abort() : undefined)
   const pages = o.pages ?? []
   const fake = fakePage(o.page)
+  if (o.abortOnPicture === true) {
+    const inner = fake.page.picture
+    fake.page.picture = (t, h) => inner(t, h).pipe(Effect.tap(() => Effect.sync(() => ctl.abort())))
+  }
   const deps = {
     browser: browserOf(() => pages.shift() ?? fake.page),
     model,
@@ -147,6 +206,7 @@ function run(
     asks,
     log: fake.log,
     cookies: fake.cookies,
+    snapshotCalls: fake.snapshotCalls.n,
   }))
 }
 
@@ -202,6 +262,43 @@ const SID: Cookie = {
   httpOnly: true,
   secure: false,
 }
+
+describe('given: lines already run in the use case (#1963)', () => {
+  const two = (n: string) => `## ${n}\n- given: a —— one\n- given: b —— two\n- do: open /x`
+  const ran = (sentence: string) => ({ seed: 'a', sentence, params: { a: { k: sentence } } })
+  it('each line is handed the lines that took before it, and the next use case starts empty', async () => {
+    const seen: unknown[] = []
+    const r = await run(`${two('u1')}\n\n${two('u2')}`, {
+      seed: (n, sentence, before) =>
+        Effect.sync(() => {
+          seen.push([n, before])
+          return { note: null, cookies: [], takenWhen: null, ran: ran(sentence) }
+        }),
+    })
+    expect(r.summary.results.map((x) => x.status)).toEqual(['passed', 'passed'])
+    expect(seen).toEqual([
+      ['a', []],
+      ['b', [ran('one')]],
+      ['a', []],
+      ['b', [ran('one')]],
+    ])
+  })
+  it('a line that did not take is not handed on', async () => {
+    const seen: unknown[] = []
+    let n = 0
+    await run(`${two('u1')}\n\n${two('u2')}`, {
+      seed: (_s, sentence, before) =>
+        Effect.suspend(() => {
+          seen.push(before)
+          n += 1
+          return n === 2
+            ? Effect.fail(new SeedNotTaken({ message: 'the seed did not take' }))
+            : Effect.succeed({ note: null, cookies: [], takenWhen: null, ran: ran(sentence) })
+        }),
+    })
+    expect(seen[2]).toEqual([])
+  })
+})
 
 describe('given: cookies and taken-when: (#1699)', () => {
   const cases = '## a\n- given: account —— a signed-in user\n- do: open /x'
@@ -488,31 +585,287 @@ describe('check:', () => {
     expect(EXTRACT_SYSTEM).toContain('Only when the description names the address or the URL')
   })
 
-  describe('count = 0', () => {
-    const nf = answer({ found: false, value: '', ref: null, reason: 'no such notice on the page' })
-    const casesOf = (op: string) => `## a\n- do: open /x\n- check: the notices ${op}`
+  describe('align and same space (#1988)', () => {
+    const SNAPSHOT = '- link "Logo" [ref=e1]\n- heading "Title" [ref=e2]\n- main "Content" [ref=e3]'
+    const named = (a: string | null, b: string | null = null, reason = '') => answer({ a, b, reason })
+    const rect = (left: number, top = 0, width = 100, height = 20) => ({
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+    })
+    const alignCase = '## a\n- do: open /x\n- check: align left of the title and the logo'
+    const spaceIn = (b: string) => `## a\n- do: open /x\n- check: same space left and right of the content in ${b}`
+    const places = (e2: number, e1 = 16) => ({ e1: rect(e1), e2: rect(e2) })
 
-    it('passes when nothing is found, and the step carries the reason', async () => {
-      const r = await run(casesOf('count = "0"'), { page: { elements }, answers: [nf] })
+    it('passes within 1 px, reads each element once and asks one question that names both', async () => {
+      const r = await run(alignCase, {
+        page: { snapshot: SNAPSHOT, places: places(17) },
+        answers: [named('e2', 'e1')],
+      })
+      expect(r.summary.results[0]!.steps[1]).toMatchObject({ status: 'passed', message: null })
+      expect(r.asks).toHaveLength(1)
+      expect(r.log.filter((l) => l.startsWith('seen'))).toEqual(['seen e2', 'seen e1'])
+      expect(r.prompts[0]).toContain('Description A: the title')
+      expect(r.prompts[0]).toContain('Description B: the logo')
+    })
+    it('is red at 2 px, with both numbers and both elements’ own lines', async () => {
+      const r = await run(alignCase, { page: { snapshot: SNAPSHOT, places: places(18) }, answers: [named('e2', 'e1')] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toBe('left of "the title" is 18, left of "the logo" is 16')
+      expect(step.readFrom).toContain('heading "Title"')
+      expect(step.readFrom).toContain('link "Logo"')
+    })
+    it('never shows the model the edge, a number or a pixel', async () => {
+      const r = await run(alignCase, { page: { snapshot: SNAPSHOT, places: places(18) }, answers: [named('e2', 'e1')] })
+      expect(r.prompts[0]).not.toMatch(/\bleft of\b|\d+ ?px/)
+    })
+    it('the same element for both fails the try, asks again, and is never a pass', async () => {
+      const r = await run(alignCase, {
+        page: { snapshot: SNAPSHOT, places: places(16) },
+        answers: [named('e2', 'e2'), named('e2', 'e2')],
+      })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toBe('the model named ref e2 for both "the title" and "the logo"')
+      expect(r.asks).toHaveLength(2)
+      expect(r.log.some((l) => l.startsWith('seen'))).toBe(false)
+    })
+    it('a second try can find them', async () => {
+      const r = await run(alignCase, {
+        page: { snapshot: SNAPSHOT, places: places(16) },
+        answers: [named('e2', 'e2'), named('e2', 'e1')],
+      })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+    })
+    it('an element not found, or a ref not in the snapshot, is two tries and then red', async () => {
+      const missing = await run(alignCase, {
+        page: { snapshot: SNAPSHOT },
+        answers: [named('e2', null, 'no logo'), named('e2', null, 'no logo')],
+      })
+      expect(missing.summary.results[0]!.steps[1]!.message).toContain('not found: no logo')
+      expect(missing.summary.results[0]!.steps[1]!.message).toContain('(a title, a label)')
+      expect(missing.asks).toHaveLength(2)
+      const stray = await run(alignCase, {
+        page: { snapshot: SNAPSHOT },
+        answers: [named('e2', 'e99'), named('e2', 'e99')],
+      })
+      expect(stray.summary.results[0]!.steps[1]!.message).toBe('ref e99 is not in the snapshot')
+    })
+    it('a hidden element is red at once, naming its description and ref, with no second try', async () => {
+      const r = await run(alignCase, {
+        page: { snapshot: SNAPSHOT, places: { e1: rect(16), e2: { hidden: true } } },
+        answers: [named('e2', 'e1')],
+      })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('"the title" (ref e2) is hidden')
+      expect(r.asks).toHaveLength(1)
+    })
+    it('a read that errors fails the try', async () => {
+      const r = await run(alignCase, { page: { snapshot: SNAPSHOT }, answers: [named('e2', 'e1'), named('e2', 'e1')] })
+      expect(r.summary.results[0]!.steps[1]!.message).toBe('ref e2: no such element')
+      expect(r.asks).toHaveLength(2)
+    })
+    it('the model did not answer: two tries, then red', async () => {
+      const r = await run(alignCase, { page: { snapshot: SNAPSHOT }, answers: [none, none] })
+      expect(r.summary.results[0]!.steps[1]!.message).toContain('the model did not answer')
+    })
+
+    it('same space in an element compares the gaps to its box', async () => {
+      const places = { e3: rect(16, 0, 368), e1: rect(0, 0, 400) }
+      const r = await run(spaceIn('the bar'), { page: { snapshot: SNAPSHOT, places }, answers: [named('e3', 'e1')] })
+      expect(r.summary.results[0]!.steps[1]!).toMatchObject({ status: 'passed' })
+      const red = await run(spaceIn('the bar'), {
+        page: { snapshot: SNAPSHOT, places: { e3: rect(16, 0, 353), e1: rect(0, 0, 400) } },
+        answers: [named('e3', 'e1')],
+      })
+      expect(red.summary.results[0]!.steps[1]!.message).toContain('left 16, right 31')
+    })
+    it('reads the container as its box, and the element as what a person sees', async () => {
+      const places = { e3: rect(16, 0, 368), e1: rect(0, 0, 400) }
+      const r = await run(spaceIn('the bar'), { page: { snapshot: SNAPSHOT, places }, answers: [named('e3', 'e1')] })
+      expect(r.log.filter((l) => l.startsWith('seen'))).toEqual(['seen e3', 'seen e1 box'])
+    })
+    it('in the window it asks for A alone and measures from the width without the scrollbar', async () => {
+      const content = { e3: rect(16, 0, 1265 - 32) }
+      const r = await run(spaceIn('the window'), {
+        page: { snapshot: SNAPSHOT, places: content, window: { width: 1265, height: 700 } },
+        answers: [named('e3')],
+      })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+      expect(r.prompts[0]).not.toContain('Description B')
+      expect(r.log.filter((l) => l.startsWith('seen'))).toEqual(['seen e3'])
+      const crooked = await run(spaceIn('the window'), {
+        page: { snapshot: SNAPSHOT, places: content, window: { width: 1280, height: 700 } },
+        answers: [named('e3')],
+      })
+      expect(crooked.summary.results[0]!.steps[1]!.message).toContain('left 16, right 31')
+    })
+    it('a step is named by its line', async () => {
+      const r = await run(spaceIn('the window'), { page: { snapshot: SNAPSHOT }, answers: [named(null)] })
+      expect(r.summary.results[0]!.steps[1]!.name).toBe('check: same space left and right of the content in the window')
+    })
+
+    describe('a stylesheet that did not load (#2001)', () => {
+      const other = { url: 'https://cdn.example/bootstrap.css', own: false }
+      const mine = { url: 'http://x/app.css', own: true }
+      const both = `## a\n- do: open /x\n- check: align left of the title and the logo\n- check: same space left and right of the content in the window\n- check: the title = "Merged"`
+      it('ends both layout steps skipped, asks no model, keeps the picture, and runs the next step', async () => {
+        const r = await run(both, {
+          page: {
+            snapshot: SNAPSHOT,
+            places: places(40),
+            unstyled: other,
+            elements: { e1: { text: 'Merged' } },
+          },
+          answers: [MERGED],
+        })
+        const steps = r.summary.results[0]!.steps
+        const why = 'cannot be tested: the stylesheet https://cdn.example/bootstrap.css did not load'
+        expect(steps[1]).toMatchObject({ status: 'skipped', message: why, notTested: why })
+        expect(steps[2]).toMatchObject({ status: 'skipped', notTested: why })
+        expect(steps[1]!.screenshot).not.toBeNull()
+        expect(steps[2]!.screenshot).not.toBeNull()
+        expect(r.summary.results[0]!.status).toBe('passed')
+        // The only question asked is the text check's own.
+        expect(r.asks).toHaveLength(1)
+        expect(steps[3]!.status).toBe('passed')
+        expect(steps[3]!.notTested).toBeUndefined()
+      })
+      it('stays skipped with its reason when the screenshot cannot be taken, and the next step runs', async () => {
+        const r = await run(both.replace(/\n- check: the title.*$/, ''), {
+          page: { snapshot: SNAPSHOT, unstyled: other, shotFails: 'gone' },
+        })
+        const steps = r.summary.results[0]!.steps
+        expect(steps[1]!.status).toBe('skipped')
+        expect(steps[1]!.notTested).toContain('bootstrap.css')
+        expect(steps[1]!.message).toContain('screenshot failed: gone')
+        expect(steps[1]!.notTested).not.toContain('screenshot')
+        expect(steps[2]!.status).toBe('skipped')
+        expect(r.summary.results[0]!.status).not.toBe('broken')
+      })
+      it("runs the check when only the application's own stylesheet failed, and a red one says so", async () => {
+        const r = await run(alignCase, {
+          page: { snapshot: SNAPSHOT, places: places(18), unstyled: mine },
+          answers: [named('e2', 'e1')],
+        })
+        const step = r.summary.results[0]!.steps[1]!
+        expect(step.status).toBe('failed')
+        expect(step.notTested).toBeUndefined()
+        expect(step.message).toBe(
+          'left of "the title" is 18, left of "the logo" is 16; the page\'s own stylesheet http://x/app.css did not load',
+        )
+        const green = await run(alignCase, {
+          page: { snapshot: SNAPSHOT, places: places(17), unstyled: mine },
+          answers: [named('e2', 'e1')],
+        })
+        expect(green.summary.results[0]!.steps[1]).toMatchObject({ status: 'passed', message: null })
+      })
+      it('runs as today when the page cannot be asked', async () => {
+        const r = await run(alignCase, {
+          page: { snapshot: SNAPSHOT, places: places(18), unstyled: 'fails' },
+          answers: [named('e2', 'e1')],
+        })
+        expect(r.summary.results[0]!.steps[1]!.message).toBe('left of "the title" is 18, left of "the logo" is 16')
+      })
+    })
+  })
+
+  describe('count =', () => {
+    const refs = (r: string[], reason = '') => answer({ refs: r, reason })
+    const casesOf = (op: string) => `## a\n- do: open /x\n- check: the notices ${op}`
+    const SQUARES = [
+      '- generic [ref=e4]:',
+      '  - \'generic "round 0: failed" [ref=e5]\'',
+      '  - \'generic "round 1: passed" [ref=e6]\'',
+      '  - \'generic "round 2: passed" [ref=e7]\'',
+    ].join('\n')
+
+    it('counts elements that have no text of their own', async () => {
+      const r = await run(casesOf('count = "3"'), { page: { snapshot: SQUARES }, answers: [refs(['e5', 'e6', 'e7'])] })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+    })
+
+    it('an item whose text holds a comma counts once', async () => {
+      const snapshot = '- listitem "a, b" [ref=e1]\n- listitem "c" [ref=e2]'
+      const r = await run(casesOf('count = "2"'), { page: { snapshot }, answers: [refs(['e1', 'e2'])] })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+    })
+
+    it('an empty list passes count = 0 and carries the reason', async () => {
+      const r = await run(casesOf('count = "0"'), { answers: [refs([], 'no such notice on the page')] })
       const step = r.summary.results[0]!.steps[1]!
       expect(step.status).toBe('passed')
       expect(step.message).toContain('no such notice on the page')
     })
 
-    it.each(['count = "1"', '= "Merged"', 'contains "Merged"', 'matches "Merged"'])(
-      '%s still fails on not found',
-      async (op) => {
-        const r = await run(casesOf(op), { page: { elements }, answers: [nf, nf] })
-        const step = r.summary.results[0]!.steps[1]!
-        expect(step.status).toBe('failed')
-        expect(step.message).toMatch(/^not found:/)
-      },
-    )
+    it('an empty list fails count = 1 with found 0', async () => {
+      const r = await run(casesOf('count = "1"'), { answers: [refs([]), refs([])] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('found 0, want count = 1')
+      expect(step.message).toContain('text or a name')
+    })
 
-    it('a found, non-empty value still fails', async () => {
-      const a = answer({ found: true, value: 'Merged', ref: 'e1', reason: '' })
-      const r = await run(casesOf('count = "0"'), { page: { elements }, answers: [a, a] })
-      expect(r.summary.results[0]!.steps[1]!.status).toBe('failed')
+    it('a repeated ref is counted once', async () => {
+      const r = await run(casesOf('count = "1"'), { answers: [refs(['e2', 'e2'])] })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+    })
+
+    it('a ref not in the snapshot fails the try', async () => {
+      const r = await run(casesOf('count = "1"'), { answers: [refs(['e2', 'e99']), refs(['e2', 'e99'])] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toBe('ref e99 is not in the snapshot')
+    })
+
+    it('count = 0 with something found fails and names it', async () => {
+      const r = await run(casesOf('count = "0"'), { answers: [refs(['e2']), refs(['e2'])] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain('found 1, want count = 0')
+      expect(step.message).toContain('PR 2')
+    })
+
+    it('a second try reads a fresh snapshot, so a ref only it has is valid', async () => {
+      const snapshots = ['- listitem "a" [ref=e1]', '- listitem "a" [ref=e1]\n- listitem "b" [ref=e8]']
+      const r = await run(casesOf('count = "2"'), { page: { snapshots }, answers: [refs(['e1']), refs(['e1', 'e8'])] })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+      expect(r.snapshotCalls).toBe(2)
+    })
+
+    it('a ref-like string inside an element name is page text, not a ref', async () => {
+      const snapshot = '- heading "Example [ref=e99]" [ref=e1]'
+      const r = await run(casesOf('count = "2"'), {
+        page: { snapshot },
+        answers: [refs(['e1', 'e99']), refs(['e1', 'e99'])],
+      })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toBe('ref e99 is not in the snapshot')
+    })
+
+    it('a found element is named by its own line, not by ref-like text in another', async () => {
+      const snapshot = '- heading "Example [ref=e99]" [ref=e1]\n- link "Other" [ref=e2]'
+      const r = await run(casesOf('count = "2"'), { page: { snapshot }, answers: [refs(['e2']), refs(['e2'])] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.message).toContain('link "Other"')
+      expect(step.message).not.toContain('Example')
+    })
+
+    it('never shows the model the expected number', async () => {
+      const r = await run(casesOf('count = "7777"'), { answers: [refs([]), refs([])] })
+      for (const p of r.prompts) expect(p).not.toContain('7777')
+    })
+
+    it.each(['= "Merged"', 'contains "Merged"', 'matches "Merged"'])('%s still fails on not found', async (op) => {
+      const nf = answer({ found: false, value: '', ref: null, reason: 'no such notice on the page' })
+      const r = await run(casesOf(op), { page: { elements }, answers: [nf, nf] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('failed')
+      expect(step.message).toMatch(/^not found:/)
     })
   })
 
@@ -582,7 +935,7 @@ describe('provenance is whole', () => {
   it('an answer off the schema is not coerced', async () => {
     const bad = answer({ ref: 'e1', action: 'fill', value: 42, reason: '' })
     const r = await run('## a\n- do: fill Quantity with 42', { answers: [bad, bad] })
-    expect(r.log).toEqual([])
+    expect(r.log).toEqual(['picture '])
     expect(r.summary.results[0]!.steps[0]!.message).toMatch(/^the model did not answer/)
   })
 })
@@ -651,8 +1004,63 @@ describe('do:', () => {
   const cases = '## a\n- do: open /x\n- do: click the card\n- check: t = "Merged"\n## b\n- do: open /y'
   it('acts on the ref the model named', async () => {
     const r = await run('## a\n- do: click the card', { answers: [answer({ ref: 'e2', action: 'click', reason: '' })] })
-    expect(r.log).toEqual(['act click e2 '])
+    expect(r.log).toEqual(['picture e2 keep', 'act click e2 '])
     expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('leaves a before picture with one box and the act in its words, and none on the picture after', async () => {
+    const r = await run('## a\n- do: click the card', {
+      page: { pictured: { e2: { left: 1, top: 2, right: 30, bottom: 40 } } },
+      answers: [answer({ ref: 'e2', action: 'click', reason: '' })],
+    })
+    const step = r.summary.results[0]!.steps[0]!
+    expect(step.before?.screenshot).toEqual(new Uint8Array([2]))
+    expect(step.before?.marks).toMatchObject({
+      says: 'Clicked "the card".',
+      boxes: [{ name: 'the card', left: 1, top: 2, right: 30, bottom: 40 }],
+      expected: null,
+      found: null,
+      compared: null,
+    })
+    expect(step.marks).toBeUndefined()
+    expect(step.screenshot).toEqual(new Uint8Array([1]))
+  })
+  it('a before picture that fails does not stop the act or change its status', async () => {
+    const ans = () => [answer({ ref: 'e2', action: 'click', reason: '' })]
+    const withFail = await run('## a\n- do: click the card', { page: { pictureFails: 'no room' }, answers: ans() })
+    const without = await run('## a\n- do: click the card', { answers: ans() })
+    expect(withFail.log).toEqual(['picture e2 keep', 'act click e2 '])
+    expect(withFail.summary.results[0]!.steps[0]!.status).toBe(without.summary.results[0]!.steps[0]!.status)
+    expect(withFail.summary.results[0]!.steps[0]!.before).toBeUndefined()
+  })
+  it('a failed act keeps its before picture, and the words say it failed', async () => {
+    const r = await run('## a\n- do: click the card', {
+      page: { actFails: 'covered' },
+      answers: [answer({ ref: 'e2', action: 'click', reason: '' })],
+    })
+    const step = r.summary.results[0]!.steps[0]!
+    expect(step.status).toBe('failed')
+    expect(step.message).toBe('click on e2: covered')
+    expect(step.before?.marks.says).toBe('Clicking "the card" failed.')
+  })
+  it('types a value into the element, in the words of the case', async () => {
+    const r = await run('## a\n- do: type "Dune" into the title', {
+      answers: [answer({ ref: 'e1', action: 'fill', value: 'Dune', reason: '' })],
+    })
+    expect(r.summary.results[0]!.steps[0]!.before?.marks.says).toBe('Typed "Dune" into "the title".')
+  })
+  it('a scroll takes no before picture', async () => {
+    const r = await run('## a\n- do: scroll to the last card', {
+      answers: [answer({ ref: 'e2', action: 'scroll', reason: '' })],
+    })
+    expect(r.summary.results[0]!.steps[0]!.before).toBeUndefined()
+  })
+  it('an interrupt between the before picture and the act makes no act', async () => {
+    const r = await run('## a\n- do: click the card', {
+      abortOnPicture: true,
+      answers: [answer({ ref: 'e2', action: 'click', reason: '' })],
+    })
+    expect(r.log.some((l) => l.startsWith('act'))).toBe(false)
+    expect(r.summary.results[0]!.steps[0]!.status).toBe('broken')
   })
   it('scrolls the element the model named', async () => {
     const r = await run('## a\n- do: scroll to the last card', {
@@ -690,7 +1098,7 @@ describe('do:', () => {
         answer({ ref: 'e2', action: 'hover', reason: '' }),
       ],
     })
-    expect(r.log).toEqual(['act press e1 ControlOrMeta+K', 'act hover e2 '])
+    expect(r.log).toEqual(['picture e1 keep', 'act press e1 ControlOrMeta+K', 'picture e2 keep', 'act hover e2 '])
   })
   it('presses a page-level key with no ref, sending it to the page', async () => {
     const r = await run('## a\n- do: Press ControlOrMeta+K.', {
@@ -718,7 +1126,7 @@ describe('do:', () => {
     const r = await run('## a\n- do: click the card', {
       answers: [answer({ ref: null, action: 'click', reason: 'nothing matches' })],
     })
-    expect(r.log).toEqual([])
+    expect(r.log).toEqual(['picture '])
     expect(r.summary.results[0]!.steps[0]!.message).toBe('no element: nothing matches')
   })
   it('a failed do skips the rest of its use case and the next use case still runs', async () => {
@@ -1087,6 +1495,50 @@ describe('check: on a form field', () => {
     const good = await run(eq('not checked'), { page: { elements: el }, answers: read('not checked') })
     expect(good.summary.results[0]!.status).toBe('passed')
   })
+  describe('a state the page declares (#1984)', () => {
+    const state = (word: string, quoted = false) =>
+      `## a\n- do: open /x\n- check: the chip = ${quoted ? `"${word}"` : word}`
+    const chip = (aria: AriaState, text = 'Use cases') => ({ page: { elements: { e1: { text, aria } } } })
+    const status = async (md: string, aria: AriaState, text?: string) =>
+      (await run(md, { ...chip(aria, text), answers: read(text ?? 'Use cases') })).summary.results[0]!.steps[1]!
+    it('= selected passes on a selected element and fails on an unselected one, whatever label the model read', async () => {
+      expect((await status(state('selected'), { selected: 'selected' })).status).toBe('passed')
+      expect((await status(state('selected'), { selected: 'not selected' })).status).toBe('failed')
+    })
+    it('= not selected is the reverse, and each fails against the other state', async () => {
+      expect((await status(state('not selected'), { selected: 'not selected' })).status).toBe('passed')
+      const s = await status(state('not selected'), { selected: 'selected' })
+      expect(s.status).toBe('failed')
+      expect(s.message).toMatch(/got "selected"/)
+    })
+    it('pressed and expanded are read the same way', async () => {
+      expect((await status(state('pressed'), { pressed: 'pressed' })).status).toBe('passed')
+      expect((await status(state('collapsed'), { expanded: 'expanded' })).status).toBe('failed')
+      expect((await status(state('expanded'), { expanded: 'expanded' })).status).toBe('passed')
+    })
+    it('an element declaring none fails by name and is not read as not selected', async () => {
+      const s = await status(state('not selected'), {})
+      expect(s.status).toBe('failed')
+      expect(s.message).toMatch(/declares no selected state/)
+    })
+    it('a native element (aria null) and an inherited key stay text checks', async () => {
+      const md = (w: string) => `## a\n- do: open /x\n- check: the box = ${w}`
+      const r = async (w: string, text: string) =>
+        (
+          await run(md(w), {
+            page: { elements: { e1: { text, aria: null } } },
+            answers: read(text),
+          })
+        ).summary.results[0]!.steps[1]!
+      expect((await r('Selected', 'Selected')).status).toBe('passed')
+      const c = await status(md('constructor').replace('the box', 'the chip'), {}, 'constructor')
+      expect(c.status).toBe('passed')
+      expect((await status(md('__proto__').replace('the box', 'the chip'), {}, '__proto__')).status).toBe('passed')
+    })
+    it('a quoted state word is page text', async () => {
+      expect((await status(state('Selected', true), {}, 'Selected')).status).toBe('passed')
+    })
+  })
   it('the extract prompt names a checkbox or radio button as checked or not checked', () => {
     expect(EXTRACT_SYSTEM).toContain('`checked` or `not checked` for a checkbox or radio button')
   })
@@ -1142,5 +1594,168 @@ describe('a case path resolves against the base with URL rules (#1918)', () => {
       answers: [answer({ verdict: 'YES', reason: 'ok' })],
     })
     expect(r.log[0]).toBe(`goto ${CATALOG}`)
+  })
+})
+
+describe('a call that ends at an answer that does not fit is asked once more (#2002)', () => {
+  const cases = '## a\n- do: open /x\n- look: is it pretty'
+  const judged = (verdict: unknown, reason: unknown = 'because') => answer({ verdict, reason })
+  const misfit: ModelAnswer = { answer: null, costUsd: null, failure: 'no-structured-answer: ended', misfit: true }
+  it('every call asks to end at a misfit', async () => {
+    const r = await run(cases, { answers: [judged('YES')] })
+    expect(r.asks.every((a) => a.misfit === 'end')).toBe(true)
+  })
+  it('a look: asked again after a misfit goes on with the answer, under two ids', async () => {
+    const r = await run(cases, { answers: [misfit, judged('YES')] })
+    expect(r.asks.map((a) => a.callId)).toEqual(['verify:t:1:3:look', 'verify:t:1:3:look:2'])
+    expect(r.asks[0]!.read).toBe(r.asks[1]!.read)
+    expect(r.summary.results[0]!.steps[1]!.look).toMatchObject({ verdict: 'YES' })
+  })
+  it('two misfits end as no answer', async () => {
+    const r = await run(cases, { answers: [misfit, misfit] })
+    expect(r.asks).toHaveLength(2)
+    expect(r.summary.results[0]!.steps[1]!.look).toMatchObject({ verdict: 'INVALID' })
+  })
+  it('another failure is not asked again', async () => {
+    const denied: ModelAnswer = { answer: null, costUsd: null, failure: 'permission-denied: the Read was refused' }
+    const r = await run(cases, { answers: [denied, judged('YES')] })
+    expect(r.asks).toHaveLength(1)
+  })
+})
+
+describe('marks beside a step’s picture (#1998)', () => {
+  const SNAPSHOT = '- link "Logo" [ref=e1]\n- heading "Title" [ref=e2]\n- main "Content" [ref=e3]'
+  const rect = (left: number, top = 0, width = 100, height = 20) => ({
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+  })
+  const named = (a: string | null, b: string | null = null) => answer({ a, b, reason: '' })
+  const alignCase = '## a\n- do: open /x\n- check: align left of the title and the logo'
+  const marksOfStep = (r: Awaited<ReturnType<typeof run>>, i: number) => r.summary.results[0]!.steps[i]!.marks
+
+  it('an align leaves both boxes and the distance, and the picture is taken after every measurement', async () => {
+    const r = await run(alignCase, {
+      page: {
+        snapshot: SNAPSHOT,
+        places: { e1: rect(16), e2: rect(22) },
+        pictured: { e1: rect(16, 40), e2: rect(22, 80) },
+      },
+      answers: [named('e2', 'e1')],
+    })
+    const step = r.summary.results[0]!.steps[1]!
+    expect(step.status).toBe('failed')
+    expect(step.marks).toMatchObject({
+      picture: { width: 1280, height: 720 },
+      compared: { kind: 'align', edge: 'left', by: 6 },
+      expected: null,
+      found: null,
+      boxes: [
+        { name: 'the title', left: 22, top: 80 },
+        { name: 'the logo', left: 16, top: 40 },
+      ],
+    })
+    expect(step.marks!.says).toBe('The left of "the title" is 6 px to the right of the left of "the logo".')
+    // The verdict is decided before any scroll: every measurement precedes the picture.
+    const at = r.log.findIndex((l) => l.startsWith('picture'))
+    expect(at).toBeGreaterThan(-1)
+    expect(r.log.map((l, i) => (/^(seen|window)/.test(l) ? i : -1)).filter((i) => i > at)).toEqual([])
+    expect(r.log).toContain('picture e2,e1')
+  })
+
+  it('same space in the window measures the window as it stood and marks the window as compared', async () => {
+    const r = await run('## a\n- do: open /x\n- check: same space left and right of the content in the window', {
+      page: { snapshot: SNAPSHOT, places: { e3: rect(100, 0, 1080) }, pictured: { e3: rect(100, 0, 1080) } },
+      answers: [named('e3')],
+    })
+    expect(marksOfStep(r, 1)).toMatchObject({
+      compared: { kind: 'space', axis: 'horizontal', first: 100, second: 100, within: { left: 0, right: 1280 } },
+    })
+    expect(marksOfStep(r, 1)!.boxes).toHaveLength(1)
+  })
+
+  it('a value check marks the element read, with what was expected and what was found', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the title = "Merged"', {
+      page: { elements: { e1: { text: 'Merged' } }, pictured: { e1: rect(1, 2) } },
+      answers: [MERGED],
+    })
+    expect(marksOfStep(r, 1)).toMatchObject({
+      expected: 'Merged',
+      found: 'Merged',
+      compared: null,
+      boxes: [{ name: 'the title', left: 1, top: 2 }],
+    })
+    expect(marksOfStep(r, 1)!.says).toBe('"the title" reads "Merged".')
+  })
+
+  it('writes the operator where it is not =', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the title != "Open"', {
+      page: { elements: { e1: { text: 'Merged' } }, pictured: { e1: rect(1, 2) } },
+      answers: [MERGED],
+    })
+    expect(marksOfStep(r, 1)).toMatchObject({ expected: 'not "Open"', found: 'Merged' })
+  })
+
+  it('an element that is not visible in the picture has no box, and the says stands', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the title = "Merged"', {
+      page: { elements: { e1: { text: 'Merged' } } },
+      answers: [MERGED],
+    })
+    expect(marksOfStep(r, 1)!.boxes).toEqual([])
+    expect(marksOfStep(r, 1)!.says).toBe('"the title" reads "Merged".')
+  })
+
+  it('a count’s boxes are in the snapshot’s order, not the model’s', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the links count = 2', {
+      page: { snapshot: SNAPSHOT, pictured: { e1: rect(1), e2: rect(2), e3: rect(3) } },
+      answers: [answer({ refs: ['e3', 'e1', 'e3'], reason: '' })],
+    })
+    expect(r.log).toContain('picture e1,e3')
+    expect(marksOfStep(r, 1)).toMatchObject({ expected: '2', found: '2' })
+    expect(marksOfStep(r, 1)!.boxes.map((b) => b.left)).toEqual([1, 3])
+  })
+
+  it('nothing found marks no element and keeps what was expected', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the title = "Merged"', {
+      page: { elements: { e1: { text: 'Merged' } } },
+      answers: [answer({ found: false, value: '', ref: null, reason: 'no title' })],
+    })
+    expect(marksOfStep(r, 1)).toMatchObject({ boxes: [], expected: 'Merged', found: null })
+  })
+
+  it('the plain picture is taken when the marked one fails, with no marks, and the step stands', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the title = "Merged"', {
+      page: { elements: { e1: { text: 'Merged' } }, pictureFails: 'no room' },
+      answers: [MERGED],
+    })
+    const step = r.summary.results[0]!.steps[1]!
+    expect(step.status).toBe('passed')
+    expect(step.marks).toBeUndefined()
+    expect(step.screenshot).toEqual(new Uint8Array([1]))
+  })
+
+  it('a do: has no marks and its picture as it was; an address check has none either', async () => {
+    const r = await run('## a\n- do: open /x\n- do: click the button\n- check: the address contains "x"', {
+      page: { url: 'http://x/x' },
+      answers: [
+        answer({ ref: 'e1', action: 'click', value: '', reason: '' }),
+        answer({ found: true, value: 'http://x/x', ref: 'url', reason: '' }),
+      ],
+    })
+    expect(r.log.filter((l) => l.startsWith('picture'))).toEqual(['picture e1 keep'])
+    expect(r.summary.results[0]!.steps.every((s) => s.marks === undefined)).toBe(true)
+  })
+  it('an address check the model could not answer has no marks and no picture call', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the address contains "x"', {
+      page: { url: 'http://x/x' },
+      answers: [
+        answer({ found: false, value: '', ref: null, reason: 'none' }),
+        answer({ found: false, value: '', ref: null, reason: 'none' }),
+      ],
+    })
+    expect(r.summary.results[0]!.steps[1]!.status).toBe('failed')
+    expect(r.summary.results[0]!.steps[1]!.marks).toBeUndefined()
+    expect(r.log.some((l) => l.startsWith('picture'))).toBe(false)
   })
 })

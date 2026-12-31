@@ -209,15 +209,21 @@ export function StepRows({
   open = null,
   acceptance = null,
   acceptanceProblem = null,
+  useCasesHref = null,
   fixRounds = [],
+  blocked = [],
 }: {
   verdicts: readonly StepEvidence[]
   progress: AttemptProgress | null
   open?: string | null
   acceptance?: AcceptanceView | null
   acceptanceProblem?: string | null
+  /** The ticket's Use cases view, which the build row's summary links to (#1961). */
+  useCasesHref?: string | null
   /** What each fix round left, drawn as one facts line under the implement row's summary. */
   fixRounds?: readonly FixRoundHead[]
+  /** The lines a judge read as the tooling's: said under the build row, with a link where the fault is Lingtai's (#1991). */
+  blocked?: readonly { words: string; link: string | null }[]
 }) {
   const found = silentSteps(verdicts, progress)
   let { rows, silent } = found
@@ -272,7 +278,26 @@ export function StepRows({
             ) : null}
             {/* The log tail for a build, the matched files for a `watch` hold, the
                 question for a human gate. Whatever the gate had to say. */}
-            {name === 'build' ? <AcceptanceBlock view={acceptance} problem={acceptanceProblem} /> : null}
+            {name === 'build' ? (
+              <AcceptanceBlock view={acceptance} problem={acceptanceProblem} useCasesHref={useCasesHref} />
+            ) : null}
+            {name === 'build' && blocked.length > 0 ? (
+              <ul className="blocked">
+                {blocked.map((b, i) => (
+                  <li key={i}>
+                    {b.words}
+                    {b.link === null ? null : (
+                      <>
+                        {' '}
+                        <a href={b.link} target="_blank" rel="noreferrer">
+                          Report it to Lingtai
+                        </a>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {g?.evidence ? <pre className="gevidence">{g.evidence}</pre> : null}
             {/* What the actions the latest round did not reach said last time, kept
                 apart so it is never read as the step's present state. */}

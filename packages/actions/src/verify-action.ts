@@ -43,6 +43,8 @@ export interface VerifyStepRead {
   readonly name: string
   readonly status: 'passed' | 'failed' | 'broken' | 'skipped'
   readonly message: string | null
+  /** Why the step could not be tested (#2001), as `StepOutcome.notTested` has it. */
+  readonly notTested?: string
   /** Absolute path of that step's screenshot, where there is one. */
   readonly screenshot: string | null
   /** Only a `look:` that got as far as an answer (#1649): what the model saw, as `StepOutcome.look` has it. */
@@ -296,7 +298,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           // Keyed by the use case's place in the run, never its title: two use cases may share one.
           const hits = new Map<number, BlockedLine[]>()
           const keys = caseKeysOf(useCases)
-          const red: (VerifyUseCaseRead & { caseKey: string })[] = []
+          const red: (VerifyUseCaseRead & { caseKey: string; index: number })[] = []
           for (const [i, u] of useCases.entries()) {
             if (u.status !== 'failed') continue
             const failing = u.steps.filter((st) => st.status === 'failed')
@@ -324,6 +326,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               ...u,
               steps: u.steps.map((st) => (held.includes(st) ? { ...st, status: 'skipped' as const } : st)),
               caseKey: keys[i]!,
+              index: i,
             })
           }
           return { hits, red }
@@ -332,7 +335,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           useCases: readonly VerifyUseCaseRead[],
           hits: ReadonlyMap<number, readonly BlockedLine[]>,
         ): ActionResult => {
-          const said = [...hits.values()].flat().map(blockedWords)
+          const said = [...hits.values()].flat().map((b) => blockedWords(b))
           // #1859: a build told to land says *acceptance not passed* with the dispute and ruling, though every red line is blocked.
           if (deps.brief === true && context.landing !== undefined) {
             return {
@@ -501,7 +504,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         const splitFirst = splitOf(first.useCases)
         const redFirst = splitFirst.red
         if (redFirst.length === 0) {
-          if (splitFirst.hits.size === 0) return passed(path, first.useCases, [])
+          if (splitFirst.hits.size === 0) return passed(spec.environment, path, first.useCases, [])
           // Blocked is decided on the first red: a second run would only repeat a line a ticket already holds.
           return blockedPass(first.useCases, splitFirst.hits)
         }
@@ -539,6 +542,31 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             hitsOfBoth,
           )
         }
+        // A red that is *not tested* on the rerun stands (#2001): the rerun said nothing about the line, so it did not
+        // turn green, and nobody is asked whether it is flaky. Matched by the use case's place and the step's, never by title.
+        const secondKeys = caseKeysOf(second.useCases)
+        for (const r of redFirst) {
+          // The same place in the rerun, and only if what stands there is the same case: identical twins share a key.
+          const there = secondKeys[r.index] === r.caseKey ? second.useCases[r.index] : undefined
+          if (there === undefined) continue
+          for (const [k, st] of r.steps.entries()) {
+            const again = there.steps[k]
+            if (st.status !== 'failed' || again?.notTested === undefined) continue
+            return landed(
+              {
+                verdict: 'failed',
+                evidence: [
+                  `red, then not tested on the rerun: ${st.name}: ${again.notTested}`,
+                  'The first run:',
+                  evidenceOfRed(path, redFirst, false, false, spec.environment),
+                ].join('\n'),
+                findings: [],
+              },
+              first.useCases,
+              hitsOfBoth,
+            )
+          }
+        }
         // Red, then green (0108 §17): the second run being green is the first of two conditions. The other —
         // no red use case's cases are in this diff — is asked of the port, and the answer decides. Without one, or when a read failed, it is red.
         const answer: VerifyFlakyAnswer =
@@ -560,7 +588,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             hitsOfBoth,
           )
         }
-        const letThrough = passed(path, second.useCases, answer.findings)
+        const letThrough = passed(spec.environment, path, second.useCases, answer.findings)
         return hitsOfBoth.size === 0
           ? letThrough
           : {
@@ -621,8 +649,24 @@ function notPassed(
       // The first screenshot a step of it took: the one a reader opens to see it.
       screenshot: u.steps.find((step) => step.screenshot !== null)?.screenshot ?? null,
       ...(blocked.has(i) ? { blocked: [...blocked.get(i)!] } : {}),
+      ...untestedOf(u),
     })),
+    ...(nothingTested(useCases) ? { nothingTested: true as const } : {}),
   }
+}
+
+/** The steps of a use case that could not be tested (#2005), as the record carries them; nothing where all could. */
+function untestedOf(u: VerifyUseCaseRead): { untested?: { line: number; step: string; reason: string }[] } {
+  const lines = u.steps.flatMap((st) =>
+    st.notTested === undefined ? [] : [{ line: st.line, step: st.name, reason: st.notTested }],
+  )
+  return lines.length === 0 ? {} : { untested: lines }
+}
+
+/** Every `check:` of the run was not tested, and there was at least one (#2001, #2005). */
+function nothingTested(useCases: readonly VerifyUseCaseRead[]): boolean {
+  const checks = useCases.flatMap((u) => u.steps.filter((st) => st.name.startsWith('check:')))
+  return checks.length > 0 && checks.every((st) => st.notTested !== undefined)
 }
 
 function brokenSaid(broken: readonly VerifyUseCaseRead[]): string {
@@ -635,14 +679,21 @@ function brokenSaid(broken: readonly VerifyUseCaseRead[]): string {
 }
 
 function passed(
+  environment: string,
   path: string,
   useCases: readonly VerifyUseCaseRead[],
   findings: ReadonlyArray<ActionResult['findings'][number]>,
 ): ActionResult {
-  const lines = useCases.map((u) => `${u.status === 'skipped' ? 'skipped' : 'passed'}  ${u.name} (line ${u.line})`)
+  const lines = useCases.flatMap((u) => [
+    `${u.status === 'skipped' ? 'skipped' : 'passed'}  ${u.name} (line ${u.line})`,
+    ...u.steps.flatMap((st) => (st.notTested === undefined ? [] : [`not tested  ${st.name}: ${st.notTested}`])),
+  ])
+  const none = nothingTested(useCases)
+  const untested = useCases.some((u) => u.steps.some((st) => st.notTested !== undefined))
   return {
     verdict: 'passed',
-    evidence: [`${path}`, ...lines].join('\n'),
+    evidence: [...(none ? ['nothing could be tested'] : []), `${path}`, ...lines].join('\n'),
     findings: [...findings],
+    ...(untested ? { acceptance: notPassed(environment, 'untested', path, null, useCases) } : {}),
   }
 }

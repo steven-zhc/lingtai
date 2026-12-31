@@ -232,9 +232,20 @@ function runResolved(cases: string, entries: StepEntry[], answers: ModelAnswer[]
     snapshot: () => Effect.succeed(SNAP),
     url: () => 'http://x/b',
     text: () => Effect.succeed(''),
-    shown: () => Effect.succeed({ text: 'Due next week', href: '', state: false }),
+    shown: () => Effect.succeed({ text: 'Due next week', href: '', state: false, aria: {} }),
+    seen: () => Effect.succeed({ left: 0, top: 0, right: 10, bottom: 10 }),
+    window: () => Effect.succeed({ width: 1280, height: 720 }),
     act: () => Effect.succeed(null),
     screenshot: () => Effect.succeed(new Uint8Array([1])),
+    picture: (targets) =>
+      Effect.succeed({
+        png: new Uint8Array([7]),
+        width: 1280,
+        height: 720,
+        window: { left: 0, top: 0, right: 1280, bottom: 720 },
+        boxes: targets.map(() => ({ left: 0, top: 0, right: 10, bottom: 10 })),
+      }),
+    unstyled: () => Effect.succeed(null),
     addCookies: () => Effect.void,
   }
   const browser: Browser = {
@@ -418,6 +429,16 @@ describe('the translation rules', () => {
   it('say a checkbox or radio button is read as checked or not checked', () => {
     expect(RULES).toContain('`checked` or `not checked`')
   })
+  it('name the state words, and the form check accepts them quoted or not (#1984)', () => {
+    for (const w of ['selected', 'not selected', 'pressed', 'not pressed', 'expanded', 'collapsed']) {
+      expect(RULES).toContain(`\`${w}\``)
+      expect(parseStep(1, 'check', `the chip = ${w}`)).toMatchObject({ step: { expected: w } })
+    }
+    expect(parseStep(1, 'check', 'the chip = "Selected"')).toMatchObject({
+      step: { expected: 'Selected', quoted: true },
+    })
+    expect(parseStep(1, 'check', 'the chip = selected')).not.toHaveProperty('step.quoted')
+  })
 })
 
 describe('a sentence that says several things (#1834)', () => {
@@ -584,7 +605,7 @@ describe('!= (#1834)', () => {
 
   it('a check and a style check parse with !=, and an expected value holding = is the value', () => {
     expect(parseStep(1, 'check', 'the badge != "Overdue"')).toEqual({
-      step: { kind: 'check', line: 1, description: 'the badge', op: '!=', expected: 'Overdue' },
+      step: { kind: 'check', line: 1, description: 'the badge', op: '!=', expected: 'Overdue', quoted: true },
     })
     expect(parseStep(1, 'check', 'the field != "a = b"')).toMatchObject({
       step: { op: '!=', expected: 'a = b' },
@@ -693,5 +714,40 @@ describe('unanchoredNegatives (#1880)', () => {
         kase(open(2), { kind: 'untranslated', line: 3, sentence: 's' }, check(4, 'does not contain', 'y')),
       ]),
     ).toEqual([])
+  })
+})
+
+describe('a position is never read as text (#1985)', () => {
+  const lines = new Set([2])
+  const read = (step: string) => readTranslation({ refused: [], steps: [{ line: 2, step }] }, lines, [2])
+  it.each([
+    "check: the left edge of the ticket's title = the left edge of the logo in the bar",
+    'check: the content sits 16 pixels from the left edge and 16 pixels from the right edge of the window = "yes"',
+    'check: the horizontal rules under the ticket title and its facts (computed bottom borders) count = 1',
+    'check: the title is 16px from the logo = "x"',
+    'check: the margin of the title = "x"',
+  ])('refuses %s', (step) => {
+    const r = read(step)
+    expect(r?.steps).toEqual([])
+    expect(r?.refused[0]?.why).toMatch(/check: align/)
+  })
+  it('accepts a line of text and the two place forms', () => {
+    for (const step of [
+      'check: the line of "Upcoming Copy" does not contain "Overdue"',
+      'check: the line of "Left edge" contains "x"',
+      "check: align left of the ticket's title and the logo in the bar",
+      'check: same space left and right of the content in the window',
+    ]) {
+      expect(read(step)?.steps).toEqual([{ line: 2, step }])
+    }
+  })
+  it('refuses a look: that asks for a pixel amount', () => {
+    expect(read('look: is the content 16 pixels from the edge?')?.steps).toEqual([])
+    expect(read('look: does one line run under the title?')?.steps).toHaveLength(1)
+  })
+  it('says it in the prompts', () => {
+    expect(CASE_WRITING_RULES).toMatch(/never a number of pixels/)
+    expect(RULES).toMatch(/check: align left/)
+    expect(RULES).not.toMatch(/colour, layout/)
   })
 })

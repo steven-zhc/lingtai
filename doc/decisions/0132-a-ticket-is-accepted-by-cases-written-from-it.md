@@ -1,6 +1,6 @@
 # 0132 — A ticket is accepted by cases written from it at `implement` by an agent beside the implementer, run in a real browser at `build`, and judged by code
 
-**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13, optional params 2026-12-16, a seed the design names is the implementer's to change 2026-12-16, a red acceptance judged line by line 2026-12-20 · partly built (0.17.0; `name?:` and `one-of:` built 2026-12-17, the design's `seeds:` list built 2026-12-16). The discussion is
+**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13, optional params 2026-12-16, a seed the design names is the implementer's to change 2026-12-16, a red acceptance judged line by line 2026-12-20, how cases are written decided by [0134](0134-cases-are-built-from-a-list-of-abilities.md) 2026-12-29 and not built · partly built (0.17.0; `name?:` and `one-of:` built 2026-12-17, the design's `seeds:` list built 2026-12-16). The discussion is
 [design/zh/e2e-acceptance.md](../design/zh/e2e-acceptance.md), §十二 and §十三
 for the environment, the seeds and one ticket end to end; the measurements are
 [experiment 018](../experiments/018-would-an-acceptance-agent-have-caught-it.md)
@@ -53,7 +53,9 @@ supplies it as **seeds** (§12).
 
 2. **Each kind of step has one owner, and the model never decides a result.**
    The table is what the translation (§7) produces; a person or the cases agent
-   writes sentences, never these forms.
+   writes sentences, never these forms. Once [0134](0134-cases-are-built-from-a-list-of-abilities.md) is built, these
+   forms are its list of abilities and actions, and that list is where a new one is
+   added.
 
    | Step | Who | Red when |
    |---|---|---|
@@ -61,8 +63,9 @@ supplies it as **seeds** (§12).
    | `do: open /path` | code: navigation, no model | the page does not load |
    | `do: open /path at <W>×<H>` | code: sets the window to W×H, then navigates, no model; `at <W>` alone keeps the height at 720 | the page does not load |
    | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot and one action — a click, a fill, a key, a hover, a scroll, or a switch to a tab the page opened; Playwright acts | no element matches |
-   | `check: <description> <op> <expected>`, from a sentence about a value on the page (`the line of "Upcoming Copy" does not say Overdue`) | the model returns a value and the element it read it from, given the description only; code checks the value is in what that element shows, whitespace aside (or is the page's address, only when the description names the address): a text field's or text area's value, the text of a select's chosen option, `checked` or `not checked` for a checkbox or radio button, and any other element's `textContent`, then compares with `=`, `!=`, `contains`, `does not contain`, `matches` or `count =` (`CheckOp`, `packages/verify/src/cases.ts:10`) (#1834). `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
+   | `check: <description> <op> <expected>`, from a sentence about a value on the page (`the line of "Upcoming Copy" does not say Overdue`) | the model returns a value and the element it read it from, given the description only; code checks the value is in what that element shows, whitespace aside (or is the page's address, only when the description names the address): a text field's or text area's value, the text of a select's chosen option, `checked` or `not checked` for a checkbox or radio button, and any other element's `textContent`, then compares with `=`, `!=`, `contains`, `does not contain` or `matches` (`CheckOp`, `packages/verify/src/cases.ts:10`) (#1834). A state is read by code, not by the model: `= selected`, `not selected`, `pressed`, `not pressed`, `expanded` or `collapsed`, written unquoted (a quoted word is page text), takes only the element's ref from the model and compares the state the page declares (`aria-current` other than `false`, `aria-selected`, `aria-pressed`, `aria-expanded`; nearest on the element, its ancestors inside the control, or its first descendant) whole; an element declaring none fails and is never read as `not selected` (#1984). `count =` reads no text: the model returns the refs of the matching elements, code checks each is in the snapshot (one that is not fails the try), drops repeats and counts them (#1983); `count = 0` passes on an empty list, and the step says what was looked for. An element with neither text nor a name is not in the snapshot and so is not counted; the remedy is to give it a `title` or a label | the comparison fails |
    | `check: style <property> of <description> = <value>` (a style check takes `=` or `!=` only, `cases.ts:83`) (#1834) | the model returns the element; code reads `getComputedStyle`, resolving `var(--x)` on the same page. `overflow … = none` compares the element's box with its container's | the comparison fails |
+   | `check: align <edge> of <A> and <B>` (`left`, `right`, `top`, `bottom`, `center` left to right, `middle` top to bottom) and `check: same space left and right of <A> in <B>` (or `above and below`; `<B>` is an element or `the window`) (#1988) | the model names the elements' refs, in one call, from the two descriptions and the snapshot (no edge, no axis, no screenshot); code reads their rectangles and compares, 1 px, a constant a case cannot set. A rectangle is what a person sees: the element's own box when it draws a background, a border or is a replaced element (an image, a control), otherwise the rectangle of its contents, so a heading's padding is left out; `<B>` is always its box, since its contents would enclose `<A>`. `the window` is `clientWidth` by `clientHeight`, without the scrollbar. Parsed at `cases.ts` before any operator: `align` takes exactly one unquoted ` and `, `same space` splits at the last unquoted ` in `; quoted text is a label | the edges differ by more than 1 px (the red gives both numbers), the model names one element for both, an element is hidden or has no size, or a ref is not found after two tries |
    | `look: <question>`, from a sentence only a screenshot can answer (how the page looks) | the model answers YES, NO or INVALID with a reason, from a screenshot | never, until §9 says otherwise |
 
    A case may have several `given:` lines; they run in order, before its first
@@ -124,7 +127,10 @@ supplies it as **seeds** (§12).
    runs a file by hand; the other commands are §13. None is part of `pnpm test`:
    they start processes and a browser, so they are the integration half (0060 §1).
 
-6. **Where the cases run is declared in the recipe's `verify:` block.**
+6. **Where the cases run is declared in the recipe's `verify:` block.** Once
+   [0134](0134-cases-are-built-from-a-list-of-abilities.md) §3 is built, the block also names
+   the agent and is all a recipe writes to turn acceptance on: the plugins §7 names
+   are no longer written in a step's list.
    `verify.environments` names environments; each has `runs-on` (only `local` in
    0.17), `run: ai`, `workdir`, `ports`, `env`, `setup`, `start`, `ready`, `open`,
    `reset`, `clean` and `timeout`.
@@ -162,7 +168,11 @@ supplies it as **seeds** (§12).
      a `ready` not answering, or the cases not parsing. It goes
      to a person and buys no fix round (0108 §18).
 
-7. **In the attempt.**
+7. **In the attempt.** This is what runs today. [0134](0134-cases-are-built-from-a-list-of-abilities.md)
+   changes how the cases are written: the claims and their abilities are chosen at
+   `design`, a doubt is asked about there, code builds each step in place of the
+   small model's translation, and `build` matches the element names agreed at
+   `design` before a step runs. When it is built, this section is edited to say so.
    - **`implement`: two agents start together.** The `acceptance: <runtime>`
      plugin (0105 §2) is declared at `implement:` beside the implementer's
      `agent:`; at `design` it is refused by name, the refusal saying it moved.
@@ -226,7 +236,9 @@ supplies it as **seeds** (§12).
      writes into the attempt's worktree.
    - **No seed fits:** on a `spec` ticket the attempt stops at `implement` for a
      person, the board saying which state is missing; a `brief` ticket may
-     answer `no-cases` and say why.
+     answer `no-cases` and say why. Once cases are built from claims, neither stops:
+     the claim is marked *cannot be tested* and the ticket goes on
+     ([0134](0134-cases-are-built-from-a-list-of-abilities.md) §3).
    - **`review`:** the cases file is left out of the reviewed diff, in the first
      review, the re-review delta and the since-merge diff, and the prompt says it
      exists and is not the reviewer's. A change to a seed the design named
@@ -305,10 +317,10 @@ supplies it as **seeds** (§12).
 9. **`look:` is observed before it decides.** A `look:` is what the
    translation (§7) makes of a sentence only a screenshot can answer. Each one appends
    `AcceptanceLooked` to the pass's stream — the cases, the use case, the step,
-   the verdict, the reason, the screenshot's path and `mode: observe`. After
-   twenty tickets with a `look:`, its NO answers are compared with what people
-   decided about those tickets, and this section is edited to make it a gate, or
-   not. Making it one changes `mode`, not the event.
+   the verdict, the reason, the screenshot's path and `mode: observe`. The
+   model's answers are compared with people's on a set of screenshots
+   ([0134](0134-cases-are-built-from-a-list-of-abilities.md) §8), and a person then
+   decides whether it becomes a gate. Making it one changes `mode`, not the event.
 
 10. **A run's result is written in Allure's format, and Lingtai has none of its
     own.** Each run writes `allure-results/` under
@@ -384,7 +396,11 @@ supplies it as **seeds** (§12).
       <sentence>`). Lingtai walks `needs` up from it; the order comes from
       `needs`, read by code. Then, before anything runs, one call of the build
       model is given every seed's `params` in that chain and the sentence, and
-      answers each seed's params (`project: {project: demo}`, `ticket:
+      the earlier `given:` lines of the same use case that took, each with its
+      expanded sentence and the params every seed of its chain ran with (a seed
+      one of them made keeps those params unless the sentence asks for another
+      one; the first line of a use case is given none, and the next use case
+      starts again with none), and answers each seed's params (`project: {project: demo}`, `ticket:
       {project: demo, number: 201}`); the chain and its params are printed. Then
       from the top, each seed is called as *The contract* says, with its params.
       A second `given: attempt …` in one case therefore does not make the same
@@ -454,9 +470,9 @@ supplies it as **seeds** (§12).
       line, not an `environment` failure; the exception is 0108 §25's own, a seed
       whose log shows the environment itself down, which is `environment` (§18).
       Where a judge is declared it may rule the line `tooling`, which needs the
-      seed's refusal in its own words as evidence; Lingtai then files it as a
-      held `bug` in the project, naming the seed, and the attempt goes on (0108
-      §25 has the four causes and the filing). Where none is declared it is
+      seed's refusal in its own words as evidence; the line is then blocked, the
+      PR and the page name the seed, and the attempt goes on (0108 §25 has the
+      four causes and the blocking). Where none is declared it is
       answered as `red`, as in §7.
 
 13. **Commands that make seeds easy to write.**

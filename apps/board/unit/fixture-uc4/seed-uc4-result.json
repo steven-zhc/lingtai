@@ -1,0 +1,206 @@
+{
+  "uuid": "seed-uc4",
+  "historyId": "seed-uc4",
+  "name": "Marks",
+  "fullName": "cases/books.uc: Marks",
+  "status": "failed",
+  "stage": "finished",
+  "start": 3000,
+  "stop": 3400,
+  "statusDetails": {
+    "message": "\"the heading\" starts 6 px right of \"the logo\" (left edges)."
+  },
+  "labels": [
+    {
+      "name": "suite",
+      "value": "cases/books.uc"
+    }
+  ],
+  "links": [],
+  "parameters": [
+    {
+      "name": "line",
+      "value": "21"
+    }
+  ],
+  "steps": [
+    {
+      "name": "given: seven books exist",
+      "status": "passed",
+      "stage": "finished",
+      "start": 3220,
+      "stop": 3270,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "given-blank-attachment.png",
+          "type": "image/png"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "22"
+        }
+      ]
+    },
+    {
+      "name": "do: click the add button",
+      "status": "passed",
+      "stage": "finished",
+      "start": 3230,
+      "stop": 3280,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "uc4-do-attachment.png",
+          "type": "image/png"
+        },
+        {
+          "name": "marks",
+          "source": "uc4-do-marks-attachment.json",
+          "type": "application/json"
+        },
+        {
+          "name": "before",
+          "source": "uc4-before-attachment.png",
+          "type": "image/png"
+        },
+        {
+          "name": "before marks",
+          "source": "uc4-before-marks-attachment.json",
+          "type": "application/json"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "23"
+        }
+      ]
+    },
+    {
+      "name": "check: the heading aligns left with the logo",
+      "status": "failed",
+      "stage": "finished",
+      "start": 3240,
+      "stop": 3290,
+      "statusDetails": {
+        "message": "\"the heading\" starts 6 px right of \"the logo\" (left edges)."
+      },
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "uc4-align-attachment.png",
+          "type": "image/png"
+        },
+        {
+          "name": "marks",
+          "source": "uc4-align-marks-attachment.json",
+          "type": "application/json"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "24"
+        }
+      ]
+    },
+    {
+      "name": "check: the heading reads \"Book List (8)\"",
+      "status": "failed",
+      "stage": "finished",
+      "start": 3250,
+      "stop": 3300,
+      "statusDetails": {
+        "message": "got \"Book List (7)\""
+      },
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "uc4-value-attachment.png",
+          "type": "image/png"
+        },
+        {
+          "name": "marks",
+          "source": "uc4-value-marks-attachment.json",
+          "type": "application/json"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "25"
+        },
+        {
+          "name": "read from",
+          "value": "heading \"Book List (7)\" [level=1]"
+        }
+      ]
+    },
+    {
+      "name": "check: the title reads \"A new book\"",
+      "status": "passed",
+      "stage": "finished",
+      "start": 3260,
+      "stop": 3310,
+      "statusDetails": {},
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "uc4-pass-attachment.png",
+          "type": "image/png"
+        },
+        {
+          "name": "marks",
+          "source": "uc4-pass-marks-attachment.json",
+          "type": "application/json"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "26"
+        }
+      ]
+    },
+    {
+      "name": "check: the delete button is shown",
+      "status": "failed",
+      "stage": "finished",
+      "start": 3270,
+      "stop": 3320,
+      "statusDetails": {
+        "message": "No element matched \"the delete button\"."
+      },
+      "steps": [],
+      "attachments": [
+        {
+          "name": "screenshot",
+          "source": "uc4-missing-attachment.png",
+          "type": "image/png"
+        },
+        {
+          "name": "marks",
+          "source": "uc4-missing-marks-attachment.json",
+          "type": "application/json"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "line",
+          "value": "27"
+        }
+      ]
+    }
+  ],
+  "attachments": []
+}

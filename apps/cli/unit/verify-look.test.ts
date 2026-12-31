@@ -115,3 +115,49 @@ describe('a refused Read is not an answer (#1643)', () => {
     expect(a.failure).toBeNull()
   })
 })
+
+describe('what a question asks for reaches the run request (#2002)', () => {
+  const take = async (
+    q: { misfit?: 'end'; read?: string },
+    failure: { kind: string; detail: string } | null = null,
+  ) => {
+    const sent: { onMisfit?: string }[] = []
+    const rt = {
+      run: (r: { onMisfit?: string }) => {
+        sent.push(r)
+        return Effect.succeed({
+          exitCode: 0,
+          turns: 1,
+          durationMs: 1,
+          costUsd: null,
+          failure,
+          text: null,
+          sessionId: '',
+        })
+      },
+    } as unknown as Runtime
+    const model = runtimeModel(
+      rt,
+      { cwd: '/p', settingsPath: '/p.json' },
+      {},
+      {
+        runtime: rt,
+        where: { cwd: '/l', settingsPath: '/l.json' },
+        results: '/res',
+      },
+    )
+    const a = await Effect.runPromise(
+      model.ask({ prompt: 'p', schema: {}, model: 'm', signal: new AbortController().signal, callId: 'c', ...q }),
+    )
+    return { onMisfit: sent[0]?.onMisfit, a }
+  }
+  it('repairs a call with no file, ends one with a file, and says nothing when not asked', async () => {
+    expect((await take({ misfit: 'end' })).onMisfit).toBe('repair')
+    expect((await take({ misfit: 'end', read: '/res/a.png' })).onMisfit).toBe('end')
+    expect((await take({})).onMisfit).toBeUndefined()
+  })
+  it('says misfit from the failure kind alone', async () => {
+    expect((await take({}, { kind: 'no-structured-answer', detail: 'x' })).a.misfit).toBe(true)
+    expect((await take({}, { kind: 'timeout', detail: 'x' })).a.misfit).toBeUndefined()
+  })
+})

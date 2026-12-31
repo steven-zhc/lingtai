@@ -977,6 +977,7 @@ export function Standing({
   record = null,
   attemptsShown = [],
   fallback = null,
+  results = null,
   whole = null,
   events = null,
   eventCount = 0,
@@ -1036,6 +1037,8 @@ export function Standing({
   /** The attempts the record can show and the one its bare page opens on: Discussion follows the stepper with them (#1656). */
   attemptsShown?: number[]
   fallback?: TabKey | null
+  /** The attempt the Use cases view shows (#1961): the discussion's placeholder names it while that view is open. */
+  results?: number | null
   /** *The whole ticket* and the ticket's events, the right column's two panels (#1653): the slots' content, null while closed. */
   whole?: ReactNode
   events?: ReactNode
@@ -1490,6 +1493,7 @@ export function Standing({
       state={standing.state}
       attemptsShown={attemptsShown}
       fallback={fallback}
+      results={results}
       reason={standing.reason}
       triageStatus={standing.triageStatus}
       discussions={discussions}

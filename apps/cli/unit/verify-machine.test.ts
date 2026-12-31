@@ -33,9 +33,20 @@ const page: Page = {
   snapshot: () => Effect.succeed(SNAP),
   url: () => 'http://127.0.0.1:1/',
   text: () => Effect.succeed(''),
-  shown: () => Effect.succeed({ text: 'Saved', href: '', state: false }),
+  shown: () => Effect.succeed({ text: 'Saved', href: '', state: false, aria: {} }),
+  seen: () => Effect.succeed({ left: 0, top: 0, right: 10, bottom: 10 }),
+  window: () => Effect.succeed({ width: 1280, height: 720 }),
   act: () => Effect.succeed(null),
   screenshot: () => Effect.succeed(new Uint8Array([1, 2, 3])),
+  picture: (targets) =>
+    Effect.succeed({
+      png: new Uint8Array([7]),
+      width: 1280,
+      height: 720,
+      window: { left: 0, top: 0, right: 1280, bottom: 720 },
+      boxes: targets.map(() => ({ left: 0, top: 0, right: 10, bottom: 10 })),
+    }),
+  unstyled: () => Effect.succeed(null),
   addCookies: () => Effect.void,
 }
 

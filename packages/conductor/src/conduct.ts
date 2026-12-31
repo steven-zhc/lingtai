@@ -57,6 +57,7 @@ import {
   lineRoundStartedOf,
   flakyOwedOf,
   pendingRedoOf,
+  unreadOutcomeOf,
   cutOffPromptOf,
   expandPrompt,
   integrationStream,
@@ -103,7 +104,7 @@ import {
 import {
   decideImplementOutcome,
   doneWhenItems,
-  parseImplementOutcome,
+  readImplementOutcome,
   type ImplementOutcome,
   type ProjectState,
 } from '@lingtai/domain'
@@ -142,7 +143,13 @@ import {
 } from '@lingtai/recipe'
 
 import { designedSeedsIn } from './designed-seeds.ts'
-import { buildTicketFile, parseTicketFileAnswer, type TicketFileAnswer, type TicketFacts } from './ticket-file.ts'
+import {
+  buildTicketFile,
+  parseTicketFileAnswer,
+  ticketFilePrompt,
+  type TicketFileAnswer,
+  type TicketFacts,
+} from './ticket-file.ts'
 
 /** The model that writes a landing's `TICKET.md` summary (#1724): its own constant, since no recipe key names it. */
 const TICKET_FILE_MODEL = 'claude-haiku-5-5'
@@ -328,6 +335,7 @@ import {
   type Claimed,
   type Judged,
   type AcceptanceMaterial,
+  blockToolingLines,
   type Judging,
   type AttemptPorts,
   type Worked,
@@ -437,7 +445,6 @@ import {
   satisfyTicketEffect,
   type SplitChildBrief,
 } from './ticket/commands.ts'
-import { fileTooling } from './tooling-filing.ts'
 import { outcomeFormNote, withUnreadTail } from './unread-tail.ts'
 import { readExampleIn, readCasesIn, readTemplate, seedFilesIn } from './verify-cases.ts'
 
@@ -933,6 +940,14 @@ export const continuationSpentWithTriage = (
     /** A person's fix rounds inside `rounds`: the allowance is judged without them. */
     personRounds,
   }
+}
+
+/** The `unread` and `refused` a rerun's note carries, from what `unreadOutcomeOf` read off the last ending (#1965). */
+function unreadFieldsOf(read: { readonly said: string; readonly refused?: string } | null): {
+  unread?: string
+  refused?: string
+} {
+  return read === null ? {} : { unread: read.said, ...(read.refused === undefined ? {} : { refused: read.refused }) }
 }
 
 /**
@@ -1807,6 +1822,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                         : 'the conductor stopped while it waited to be redone',
                     startedAt: stepStartedAtOf(releasedEvents, cutOffFor.step) ?? undefined,
                     ...(pendingRedo === null ? {} : { unread: pendingRedo.said }),
+                    ...(pendingRedo?.refused === undefined ? {} : { refused: pendingRedo.refused }),
                     // #1714: the round it resumes was bought by a red `verify:` where the last visit to end was
                     // a `build` whose deciding action was `verify`; the cut-off fixer has not ended.
                     ...(cutOffFor.step === 'implement' && lastEndedBuiltByVerify(releasedEvents)
@@ -1929,6 +1945,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     accountReruns,
                     why: 'a person asked to redo it',
                     startedAt: stepStartedAtOf(runEvents, cutOffFor.step) ?? undefined,
+                    // #1965: the last ending's unreadable tail and the reason its block was refused, so the redo's brief names them.
+                    ...unreadFieldsOf(unreadOutcomeOf(runEvents, cutOffFor.step)),
                     // #1825: a split round a person's redo resumes keeps its owners, as a released one does.
                     ...lineRoundResumedAt(cutOffFor.step, runEvents, options.continuing.runId),
                   }
@@ -4350,45 +4368,14 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       }
 
       /**
-       * **A `tooling` line is filed before it is routed** (#1826, 0108 §25): each is a held bug ticket, or a comment on the open
-       * one for the same failure, and the line then carries where it was filed. A filing that fails — after the port's own
-       * retries — leaves the line as it was, with no `blocked`, and the route sends that arrival to a person with the evidence.
+       * **A `tooling` line is blocked straight from the judge's answer** (#1989, 0108 §25): the record is made from what the
+       * judge was shown and what it quoted, and nothing is filed or commented. `readLines` refuses a `tooling` line the judge
+       * was not shown, so `shown` is always there; a miss is a defect.
        */
       const fileToolingLines = (
         judged: Extract<Judged, { lines: unknown }>,
         material: AcceptanceMaterial,
-      ): Effect.Effect<Judged> =>
-        Effect.gen(function* () {
-          const repository = options.client.owner === null ? null : `${options.client.owner}/${options.client.repo}`
-          const lines = yield* Effect.forEach(judged.lines, (l) =>
-            Effect.gen(function* () {
-              const shown = material.lines.find((m) => m.line === l.line)
-              if (l.cause !== 'tooling' || l.tooling === undefined || shown === undefined) return l
-              const filed = yield* Effect.result(
-                fileTooling(
-                  { tickets: options.client, recipe, repository, attempt: String(options.issue) },
-                  {
-                    line: l.line,
-                    sentence: shown.step,
-                    translation: shown.translation,
-                    useCase: shown.useCase,
-                    caseKey: shown.caseKey,
-                    stepIndex: shown.stepIndex,
-                    environment: material.environment ?? '',
-                    seedLog: shown.seedLog,
-                    ...l.tooling,
-                  },
-                ),
-              )
-              if (Result.isFailure(filed)) {
-                runLog.note('judge', `line ${l.line}: filing the tooling failure failed — ${filed.failure.message}`)
-                return l
-              }
-              return { ...l, blocked: filed.success }
-            }),
-          )
-          return { ...judged, lines }
-        })
+      ): Effect.Effect<Judged> => Effect.sync(() => blockToolingLines(judged, material))
 
       /**
        * **What a judge at `acceptance-red` reads** (#1825): the failed lines of the refusal text, each with the step its
@@ -4813,16 +4800,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           if (Result.isFailure(settings)) {
             return { written: false, why: `no settings: ${settings.failure.detail}` } as TicketFileAnswer
           }
-          const prompt = [
-            'You write the record of one landed ticket. Answer only with JSON of the shape {"summary": string, "domain": string[]}.',
-            '`summary`: one or two sentences — what changed and the decision taken. `domain`: a short list of the domain objects the change touched, by name.',
-            'Read nothing and run nothing: everything you need is below.',
-            '',
-            `# Title\n${about.title ?? '(none)'}`,
-            `# Body\n${about.body ?? '(none)'}`,
-            `# Design note\n${about.design ?? '(there is no note)'}`,
-            `# Diff stat\n${about.stat ?? '(unreadable)'}`,
-          ].join('\n')
+          const prompt = ticketFilePrompt(about)
           const callFor: SpentFor = { _tag: 'TicketFile' }
           const callId = `${runId}:ticket-file:${yield* Clock.currentTimeMillis}`
           const cwdForCall =
@@ -6309,10 +6287,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // version the check could not name what it read, so it is not offered.
           const claimedBody = took?.ticket.body ?? brief.ticket.body
           const claimedAt = took?.claimVersion
-          const read = parseImplementOutcome(outcome.text ?? null)
+          const readAny = readImplementOutcome(outcome.text ?? null)
+          const read = readAny !== null && 'declared' in readAny ? readAny : null
+          const refusedBlock = readAny !== null && 'refused' in readAny ? readAny.refused : undefined
           if (read !== null && read.form !== 'fence') runLog.note('outcome', outcomeFormNote(read.form))
           const decidedRaw = decideImplementOutcome({
             declared: read?.declared ?? null,
+            ...(refusedBlock === undefined ? {} : { refused: refusedBlock }),
             endedAbnormally: false,
             startedAt,
             head,
@@ -6681,12 +6662,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             failedKind !== 'crash' &&
             failedKind !== 'no-commits' &&
             failedKind !== 'no-structured-answer'
-          const readFix = fixed.failure == null ? parseImplementOutcome(fixed.text) : null
+          const readFixAny = fixed.failure == null ? readImplementOutcome(fixed.text) : null
+          const readFix = readFixAny !== null && 'declared' in readFixAny ? readFixAny : null
+          const refusedFix = readFixAny !== null && 'refused' in readFixAny ? readFixAny.refused : undefined
           if (readFix !== null && readFix.form !== 'fence') runLog.note('outcome', outcomeFormNote(readFix.form))
           const decidedFixRaw =
             fixed.failure == null || budgetEnded
               ? decideImplementOutcome({
                   declared: readFix?.declared ?? null,
+                  ...(refusedFix === undefined ? {} : { refused: refusedFix }),
                   endedAbnormally: budgetEnded,
                   startedAt: roundStart,
                   head: after,
@@ -7131,6 +7115,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                           : { startedAt: continuation.released.rerun.startedAt }),
                         ...('unread' in continuation.released.rerun && continuation.released.rerun.unread !== undefined
                           ? { unread: continuation.released.rerun.unread }
+                          : {}),
+                        ...('refused' in continuation.released.rerun &&
+                        continuation.released.rerun.refused !== undefined
+                          ? { refused: continuation.released.rerun.refused }
                           : {}),
                         ...('verifyRed' in continuation.released.rerun && continuation.released.rerun.verifyRed === true
                           ? { verifyRed: true as const }

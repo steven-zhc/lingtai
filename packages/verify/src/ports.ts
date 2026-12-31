@@ -5,10 +5,10 @@
 import { Data, type Effect } from 'effect'
 
 /** The cheap, fast model `do:` and `check:` use. The recipe key that overrides it arrives with #1644. */
-export const STEP_MODEL = 'haiku'
+export const STEP_MODEL = 'claude-haiku-5-5'
 
 /** The stronger model `look:` uses: 022's judge was Sonnet. */
-export const LOOK_MODEL = 'sonnet'
+export const LOOK_MODEL = 'claude-sonnet-5-6'
 
 export type JsonSchema = Record<string, unknown>
 
@@ -23,11 +23,46 @@ export class SeedNotTaken extends Data.TaggedError('SeedNotTaken')<{ readonly me
 export class WriteFailed extends Data.TaggedError('WriteFailed')<{ readonly message: string }> {}
 
 /** What one model call gave back. `answer` is null when nothing usable came; `failure` says why. */
+/** A rectangle in CSS pixels, relative to the window. */
+export interface Rect {
+  readonly left: number
+  readonly top: number
+  readonly right: number
+  readonly bottom: number
+}
+
+/** What `Page.seen` answers: where the element is, or that it is hidden. */
+export type Seen = Rect | { readonly hidden: true }
+
+/** An element a picture is asked to show; `box` is as for `Page.seen`. */
+export interface PictureTarget {
+  readonly ref: string
+  readonly box?: boolean
+}
+
+/** What `Page.picture` answers: the png, its size in CSS pixels, the window in it, and each target's rectangle in it. */
+export interface Picture {
+  readonly png: Uint8Array
+  readonly width: number
+  readonly height: number
+  readonly window: Rect
+  readonly boxes: readonly (Rect | null)[]
+}
+
+/** The page's own state of an element, each key absent when the element declares none of it. */
+export interface AriaState {
+  selected?: 'selected' | 'not selected'
+  pressed?: 'pressed' | 'not pressed' | 'mixed'
+  expanded?: 'expanded' | 'collapsed'
+}
+
 export interface ModelAnswer {
   answer: unknown | null
   costUsd: number | null
   usage?: unknown
   failure: string | null
+  /** The call ended, or was repaired, at an answer that did not fit its schema. Absent: not a misfit. */
+  misfit?: boolean
 }
 
 export interface Model {
@@ -40,7 +75,16 @@ export interface Model {
     callId: string
     /** Absent: the call has no tools. Present: one absolute file the call may read, and nothing else. */
     read?: string
+    /** `end`: the call stops at the first answer that does not fit; the caller asks once more. Absent: the command retries on its own. */
+    misfit?: 'end'
   }): Effect.Effect<ModelAnswer>
+}
+
+/** A `given:` that took: its seed, its sentence as expanded, and the params every seed of its chain ran with. */
+export type GivenRan = {
+  seed: string
+  sentence: string
+  params: Record<string, Record<string, string>>
 }
 
 /**
@@ -50,8 +94,12 @@ export interface Model {
 export type Seed = (
   seed: string,
   sentence: string,
+  /** The `given:` lines of this use case that already took, so a line can keep the params their seeds were made with. */
+  before?: readonly GivenRan[],
 ) => Effect.Effect<
   {
+    /** What this line made, for the lines after it; the runner remembers it once the line has taken. */
+    ran?: GivenRan
     note: string | null
     /** What the seed left in `{run:dir}/cookies.txt`, for the case's browser; empty when there is no file. */
     cookies: readonly Cookie[]
@@ -140,6 +188,13 @@ export interface Page {
    * Playwright returned no `Response` (a same-document navigation).
    */
   goto(url: string): Effect.Effect<{ note: string | null; status: number | null }, PageError>
+  /**
+   * The first stylesheet this document uses that did not load, and whether it is the application's own (the address first
+   * asked for has the document's origin); one from another server first, then the page's order; null when none. A request
+   * belongs to the document that made it, in its own tab: the same address in another tab or before a navigation says
+   * nothing. Fails when the page closes or navigates while it is asked.
+   */
+  unstyled(): Effect.Effect<{ url: string; own: boolean } | null, PageError>
   /** Resizes the window; it holds until the next call, and a new use case starts at `DEFAULT_VIEWPORT`. */
   setViewport(width: number, height: number): Effect.Effect<void, PageError>
   snapshot(): Effect.Effect<string, PageError>
@@ -148,20 +203,45 @@ export interface Page {
    * What the element shows, by its kind, and its `href`: a text-like `<input>` or a `<textarea>` its value; a `<select>` the
    * text of its chosen option (a multiple select's, joined by `, `); a checkbox or radio `checked` or `not checked`, with
    * `state` true (a state is compared whole, not searched); anything else its `textContent` (not `innerText`: CSS
-   * `text-transform` changes that).
+   * `text-transform` changes that). `aria` is the state the page declares for anything else, from `aria-current`,
+   * `aria-selected` (`selected`, `not selected`), `aria-pressed` (`pressed`, `not pressed`, `mixed`) and `aria-expanded`
+   * (`expanded`, `collapsed`); a key is absent when the element declares none. `aria` is null for an element read natively
+   * (text input, textarea, select, checkbox, radio), whose check is never an ARIA one.
    */
-  shown(ref: string): Effect.Effect<{ text: string; href: string; state: boolean }, PageError>
+  shown(ref: string): Effect.Effect<{ text: string; href: string; state: boolean; aria: AriaState | null }, PageError>
   /**
    * The page's whole visible text: `document.body.innerText`. Unlike `shown` this is `innerText` on purpose: it leaves
    * out hidden nodes, so `contains` means visible, and it applies `text-transform`, the page's own words as shown (0132 §2).
    */
   text(): Effect.Effect<string, PageError>
   /**
+   * Where the element is, in CSS pixels from the window's top left, as a person sees it (`align` and `same space`, #1988):
+   * the element's own box when it draws something itself (a background, a border, or a replaced element such as an
+   * image), and otherwise the rectangle of its contents, so padding is left out. `hidden` when it has no layout box, is
+   * not visible or has no size. `box` asks for the element's own box whatever it draws: a container's contents would enclose what it holds. It does not scroll: the page is measured as it has settled.
+   */
+  seen(ref: string, box?: boolean): Effect.Effect<Seen, PageError>
+  /** The window's size without its scrollbars (`documentElement.clientWidth` and `clientHeight`). */
+  window(): Effect.Effect<{ width: number; height: number }, PageError>
+  /**
    * `ref` is null only for `tab` (never names an element) and for a page `scroll`; the runner fails the other actions
    * before the call. `scroll` with a ref scrolls it into view; `tab` moves to the newest tab the page opened.
    */
   act(ref: string | null, action: PageAction, value: string): Effect.Effect<string | null, PageError>
   screenshot(): Effect.Effect<Uint8Array, PageError>
+  /**
+   * The picture of a check that named elements (#1998): scrolls to `targets` only when one is not wholly in the window,
+   * measures each as `seen` does (`box` as the check asked), takes the picture (the whole page where they do not fit in
+   * one window) and puts every scroll position back (unless `opts.restore` is false: then the page stays scrolled where the
+   * picture needed it, for the picture just before an act, #2003). A check's picture is taken after the verdict is decided:
+   * `same space … in the window` is measured against the window as it stood. `boxes` lines up with `targets`; an entry is null when the
+   * element is gone, hidden or not visible in the picture. `window` is the window in the picture's coordinates.
+   */
+  picture(
+    targets: readonly PictureTarget[],
+    /** `restore: false` leaves the page scrolled where the picture needed it: a picture taken just before an act (#2003). */
+    opts?: { readonly restore?: boolean },
+  ): Effect.Effect<Picture, PageError>
   /** Adds cookies to this page's context; one with the same name, domain and path replaces the earlier. */
   addCookies(cookies: readonly Cookie[]): Effect.Effect<void, PageError>
 }

@@ -47,17 +47,26 @@ export function toAllure(
         ? []
         : [{ name: 'screenshot', source: s.look.screenshotSource, type: 'image/png' }]),
       ...(s.screenshot === null ? [] : [attach('screenshot', s.screenshot, 'image/png', 'png')]),
+      ...(s.marks === undefined ? [] : [attach('marks', JSON.stringify(s.marks), 'application/json', 'json')]),
       ...(s.look === undefined
         ? []
         : [
             attach('verdict', s.look.verdict, 'text/plain', 'txt'),
             attach('reason', s.look.reason, 'text/plain', 'txt'),
           ]),
+      // Last, under names the readers do not take for the picture after: `screenshot` and `marks` stay the first of theirs.
+      ...(s.before === undefined
+        ? []
+        : [
+            attach('before', s.before.screenshot, 'image/png', 'png'),
+            attach('before marks', JSON.stringify(s.before.marks), 'application/json', 'json'),
+          ]),
     ],
     // Where the line is in the cases, and what a failed check read from: the board draws both (#1651).
     parameters: [
       { name: 'line', value: String(s.line) },
       ...(s.readFrom === undefined ? [] : [{ name: 'read from', value: s.readFrom }]),
+      ...(s.notTested === undefined ? [] : [{ name: 'not tested', value: s.notTested }]),
     ],
   }))
   const uuid = newId()

@@ -3,6 +3,7 @@
  * errors. A malformed line is a `Refusal` naming its line number; every one is collected.
  */
 
+import { type Axis, EDGES, type Edge } from './align.ts'
 import { UPLOAD_REFUSAL, actionList } from './ports.ts'
 import { SEED_NAME } from './seed-name.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
@@ -20,8 +21,12 @@ export type Step =
   | { kind: 'given'; line: number; seed: string; sentence: string }
   | ({ kind: 'open'; line: number; path: string; viewport?: { width: number; height: number } } & From)
   | ({ kind: 'do'; line: number; instruction: string } & From)
-  | ({ kind: 'check'; line: number; description: string; op: CheckOp; expected: string } & From)
+  | ({ kind: 'check'; line: number; description: string; op: CheckOp; expected: string; quoted?: true } & From)
   | ({ kind: 'style'; line: number; property: string; description: string; expected: string; op?: '=' | '!=' } & From)
+  /** Two elements share an edge (or a midpoint); the model names both, code compares their places (#1988). */
+  | ({ kind: 'align'; line: number; edge: Edge; a: string; b: string } & From)
+  /** `a` has the same space on both sides inside `b`, an element or `'window'` (#1988). */
+  | ({ kind: 'space'; line: number; axis: Axis; a: string; b: string | 'window' } & From)
   | ({ kind: 'look'; line: number; question: string } & From)
   /** A sentence with no (readable) entry in `cases.steps.json`: the runner fails it, naming the sentence. */
   | { kind: 'untranslated'; line: number; sentence: string; why?: string }
@@ -59,14 +64,14 @@ function findOperator(text: string): { op: CheckOp; start: number; end: number }
   return found
 }
 
-function expectedValue(raw: string): { value: string } | { reason: string } {
+function expectedValue(raw: string): { value: string; quoted?: true } | { reason: string } {
   const v = raw.trim()
   if (v === '') return { reason: 'the check has no expected value after its operator' }
   if (v.startsWith('"')) {
     if (v.length < 2 || !v.endsWith('"')) {
       return { reason: 'a quoted expected value must close with a " at the end of the line' }
     }
-    return { value: v.slice(1, -1) }
+    return { value: v.slice(1, -1), quoted: true }
   }
   return { value: v }
 }
@@ -87,9 +92,76 @@ export function subjectOf(description: string): 'page' | 'address' | 'thing' {
   return 'thing'
 }
 
+export const ALIGN_FORM = `check: align <${EDGES.join('|')}> of <A> and <B>`
+export const SPACE_FORM =
+  'check: same space left and right of <A> in <B> (or above and below), <B> an element or the window'
+
+/** Where each character is outside a `"…"` span (the quotes themselves are not). */
+function outsideQuotes(text: string): boolean[] {
+  const outside: boolean[] = []
+  let inQuote = false
+  // By UTF-16 unit, as the regex offsets that index it are: a character outside the BMP is two entries.
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '"') inQuote = !inQuote
+    outside.push(!inQuote && c !== '"')
+  }
+  return outside
+}
+
+/** Every ` word ` (whitespace on both sides) outside quotes, as the index of its first space. */
+function wordsOutside(text: string, word: string): number[] {
+  const outside = outsideQuotes(text)
+  const out: number[] = []
+  const re = new RegExp(`(?<=\\s)${word}(?=\\s)`, 'g')
+  for (let m = re.exec(text); m; m = re.exec(text)) if (outside[m.index]) out.push(m.index)
+  return out
+}
+
+const isWindow = (b: string): boolean => /^(the )?(window|viewport)$/i.test(b)
+
+/** `align <edge> of <A> and <B>`: exactly one unquoted ` and `, so neither end is guessed (#1988). */
+function parseAlign(line: number, rest: string): Parsed {
+  const m = /^align (\S+) of (.*)$/.exec(rest)
+  if (!m) return { reason: `align needs an edge and two elements; the form is ${ALIGN_FORM}` }
+  const edge = m[1]!
+  if (!(EDGES as readonly string[]).includes(edge)) {
+    return { reason: `align has no edge "${edge}"; the form is ${ALIGN_FORM}` }
+  }
+  const names = m[2]!
+  const ands = wordsOutside(names, 'and')
+  if (ands.length !== 1) {
+    return {
+      reason: `align takes two elements: ${ALIGN_FORM}; quote a label that holds "and" (found ${ands.length} unquoted "and")`,
+    }
+  }
+  const a = names.slice(0, ands[0]).trim()
+  const b = names.slice(ands[0]! + 'and'.length).trim()
+  if (a === '' || b === '') return { reason: `align needs both elements; the form is ${ALIGN_FORM}` }
+  return { step: { kind: 'align', line, edge: edge as Edge, a, b } }
+}
+
+/** `same space left and right of <A> in <B>`: <B> follows the last unquoted ` in `, since <A> may hold "in" itself. */
+function parseSpace(line: number, rest: string): Parsed {
+  const m = /^same space (left and right|above and below) of (.*)$/.exec(rest)
+  if (!m) return { reason: `same space needs a direction; the form is ${SPACE_FORM}` }
+  const names = m[2]!
+  const ins = wordsOutside(names, 'in')
+  if (ins.length === 0) return { reason: `same space needs a container after "in"; the form is ${SPACE_FORM}` }
+  const at = ins[ins.length - 1]!
+  const a = names.slice(0, at).trim()
+  const b = names.slice(at + 'in'.length).trim()
+  if (a === '' || b === '') return { reason: `same space needs an element and a container; the form is ${SPACE_FORM}` }
+  const axis: Axis = m[1] === 'left and right' ? 'horizontal' : 'vertical'
+  return { step: { kind: 'space', line, axis, a, b: isWindow(b) ? 'window' : b } }
+}
+
 const OPERATORS_SENTENCE = 'check needs one of =, !=, contains, does not contain, matches, count ='
 
 function parseCheck(line: number, rest: string): Parsed {
+  // Neither place form has an operator, so both are taken before one is looked for (#1988).
+  if (/^align \S+ of /.test(rest)) return parseAlign(line, rest)
+  if (rest.startsWith('same space ')) return parseSpace(line, rest)
   const style = /^style ([a-z-]+) of (.*)$/.exec(rest)
   const found = findOperator(rest)
   if (!found) return { reason: OPERATORS_SENTENCE }
@@ -134,7 +206,14 @@ function parseCheck(line: number, rest: string): Parsed {
     }
   }
   return {
-    step: { kind: 'check', line, description: before, op: found.op, expected: exp.value },
+    step: {
+      kind: 'check',
+      line,
+      description: before,
+      op: found.op,
+      expected: exp.value,
+      ...(exp.quoted ? { quoted: true as const } : {}),
+    },
   }
 }
 
@@ -158,6 +237,8 @@ export const STEP_TABLE = [
   `- \`do: <instruction>\`: ONE action on ONE element of the page, such as ${actionList()}, or choosing an option. ${UPLOAD_REFUSAL} Not a shell command or reading source.`,
   '- `check: <description> <op> <expected>`: reads a value that is on the page; `<op>` is `=`, `!=`, `contains`, `does not contain`, `matches` or `count =`.',
   '- `check: style <property> of <description> = <value>` (or `!=`): a computed style of one element on the page.',
+  '- `check: align <left|right|top|bottom|center|middle> of <A> and <B>`: two elements share an edge (`center` is left to right, `middle` top to bottom), to 1 pixel, measured on what a person sees: the text, unless the element draws a border or a background.',
+  '- `check: same space left and right of <A> in <B>` (or `above and below`): <A> has the same space on both sides inside <B>, an element or `the window`, to 1 pixel.',
   '- `look: <question>`: a question about the screen, answered YES or NO from a screenshot.',
 ].join('\n')
 
