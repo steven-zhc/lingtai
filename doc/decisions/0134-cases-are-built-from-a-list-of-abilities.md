@@ -308,8 +308,11 @@ Nothing says whether a change makes the checks more accurate or less.
    made for the purpose, and some are built from a real application's own markup and
    styles, with made-up content. Each has its styles in the file, so that an eval needs
    no other server. About a third are
-   held out: not looked at while a prompt is being changed, and run at the end. Every
-   miss found in real use is added.
+   held out: not looked at while a prompt is being changed, and run at the end. A
+   prompt is changed until the ordinary cases pass, so their passing does not show
+   that it works on a page it was not tuned to. The held-out cases show that. Whoever
+   writes a case decides whether it is held out, and the held-out ones test the same
+   kinds of thing as the ordinary ones. Every miss found in real use is added.
 
    **Layout is first**, with about 20 cases: aligned, 2 px off, a heading with
    padding, two elements that look alike, a hidden element, a missing one. It is to
