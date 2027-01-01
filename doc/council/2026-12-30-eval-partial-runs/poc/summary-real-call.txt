@@ -1,0 +1,9 @@
+---
+
+{
+  reason: '这次每道题每一遍都对，达到了“一道都不错”的标准；目前没有在用的版本可比，费用和耗时见报告。',
+  recommend: 'adopt'
+}
+{"costUsd":0.005108,"usage":[{"model":"claude-sonnet-5-6","tokens":{"fresh":1934,"cacheRead":0,"cacheWrite":0,"output":124}}],"failure":null}
+node evals/layout/poc/summary.ts evals/layout/results/2027-01-01-0341.json   0.91s user 0.26s system 38% cpu 3.025 total
+exit 0
