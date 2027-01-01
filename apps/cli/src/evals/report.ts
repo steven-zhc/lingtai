@@ -68,7 +68,7 @@ const costOf = (c: CaseRecord): number | null => {
 const rightRuns = (c: CaseRecord) => c.runs.filter((run) => run.right).length
 const firstRuns = (c: CaseRecord) => Math.min(3, c.runs.length)
 /** `2 / 3，再考 3 / 3`. */
-function runsOf(c: CaseRecord): string {
+export function runsOf(c: { runs: readonly { right: boolean }[] }): string {
   const [a, b] = [c.runs.slice(0, 3), c.runs.slice(3)]
   const of = (rs: readonly { right: boolean }[]) => `${rs.filter((x) => x.right).length} / ${rs.length}`
   return b.length === 0 ? of(a) : `${of(a)}，再考 ${of(b)}`

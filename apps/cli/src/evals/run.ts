@@ -19,6 +19,7 @@ import { promisify } from 'node:util'
 import { type Runtime, createClaudeCodeRuntime, createRuntime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
 import { stateDir } from '@lingtai/env'
+import { coloured } from '@lingtai/env/colour'
 import {
   type Decision,
   type LiveRead,
@@ -38,6 +39,7 @@ import { chromiumInstalled, chromiumRefusal, launchBrowser, loadPlaywright } fro
 import { Effect, type Scope } from 'effect'
 
 import { chatDir, prepare } from '../discuss.ts'
+import { type Spinner, oraSpinner } from '../steps.ts'
 import { runtimeModel } from '../verify.ts'
 import {
   CAP_USD,
@@ -75,7 +77,15 @@ import {
   scrubber,
   sealed,
 } from './store.ts'
-import { before } from './terminal.ts'
+import {
+  before,
+  examMoving,
+  examPlain,
+  finishedLine,
+  freeCheckMoving,
+  freeCheckPlain,
+  summaryPlain,
+} from './terminal.ts'
 
 /** An eval as the runner holds it: what it reads and gives is its own, so the runner sees `unknown`. */
 export type AnyEval = Eval<unknown, unknown, unknown>
@@ -150,6 +160,79 @@ export interface EvalsDeps {
   installed: () => Effect.Effect<boolean>
   /** What a real run needs; absent, only `--dry` runs. */
   real?: RealDeps
+  /**
+   * The moving line of a paid run's three waits (#2025). Absent, nothing moves and the plain lines are all there is;
+   * only the executable entry fills it, where stdout is an interactive terminal outside CI (`movingLineAllowed`).
+   */
+  spinner?: () => Spinner
+}
+
+/** The one place a wait's line is begun, moved and ended, so that no two waits overlap. */
+export interface Progress {
+  /** Says the plain line and, where there is a factory, starts a moving one. A second `begin` before `end` is a bug. */
+  begin(plain: string, moving: string): void
+  set(moving: string): void
+  /** Idempotent: clears an active line and forgets it. */
+  end(): void
+}
+
+function progressOf(deps: Pick<EvalsDeps, 'out' | 'spinner'>): Progress {
+  let active: Spinner | null = null
+  return {
+    begin(plain, moving) {
+      if (active !== null) throw new Error('a wait began while another was moving')
+      deps.out(plain)
+      if (deps.spinner !== undefined) {
+        active = deps.spinner()
+        active.start(moving)
+      }
+    },
+    set(moving) {
+      active?.message(moving)
+    },
+    end() {
+      const was = active
+      active = null
+      was?.clear()
+    },
+  }
+}
+
+/** Whether a moving line may be drawn: a terminal that shows colour, outside CI (`coloured` does not read `CI`). */
+export const movingLineAllowed = (o: { tty: boolean; coloured: boolean; ci: boolean }): boolean =>
+  o.tty && o.coloured && !o.ci
+
+/** A spinner factory that remembers which spinner is moving, so the second Ctrl+C can clear it before exiting. */
+export function tracked(make: () => Spinner): { factory: () => Spinner; clearActive: () => void } {
+  let active: Spinner | null = null
+  return {
+    factory: () => {
+      const inner = make()
+      const mine: Spinner = {
+        start(message) {
+          active = mine
+          inner.start(message)
+        },
+        message: (message) => inner.message(message),
+        clear() {
+          if (active === mine) active = null
+          inner.clear()
+        },
+      }
+      return mine
+    },
+    clearActive: () => {
+      const was = active
+      active = null
+      was?.clear()
+    },
+  }
+}
+
+/** The second Ctrl+C: `process.exit` runs no finalizer, so the moving line is cleared first. */
+export const secondPress = (o: { clear: () => void; exit: (code: number) => void }): void => {
+  o.clear()
+  o.exit(130)
 }
 
 /** What the real run needs beyond the dry one; all of it is handed in, so a test points it at fakes. */
@@ -504,6 +587,7 @@ const CASES_AT_ONCE = 4
 /** The exit code: 0 where every case is right (`--dry`) or the run finished, whatever it found (the real run). */
 export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effect<number> {
   return Effect.gen(function* () {
+    const progress = progressOf(deps)
     const parsed = parseArgs(args)
     if (parsed.refused !== null) return refuse(deps, parsed.refused)
     if (parsed.names.length === 0 && !parsed.dry) return refuse(deps, '没有写名字')
@@ -637,6 +721,13 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
     }
     return yield* Effect.scoped(
       Effect.gen(function* () {
+        // The free check's line lives as long as this scope at most: every early return closes it by the finalizer,
+        // and the success path ends it before the exam. No scope of its own: the browser must stay up for the exam.
+        const checked = jobs[0]?.cases.length ?? 0
+        if (!parsed.dry) {
+          progress.begin(freeCheckPlain(checked), freeCheckMoving(0, checked))
+          yield* Effect.addFinalizer(() => Effect.sync(progress.end))
+        }
         const browser = yield* deps.launch().pipe(Effect.result)
         if (browser._tag === 'Failure') {
           deps.out(browser.failure.message)
@@ -692,6 +783,7 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
               )
             }
             total += 1
+            if (!parsed.dry) progress.set(freeCheckMoving(total, checked))
             // A fault names its case and ends the run: nothing after it is worth the time.
             if ('fault' in r) return 1
             if ('right' in r && r.right) right += 1
@@ -715,7 +807,8 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
           deps.out('题目的标准答案不全对：没有调用模型')
           return 1
         }
-        return yield* realRun(served[0]!, parsed, real!, deps, one, tree)
+        yield* Effect.sync(progress.end)
+        return yield* realRun(served[0]!, parsed, real!, deps, one, tree, progress)
       }),
     )
   })
@@ -957,6 +1050,7 @@ function realRun(
   deps: EvalsDeps,
   one: RunOneFn,
   tree: Tree | null,
+  progress: Progress,
 ): Effect.Effect<number, never, Scope.Scope> {
   return Effect.gen(function* () {
     const { loaded, cases } = job
@@ -1090,6 +1184,8 @@ function realRun(
     else deps.signal.addEventListener('abort', onCtrlC, { once: true })
 
     const confirm = RULES.runsPerCase + 1
+    /** How many cases have a completed record: the number of a case's line is its place among them. */
+    let finished = 0
     /** One case to its end: the runs it asks for, or the fact that the command stopped before it had them all. */
     const toEnd = (c: Case<unknown, unknown>) =>
       Effect.gen(function* () {
@@ -1158,13 +1254,25 @@ function realRun(
           expected: c.expected,
           runs,
         }
-        return { done: record }
+        return yield* Effect.sync(() => {
+          finished += 1
+          deps.out(
+            finishedLine(finished, cases.length, c.heldOut ? { heldOut: true, name: '', runs: [] } : { ...record }),
+          )
+          progress.set(examMoving(finished, cases.length))
+          return { done: record }
+        })
       })
 
     // The cases are the unit of concurrency, and a run of a case goes after the one before it. `forEach` returns
     // only when every case has, so every call still out has been waited for and counted by then.
-    const ended = yield* Effect.forEach(cases, toEnd, { concurrency: CASES_AT_ONCE }).pipe(
-      Effect.ensuring(Effect.sync(() => deps.signal.removeEventListener('abort', onCtrlC))),
+    const ended = yield* Effect.acquireUseRelease(
+      Effect.sync(() => progress.begin(examPlain(cases.length), examMoving(0, cases.length))),
+      () =>
+        Effect.forEach(cases, toEnd, { concurrency: CASES_AT_ONCE }).pipe(
+          Effect.ensuring(Effect.sync(() => deps.signal.removeEventListener('abort', onCtrlC))),
+        ),
+      () => Effect.sync(progress.end),
     )
     const halt = ledger.halt
     const done = ended.flatMap((e) => (e.done === null ? [] : [e.done]))
@@ -1219,6 +1327,7 @@ function realRun(
           callPrefix: `evals-${loaded.name}-${run}-summary`,
           real,
           signal: deps.signal,
+          progress,
         })
       : null
     const result = sealed(
@@ -1295,6 +1404,7 @@ interface AdviceInput {
   callPrefix: string
   real: RealDeps
   signal: AbortSignal
+  progress: Progress
 }
 
 /**
@@ -1319,27 +1429,38 @@ function adviceOf(i: AdviceInput): Effect.Effect<Advice, never, Scope.Scope> {
     const asked = summaryAsk(decision, factsOf(i.draft, decision, i.compared, i.earlier, i.itemName))
     const prompt = i.scrub(asked.prompt)
     let cost: number | null = 0
-    for (const n of [1, 2]) {
-      if (i.signal.aborted) break
-      const got = yield* made.success.ask({
-        prompt,
-        schema: asked.schema,
-        model: SUMMARY_MODEL,
-        signal: i.signal,
-        callId: `${i.callPrefix}-${n}`,
-        misfit: 'end',
-      })
-      cost = cost === null || got.costUsd === null ? null : cost + got.costUsd
-      yield* i.write(
-        join(i.runDir, `summary-${n}.json`),
-        `${JSON.stringify({ answer: got.answer, failure: got.failure, costUsd: got.costUsd, unpriced: got.costUsd === null, ...(got.usage === undefined ? {} : { usage: got.usage }) }, null, 2)}\n`,
-      )
-      const read = got.failure === null ? readSummary(decision, got.answer) : null
-      if (read !== null) return { reason: read.reason, recommend: read.recommend, model: SUMMARY_MODEL, costUsd: cost }
-      // A Ctrl+C during the summary is a failure with no second attempt: the report is still written.
-      if (i.signal.aborted) break
-    }
-    return failedAdvice(SUMMARY_MODEL, cost)
+    // The line is begun at the first actual ask, and ended when the last attempt is over: this scope stays open until
+    // the report is printed, so `acquireRelease` here would keep it moving through the final output.
+    let started = false
+    const attempts = Effect.gen(function* () {
+      for (const n of [1, 2]) {
+        if (i.signal.aborted) break
+        if (!started) {
+          started = true
+          i.progress.begin(summaryPlain(SUMMARY_MODEL), summaryPlain(SUMMARY_MODEL))
+        }
+        const got = yield* made.success.ask({
+          prompt,
+          schema: asked.schema,
+          model: SUMMARY_MODEL,
+          signal: i.signal,
+          callId: `${i.callPrefix}-${n}`,
+          misfit: 'end',
+        })
+        cost = cost === null || got.costUsd === null ? null : cost + got.costUsd
+        yield* i.write(
+          join(i.runDir, `summary-${n}.json`),
+          `${JSON.stringify({ answer: got.answer, failure: got.failure, costUsd: got.costUsd, unpriced: got.costUsd === null, ...(got.usage === undefined ? {} : { usage: got.usage }) }, null, 2)}\n`,
+        )
+        const read = got.failure === null ? readSummary(decision, got.answer) : null
+        if (read !== null)
+          return { reason: read.reason, recommend: read.recommend, model: SUMMARY_MODEL, costUsd: cost }
+        // A Ctrl+C during the summary is a failure with no second attempt: the report is still written.
+        if (i.signal.aborted) break
+      }
+      return failedAdvice(SUMMARY_MODEL, cost)
+    })
+    return yield* attempts.pipe(Effect.ensuring(Effect.sync(i.progress.end)))
   })
 }
 
@@ -1620,9 +1741,10 @@ if (import.meta.main) {
   // The first Ctrl+C ends the run where it is: a paid one is saved as interrupted. The fiber is not interrupted, so
   // nothing is lost to it; a second Ctrl+C kills the process.
   let presses = 0
+  const moving = tracked(() => oraSpinner(process.stdout))
   process.on('SIGINT', () => {
     presses += 1
-    if (presses > 1) process.exit(130)
+    if (presses > 1) return secondPress({ clear: moving.clearActive, exit: (c) => process.exit(c) })
     console.log('Ctrl+C：正在收尾（已经发出的调用会等它回来）；再按一次直接退出')
     controller.abort()
   })
@@ -1634,6 +1756,13 @@ if (import.meta.main) {
     out: (l) => console.log(l),
     installed: chromiumReady,
     signal: controller.signal,
+    ...(movingLineAllowed({
+      tty: process.stdout.isTTY === true,
+      coloured: coloured(process.stdout),
+      ci: process.env['CI'] !== undefined,
+    })
+      ? { spinner: moving.factory }
+      : {}),
     real: {
       now: () => new Date(),
       head: gitHead,
