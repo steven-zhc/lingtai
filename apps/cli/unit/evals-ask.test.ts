@@ -133,6 +133,40 @@ describe('a call that fails is tried once more, and only one', () => {
   })
 })
 
+describe('the record of a call keeps the usage the runtime reported (#2022)', () => {
+  const usage = { 'claude-a': { inputTokens: 10, outputTokens: 5 } }
+  const read = (r: ReturnType<typeof rig>, n: number): Record<string, unknown> =>
+    JSON.parse(r.files.get(`/r/align/a/1/call-${n}.json`)!)
+
+  it('leaves exactly the value the runtime gave in call-1.json', async () => {
+    const r = rig([{ ...ok(), usage }])
+    await r.ask()
+    expect(read(r, 1).usage).toEqual(usage)
+  })
+
+  it('leaves no usage key where the runtime gave none, and keeps a falsy value as it was', async () => {
+    const r = rig([ok(), { ...ok(), usage: 0 }, { ...ok(), usage: null }])
+    await r.ask('x:a')
+    await r.ask('x:b')
+    await r.ask('x:c')
+    expect(read(r, 1)).not.toHaveProperty('usage')
+    expect(read(r, 2).usage).toBe(0)
+    expect(read(r, 3).usage).toBeNull()
+  })
+
+  it('gives each attempt of a failed call its own usage, and keeps the usage of a failed one', async () => {
+    const first = { 'claude-a': { inputTokens: 1 } }
+    const second = { 'claude-a': { inputTokens: 2 } }
+    const r = rig([
+      { ...bad('timeout: a'), usage: first },
+      { ...ok(), usage: second },
+    ])
+    await r.ask()
+    expect(read(r, 1).usage).toEqual(first)
+    expect(read(r, 2).usage).toEqual(second)
+  })
+})
+
 describe('the cap counts the calls that are out', () => {
   it('holds back the reserve for each call out: check and count are one step', async () => {
     const latches = [0, 1, 2, 3].map(() => Deferred.makeUnsafe<void>())
@@ -231,6 +265,7 @@ describe('a call cut short has its record, and a stop is published before any re
       unpriced: true,
       callId: 'c:s',
     })
+    expect(JSON.parse(files.get('/r/a/1/call-1.json')!)).not.toHaveProperty('usage')
   })
 
   it('still writes the record of a call that came back when Ctrl+C lands during the write', async () => {

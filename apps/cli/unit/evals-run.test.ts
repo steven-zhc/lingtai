@@ -1134,6 +1134,41 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     ])
   })
 
+  describe('the usage the runtime reported stays in summary-<n>.json (#2022)', () => {
+    const one = { 'claude-sonnet-5-6': { inputTokens: 100, outputTokens: 20 } }
+    const two = { 'claude-sonnet-5-6': { inputTokens: 300, outputTokens: 40 } }
+    const read = (files: Map<string, string>, n: number): Record<string, unknown> =>
+      JSON.parse(files.get(`${RUN}/summary-${n}.json`)!)
+
+    it('leaves exactly that value in summary-1.json after a full run', async () => {
+      const s = setup({
+        cases: right,
+        summary: () => ({ ...ok({ reason: '好。', recommend: 'adopt' }, 0.004), usage: one }),
+      })
+      await main(['layout', '--full'], s.d)
+      expect(read(s.files, 1).usage).toEqual(one)
+    })
+
+    it('leaves no usage key where the runtime gave none', async () => {
+      const s = setup({ cases: right })
+      await main(['layout', '--full'], s.d)
+      expect(read(s.files, 1)).not.toHaveProperty('usage')
+    })
+
+    it('gives each attempt of a failed summary its own usage', async () => {
+      const s = setup({
+        cases: right,
+        summary: (n) =>
+          n === 1
+            ? { ...bad('timeout: 120s', 0.002), usage: one }
+            : { ...ok({ reason: '好。', recommend: 'keep' }, 0.003), usage: two },
+      })
+      await main(['layout', '--full'], s.d)
+      expect(read(s.files, 1).usage).toEqual(one)
+      expect(read(s.files, 2).usage).toEqual(two)
+    })
+  })
+
   it('stops at two attempts: an answer that does not fit, then an empty reason', async () => {
     const s = setup({
       cases: right,
