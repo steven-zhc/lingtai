@@ -45,10 +45,18 @@ export interface Loaded {
   grader: AnyGrader
 }
 
-const hasEntry = (dir: string, name: string): Effect.Effect<boolean> =>
-  Effect.tryPromise({ try: () => stat(join(dir, name, 'entry.ts')), catch: (e) => e }).pipe(
+/** Whether `<dir>/<name>/entry.ts` is there: only a file that is not there is absent; a read that fails is an error. */
+const hasEntry = (dir: string, name: string): Effect.Effect<boolean, Error> =>
+  Effect.tryPromise({
+    try: () => stat(join(dir, name, 'entry.ts')),
+    catch: (e) => e as NodeJS.ErrnoException,
+  }).pipe(
     Effect.as(true),
-    Effect.orElseSucceed(() => false),
+    Effect.catch((e) =>
+      e.code === 'ENOENT' || e.code === 'ENOTDIR'
+        ? Effect.succeed(false)
+        : Effect.fail(new Error(`读不到 ${join(dir, name, 'entry.ts')}：${e.message}`)),
+    ),
   )
 
 /** The evals there are: each folder of `evalsDir` that has an `entry.ts`, by name. */

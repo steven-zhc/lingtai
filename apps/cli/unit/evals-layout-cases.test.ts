@@ -4,6 +4,7 @@
  * What no unit can say is whether a label is true as Chromium draws it: `--dry` in
  * `integration/evals-layout.test.ts` does, and the operator runs it before the first paid run.
  */
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -27,6 +28,30 @@ const { cases: read, refused } = await Effect.runPromise(readCases(layout.ev, di
 /** Each case with its expected result read out: `expected` is the eval's own, so the runner holds it as unknown. */
 const cases = read.map((c) => ({ ...c, expected: c.expected as Expected, step: (c.input as { step: string }).step }))
 const page = (name: string): string => readFileSync(`${dir}/${name}/page.html`, 'utf8')
+
+/** The sha-256 of each page as it was before the move: a page is the case, so a byte changed is a case changed. */
+const PAGE_SHA256: Record<string, string> = {
+  'align/align-1px-apart': 'ca16ffd1e90b2c07561e5a500967ca07148fef4f03453a31fd0d181aaf1a4074',
+  'align/align-bottom': '9d76e4ce8a6fee7256a87acd44ecf2ff854e446b527b2396e74ede1eb782198d',
+  'align/align-centre': '7265c8cb367c25efffdb8b5d497804a00c6655d3c7202d0ca15addbde9b2f078',
+  'align/align-right': '1762633d8623b9ea5dfe2440c0fcd4ea32d63ad4d53c882d2b59e14b66980165',
+  'align/align-top': '77a56f13bbdba2768f48eee9057df3eda339b870eaa0eef2a581428bb851dd15',
+  'align/bar-middle': '8ca74d75f157588169ba08e5fc5deb88eecc3a519fc1554a08a0f2ef1131a539',
+  'align/headings-near-names': 'c14dd79d90ca3c1133f2afed9fcbdcc7a2f5407007156d27f97a20e1caec9729',
+  'align/hidden-element': '02b98e77c067004145fde219f0f219727c6954415475dcfae42d4a53e7170934',
+  'align/left-aligned': 'bafefd256af04e60d4329795a3a1db7e4a988576252fafabaa97d085bd06c91a',
+  'align/missing-element': '8a6ac05df4cedb9646d51d699722a10f0a512dbf28255377007b03b45a1e41b2',
+  'align/off-centre-2px': 'e4b5e5ce7ec58f7e1f746f81f55d817ab580ee6a35ede4acd56669fa2cbb8bd3',
+  'align/off-left-2px': '0554111b0c6a56d1e3fc6f1540ca796f6e25c53a86986daa70c5f0d787c93d23',
+  'align/off-top-2px': '0915a43923b92156546db1c5405b78f9879a3f1b9db408afe1da16ef7c0982ef',
+  'align/padding-hides': 'abe14d5be2f9664241b82ea68a90b184f5b782003e370f620184698c9629b661',
+  'align/table-buttons-one-name': '213e4668f8461a823714c7e8030a18329c5192344c95965c2ccd067a0177f215',
+  'align/task-head-padding-in-line': '5c60f359945470b3880613f82e8dbe8b59caffddbaa6d68bbb55a220bcb56372',
+  'space/footer-space-unequal': 'd90d53581438505baa5a331df53a618485a064810bb04f85d62b118f817154de',
+  'space/space-equal-in-container': 'e91b86430f09121432d752ed802f5b3c08574e739787d45bd2efd5dd592cfecc',
+  'space/space-equal-in-window': 'bb31cd204366b851c6b29964c125c863d068e2a6832fe8e263e176e4a3882cd8',
+  'space/space-in-window': 'cf1fe4e9c938a89ccabe9c2db0b51ddf2e15ef89980779855419212d287c0c84',
+}
 
 /** The case form has no field for "hidden", so the pages whose element is hidden are listed here. */
 const HIDDEN: Record<string, string> = {
@@ -249,7 +274,10 @@ describe('evals/layout/cases', () => {
     expect(cases.map((c) => [c.name, c.step, c.expected.result, c.heldOut, c.why]).sort()).toEqual(
       TABLE.map((r) => [...r]).sort(),
     )
-    for (const [name] of TABLE) expect(page(name).length, name).toBeGreaterThan(0)
+    for (const [name] of TABLE) {
+      expect(createHash('sha256').update(page(name)).digest('hex'), `${name}: page.html`).toBe(PAGE_SHA256[name])
+    }
+    expect(Object.keys(PAGE_SHA256).sort()).toEqual(TABLE.map((r) => r[0]).sort())
   })
 
   it('has nine to eleven faulty pages and six held out', () => {
