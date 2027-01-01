@@ -138,8 +138,9 @@ same URL can be visible from a checkout and invisible to a daemon started from
     everything after its checkpoint, and the conductor's sweep runs regardless.
 
 13. **Projections are reduces, rebuilt by replay.** Each projection has its own
-    tables and a `checkpoints` row: `task_view` (the board) and
-    `finding_backlog` (minor findings). A projection reads only the log — every
+    tables and a `checkpoints` row: `task_view` (the board),
+    `finding_backlog` (minor findings), `spend` and `ticket_report`
+    (`apps/cli/src/projection.ts`). A projection reads only the log — every
     timestamp it stores comes from `event.at` — so dropping it and replaying
     yields the same table. A wrong or reshaped projection is fixed by
     `lingtai projection rebuild <name>`, never by hand. **Each projection has one
@@ -147,7 +148,8 @@ same URL can be visible from a checkout and invisible to a daemon started from
     `seq` order, with the checkpoint in the same transaction. Every other process
     appends and reads; one that must show its own write waits for the checkpoint
     to reach that event. With no conductor up the projections stand still, and the
-    lag says so.
+    lag says so. A rebuild takes the conductor lock and refuses while a daemon
+    holds it.
 
 14. **An event records a result, never the process that reached it.** An
     agent's output cannot be produced twice, so a transcript is nothing a second

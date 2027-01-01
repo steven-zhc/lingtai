@@ -8,7 +8,7 @@ They control the daemon by appending events and they watch its beacon. Exactly o
 process conducts at a time. A SQLite lock on a file under `~/.lingtai/locks/`
 enforces that, and `lingtai run` takes the same lock, so holding the lock proves
 that every claim recorded by another worker is dead. Stopping is a command that
-drains the attempt in flight. A control signal applies only to the daemon that was
+drains all active attempts and in-flight PR work. A control signal applies only to the daemon that was
 running when it was appended. `lingtai restart` drains, waits and starts, and it
 refuses before it drains, never after. Every start that takes work is recorded as
 `ConductorStarted`.
@@ -95,11 +95,12 @@ say what code it is running and who started it.
 
 8. **Stopping is a command, and the boundary is the attempt.** `lingtai shutdown
    [why]` appends `ConductorShutdownRequested` and returns. The daemon finishes
-   every attempt in flight ([0122](0122-several-passes-share-one-conductor.md) §4; the agent, every step, the merge lane) and takes nothing
+   every attempt in flight and in-flight PR work ([0122](0122-several-passes-share-one-conductor.md) §4; the agent, every step, the merge lane) and takes nothing
    new. An idle daemon wakes on the request itself rather than waiting for the
    five-minute sweep.
-   - **No default timeout.** A drain can last as long as the attempt ceiling the
-     recipe's `runtime.limits` allow, and the command prints that limit up front.
+   - **No default timeout.** A drain waits for all active attempts and in-flight
+     PR work. Each agent run has its own `runtime.limits.run.wall` ceiling; that
+     ceiling does not bound the whole drain.
    - `--timeout <duration>` gives up after that long. `--force` does not wait at
      all. Either one leaves the agent running on purpose, as an orphan for the next
      conductor to kill. The two flags cannot be combined.

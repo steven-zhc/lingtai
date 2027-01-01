@@ -42,12 +42,16 @@ in the source.
    `version`, `mode`, `branch`, `extends`, `repo`, `source`, `env`, `steps`,
    `discuss`, `pr`, `subscribers`, `runtime` and `verify`. `mode`, `branch` and `pr` are
    [0130](0130-a-project-is-solo-or-team.md)'s; `verify`, the environments an
-   acceptance script runs in, is [0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md)'s
-   (not yet built). Any other key is refused by name, and so is any
+   acceptance script runs in, is [0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md)'s.
+   Any other key is refused by name, and so is any
    `version` other than 2. `extends:` names a preset (`presets.ts`) that fills
-   whatever the file omits. The ten steps are
+   whatever the file omits. The resolved steps map has ten keys in fixed engine
+   order: nine visible stages and the `proposed` router
+   ([0103](0103-a-pass-is-ten-fixed-steps.md)). They are
    `claim · admit · prepared · design · implement · build · review · proposed · merge · end`,
-   and the order in the file is the order of the attempt.
+   regardless of their order in the YAML file. Restart the daemon before adding
+   newly supported plugin syntax to a live recipe
+   ([the plugin body](../design/the-plugin-body.md)).
 
 3. **A step is a plain list of plugins, and the plugin is the key.** Each entry
    has exactly one plugin key (`run:`, `agent:`, `worktree:`, `queue:`,

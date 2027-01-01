@@ -26,16 +26,16 @@ database:
   # `postgres` or `sqlite`; nothing here means *not set up*, and every command
   # that opens the log refuses by name until `lingtai init` writes one.
   store: postgres
-  # One URL. It stands in for both the pooled and the session-mode connection,
-  # because 1.0's store has no split. **It must not go through a transaction
-  # pooler** (#157): LISTEN/NOTIFY breaks there without erroring. On Supabase
-  # the direct host is `db.<project-ref>.supabase.co:5432`; the
-  # `...pooler.supabase.com` one is what the dashboard offers first.
+  # Prefer a direct or session URL. LISTEN/NOTIFY and migrations need one;
+  # a transaction pooler alone does not work. If this URL is pooled, export
+  # LINGTAI_DIRECT_DATABASE_URL with the same hostname and database path;
+  # otherwise the waker falls back to the pooled URL.
   #
   # A LINGTAI_DATABASE_URL exported into a process wins, and decides postgres
   # for that process — which is what makes CI, launchd and a container work with
   # no file at all. Where that one is a pooler, export
-  # LINGTAI_DIRECT_DATABASE_URL beside it, on the same database; there is no key
+  # LINGTAI_DIRECT_DATABASE_URL beside it, with matching hostname and database
+  # path; there is no key
   # for it here.
   #
   # With `store: sqlite` there is no url: the log is ~/.lingtai/lingtai.db, and
@@ -154,6 +154,9 @@ limits:
 # Nothing here, on purpose. A test never reads this file: it is exactly the
 # operator's log and App. The integration half runs on a SQLite file of its own;
 # the few files on `@lingtai/event-store/test/postgres`'s ON_POSTGRES list need
-# LINGTAI_TEST_DATABASE_URL (and, behind a pooler, LINGTAI_TEST_DIRECT_DATABASE_URL)
-# exported into the shell that runs them — its own database, never this one's,
-# and not through a pooler either — and are skipped where it is not.
+# LINGTAI_TEST_DATABASE_URL exported into the shell that runs them — its own
+# database, never this one's — and are skipped where it is not. ADR 0115
+# requires a direct or session test URL. Current code accepts a pooled test URL
+# and can use LINGTAI_TEST_DIRECT_DATABASE_URL for session work only when its
+# hostname and database path match the main test URL; otherwise the waker
+# falls back to the pooled URL.
