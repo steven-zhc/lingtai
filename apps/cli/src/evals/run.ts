@@ -955,7 +955,7 @@ const git = (cwd: string, args: string[]): Effect.Effect<string, Error> =>
   })
 
 /** `HEAD`'s first nine digits. Not `--short=9`, which grows where the prefix is ambiguous. */
-const gitHead = (cwd: string): Effect.Effect<string, Error> =>
+export const gitHead = (cwd: string): Effect.Effect<string, Error> =>
   git(cwd, ['rev-parse', 'HEAD']).pipe(Effect.map((out) => out.trim().slice(0, 9)))
 
 /** The pathspec that leaves a result and a live file out: they are what a run writes, never the code it measured. */
@@ -970,7 +970,7 @@ export const DIRTY_ARGS = [
 ] as const
 
 /** What git says is changed and not committed, a line for each file, untracked ones one by one. */
-const gitDirty = (cwd: string): Effect.Effect<string[], Error> =>
+export const gitDirty = (cwd: string): Effect.Effect<string[], Error> =>
   git(cwd, [...DIRTY_ARGS]).pipe(Effect.map((out) => out.split('\n').filter((l) => l !== '')))
 
 /**
