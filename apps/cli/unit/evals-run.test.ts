@@ -418,7 +418,7 @@ describe('what is written', () => {
     expect(r.cases[0]!.promptHash).toBe(hashOf('P align/a'))
     expect(r.cost.pricedUsd).toBeCloseTo(0.03)
     expect(s.files.get(`${RUN}/report.md`)).toContain('## 做错的题')
-    expect(s.out).toEqual(['# layout/align/a：没法比', `${RUN}/report.md`])
+    expect(s.out).toEqual(['# layout/align/a：没法比', '$LINGTAI_HOME/evals/layout/2026-12-29-0905/report.md'])
     expect(JSON.parse(s.files.get(`${RUN}/align/a/2/grade.json`)!)).toMatchObject([{ item: 'answer', result: 'pass' }])
     expect(JSON.parse(s.files.get(`${RUN}/align/a/2/call-1.json`)!)).toMatchObject({ answer: 'yes', costUsd: 0.01 })
   })
@@ -436,6 +436,7 @@ describe('what is written', () => {
     expect(s.files.has(`${RUN}/result.json`)).toBe(true)
     expect(s.out.join('\n')).toContain('report.md 没有写下来：ENOSPC')
     expect(s.out.join('\n')).toContain('# layout/align/a：')
+    expect(s.out.at(-1)!.endsWith('另一个在 $LINGTAI_HOME/evals/layout/2026-12-29-0905')).toBe(true)
   })
 
   it('exits 1 too where only result.json cannot be written, and says so', async () => {
