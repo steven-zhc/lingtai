@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ABILITIES, abilityOf, type Ability } from '../src/abilities.ts'
+import { ABILITIES, abilityOf } from '../src/abilities.ts'
 import { parseStep, type Step } from '../src/cases.ts'
 import { LOOK_MODEL, STEP_MODEL } from '../src/ports.ts'
 
@@ -10,8 +10,6 @@ const parse = (line: string): Step => {
   if (!('step' in r)) throw new Error(`${line}: ${r.reason}`)
   return r.step
 }
-
-const byId = (id: string): Ability => ABILITIES.find((a) => a.id === id)!
 
 describe('the list of abilities', () => {
   it('has the ten entries, all off', () => {
