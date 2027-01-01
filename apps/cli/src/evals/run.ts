@@ -16,7 +16,7 @@ import type { AddressInfo } from 'node:net'
 import { dirname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { createRuntime } from '@lingtai/agent'
+import { createClaudeCodeRuntime, createRuntime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
 import { stateDir } from '@lingtai/env'
 import type { Browser, Model } from '@lingtai/verify'
@@ -66,6 +66,8 @@ type AnyEval = Eval<unknown, unknown, unknown>
 type AnyGrader = Grader<unknown, unknown, unknown>
 type AnyCase = Case<unknown, unknown>
 
+export type ModelUse = 'exam' | 'summary'
+
 export interface EvalsDeps {
   /** The repository's `evals/`. */
   evalsDir: string
@@ -76,7 +78,8 @@ export interface EvalsDeps {
   serve: (dir: string) => Effect.Effect<string, never, Scope.Scope>
   /** Whether Chromium is installed. Without it the command refuses: it never downloads one. */
   installed: () => Effect.Effect<boolean>
-  makeModel: () => Effect.Effect<Model, { message: string }, Scope.Scope>
+  /** `exam` is started as production starts it; `summary` is not production's, and is started as cheaply as it can be. */
+  makeModel: (use: ModelUse) => Effect.Effect<Model, { message: string }, Scope.Scope>
   git: Git
   now: () => Date
   out: (line: string) => void
@@ -254,7 +257,7 @@ function measure(w: World, c: AnyCase, n: number, run: string, inner: Model, mod
       )
       for (const call of got.calls) {
         saved += 1
-        yield* o.keep(join(dir, `call-${saved}.json`), { ...call.answer, seconds: call.ms / 1000, prompt: call.prompt })
+        yield* o.keep(join(dir, `call-${saved}.json`), recordOf(call))
       }
       if (w.deps.signal.aborted) return '按了 Ctrl+C'
       if (o.ledger.halt !== null) return o.ledger.halt
@@ -289,18 +292,26 @@ interface Budget {
 }
 
 /** The advice of a full run: code's where it has decided, and the agent's reason or opinion. */
+/** What is kept of a call, on this machine only. */
+const recordOf = (c: Call) => ({ ...c.answer, seconds: c.ms / 1000, prompt: c.prompt })
+
 function advise(
+  w: World,
   d: Decision,
   now: RunResult,
   was: RunResult | null,
   earlier: readonly RunResult[],
-  inner: Model,
-  ledger: Budget['ledger'],
-  signal: AbortSignal,
+  budget: Budget,
 ) {
-  return Effect.gen(function* (): Effect.fn.Return<NonNullable<RunResult['advice']>> {
-    if (d.recommend === 'unknown') return { reason: `${d.why}。`, recommend: 'unknown', model: null, costUsd: null }
+  return Effect.gen(function* () {
+    type Advice = NonNullable<RunResult['advice']>
+    if (d.recommend === 'unknown') {
+      return { reason: `${d.why}。`, recommend: 'unknown', model: null, costUsd: null } satisfies Advice
+    }
     const ask = summaryAsk(d, factsOf(now, was, d, earlier))
+    const inner = yield* w.deps.makeModel('summary').pipe(Effect.mapError((e) => new Error(e.message)))
+    const { ledger } = budget
+    const { signal } = w.deps
     const calls: Call[] = []
     const model = recorded(inner, { model: SUMMARY_MODEL, ledger, aside: 0, calls, abort: () => undefined })
     const cost = () =>
@@ -313,15 +324,17 @@ function advise(
         callId: `evals-${now.eval}-${now.run}-summary-${tries}`,
         misfit: 'end',
       })
+      const call = calls.at(-1)
+      if (call !== undefined) yield* budget.keep(join(budget.local, `summary-${tries}.json`), recordOf(call))
       const read = got.failure === null ? readSummary(d, got.answer) : null
-      if (read !== null) return { ...read, model: SUMMARY_MODEL, costUsd: cost() }
+      if (read !== null) return { ...read, model: SUMMARY_MODEL, costUsd: cost() } satisfies Advice
     }
     return {
       reason: `${d.why}。写总结的 agent 两次都没答成，要自己看下面的结果。`,
       recommend: d.recommend ?? 'unknown',
       model: SUMMARY_MODEL,
       costUsd: cost(),
-    }
+    } satisfies Advice
   })
 }
 
@@ -341,7 +354,7 @@ function paidRun(w: World, cases: readonly AnyCase[], p: Parsed, s: Store) {
     if ((yield* s.any(run)) !== null) return yield* Effect.fail(new Error(`${run} 已经有了，过一分钟再考`))
     const local = join(s.local, run)
     yield* mkdirNew(local)
-    const inner = yield* deps.makeModel().pipe(Effect.mapError((e) => new Error(e.message)))
+    const inner = yield* deps.makeModel('exam').pipe(Effect.mapError((e) => new Error(e.message)))
     const model = p.model ?? entry.runtime.model
     const lost: string[] = []
     const budget: Budget = {
@@ -428,9 +441,7 @@ function paidRun(w: World, cases: readonly AnyCase[], p: Parsed, s: Store) {
     }
     const was = live === null ? null : yield* s.inRepository(live.run)
     const earlier = (yield* s.full).filter((r) => sameVersion(r, base))
-    const advice = full
-      ? yield* advise(decide(base, was, entry.runtime.model), base, was, earlier, inner, budget.ledger, deps.signal)
-      : null
+    const advice = full ? yield* advise(w, decide(base, was, entry.runtime.model), base, was, earlier, budget) : null
     const now: RunResult = {
       ...base,
       against: was !== null && incomparable(base, was) === null ? was.run : null,
@@ -580,11 +591,36 @@ export const loadFrom =
       }
     })
 
-/** The claude-code runtime, tool-free, as the eval's model port: what `verify run` builds (`verify.ts`). */
-export const realModel = (): Effect.Effect<Model, { message: string }, Scope.Scope> =>
+/**
+ * A tool-free run still carries Claude Code's own system prompt, its tools and its list of skills: 14,000 tokens beside
+ * the 400 of the first real summary, written to an hour's cache that nothing reads again. This leaves them out. The
+ * subscription's login is kept, which `--bare` would not.
+ */
+export const summaryRuntime = (binary?: string) =>
+  createClaudeCodeRuntime({
+    ...(binary === undefined ? {} : { binary }),
+    permissionMode: 'default',
+    extraArgs: [
+      '--setting-sources',
+      'project,local',
+      '--strict-mcp-config',
+      '--tools',
+      '',
+      '--system-prompt',
+      'You write a short text from the facts you are given, in the form you are given.',
+    ],
+  })
+/** Writing to the cache costs more than sending, and the one call is never repeated. */
+export const SUMMARY_ENV = { DISABLE_PROMPT_CACHING: '1' }
+
+/** The claude-code runtime, tool-free, as a model port. For the exam it is what `verify run` builds (`verify.ts`). */
+export const realModel = (use: ModelUse): Effect.Effect<Model, { message: string }, Scope.Scope> =>
   Effect.gen(function* () {
     const fail = (e: unknown) => ({ message: `cannot start the model: ${e instanceof Error ? e.message : String(e)}` })
-    const runtime = yield* Effect.try({ try: () => createRuntime('claude-code', { tools: 'none' }), catch: fail })
+    const runtime = yield* Effect.try({
+      try: () => (use === 'exam' ? createRuntime('claude-code', { tools: 'none' }) : summaryRuntime()),
+      catch: fail,
+    })
     const chatId = `evals-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     const where = yield* prepare(chatId).pipe(Effect.mapError(fail))
     yield* Effect.addFinalizer(() =>
@@ -592,7 +628,7 @@ export const realModel = (): Effect.Effect<Model, { message: string }, Scope.Sco
         Effect.ignore,
       ),
     )
-    return runtimeModel(runtime, where, runnableEnv({}))
+    return runtimeModel(runtime, where, runnableEnv(use === 'exam' ? {} : SUMMARY_ENV))
   })
 
 /**

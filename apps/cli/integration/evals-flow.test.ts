@@ -127,6 +127,9 @@ describe('a full run', () => {
     expect(first.out).toContain('echo：不建议采用')
     expect(result('2027-01-05-0930')).toMatchObject({ live: null, against: null, advice: { recommend: 'keep' } })
     expect(asked.filter((m) => m !== SUMMARY_MODEL)).toHaveLength(15)
+    const kept = JSON.parse(readFileSync(join(home, 'evals/echo/2027-01-05-0930/summary-1.json'), 'utf8')) as object
+    expect(kept).toMatchObject({ answer: { reason: '错了一道。' }, costUsd: 0.01 })
+    expect(Object.keys(kept)).toContain('prompt')
     expect(git('status', '--porcelain')).toContain('evals/echo/results/')
 
     writeFileSync(join(root, 'mine.txt'), 'staged by a person')

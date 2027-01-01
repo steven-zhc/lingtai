@@ -6,7 +6,7 @@ import type { Call } from '../../../evals/define.ts'
 import entry from '../../../evals/layout/entry.ts'
 import { SUMMARY_USD, newLedger, recorded, serviceFailed } from '../src/evals/ask.ts'
 import { parseCase } from '../src/evals/cases.ts'
-import { parseArgs, runIdOf } from '../src/evals/run.ts'
+import { SUMMARY_ENV, parseArgs, runIdOf, summaryRuntime } from '../src/evals/run.ts'
 
 describe('the command line', () => {
   it.each([
@@ -34,6 +34,20 @@ describe('the command line', () => {
   it('names a run by its minute, in UTC', () => {
     expect(runIdOf(new Date('2027-01-05T09:30:12Z'))).toBe('2027-01-05-0930')
   })
+})
+
+it("starts the summary without Claude Code's own prompt, tools and cache, which cost more than the exam", () => {
+  const { args } = summaryRuntime().invocation!({
+    runId: 'r',
+    cwd: '/',
+    settingsPath: '/s.json',
+    env: {},
+    model: 'claude-sonnet-5-6',
+    limits: { wallMs: 1 },
+  })
+  expect(args[args.indexOf('--tools') + 1]).toBe('')
+  expect(args[args.indexOf('--system-prompt') + 1]).toMatch(/^You write a short text/)
+  expect(SUMMARY_ENV).toEqual({ DISABLE_PROMPT_CACHING: '1' })
 })
 
 describe('a case on disk', () => {
