@@ -1232,11 +1232,11 @@ function realRun(
     const heading = report.split('\n')[0]!
     if (saved.result === null && saved.report === null) {
       deps.out(heading)
-      deps.out(join(runDir, 'report.md'))
+      deps.out(scrub(join(runDir, 'report.md')))
     } else if (saved.result === null || saved.report === null) {
       deps.out(report)
       const lost = saved.result === null ? 'report.md' : 'result.json'
-      deps.out(`${lost} 没有写下来：${(saved.result ?? saved.report)!.message}；另一个在 ${runDir}`)
+      deps.out(`${lost} 没有写下来：${(saved.result ?? saved.report)!.message}；另一个在 ${scrub(runDir)}`)
       return 1
     } else {
       deps.out(report)
