@@ -217,6 +217,11 @@ describe('the report of a full run', () => {
     }
   })
 
+  it('counts a wrong held-out case in the number of cases that were right', () => {
+    const text = reportOf(full({ cases: [kase('align/a', [run(), run(), run()], true), held('align/zz-held', false)] }))
+    expect(text).toContain('题：对 1 / 共 2 道')
+  })
+
   it('lists the earlier runs of the same version', () => {
     const text = reportOf(full(), {
       earlier: { runs: [{ run: '2026-12-31-0900', right: 19, total: 20 }], unreadable: [] },

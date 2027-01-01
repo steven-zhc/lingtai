@@ -426,7 +426,7 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
       return refuse(deps, `名字要写成 <eval>[/<场景>[/<题>]]，收到了 ${parsed.names[0]}`)
     }
     if (parsed.full && scenario !== undefined) {
-      return refuse(deps, `--full 考的是整个 eval，不能只写一部分，收到了 ${parsed.names[0]}`)
+      return refuse(deps, '--full 考的是整个 eval，不能只写一部分')
     }
     const listed = yield* (deps.list ?? (() => listEvals(deps.evalsDir)))().pipe(Effect.result)
     if (listed._tag === 'Failure') {
@@ -487,7 +487,10 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
         loaded.success,
       ).pipe(Effect.result)
       if (read._tag === 'Failure') {
-        deps.out(read.failure.message)
+        // A paid run names no case: a held-out case's name is said by `--dry` alone.
+        deps.out(
+          parsed.dry ? read.failure.message : `读不到 ${name} 的题目，所以不跑；pnpm evals --dry ${name} 会说是哪里`,
+        )
         return 1
       }
       loads.push({ loaded: loaded.success, read: read.success })
@@ -500,14 +503,19 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
         return 2
       }
       if (caseName !== undefined && !found.includes(`${scenario}/${caseName}`)) {
-        const inIt = found.filter((f) => f.startsWith(`${scenario}/`)).map((f) => f.slice(scenario.length + 1))
+        const inIt = (
+          parsed.dry
+            ? found.filter((f) => f.startsWith(`${scenario}/`))
+            : loads[0]!.read.cases.filter((c) => c.scenario === scenario && !c.heldOut).map((c) => c.name)
+        ).map((f) => f.slice(scenario.length + 1))
         deps.out(`${evalName}/${scenario} 没有题 "${caseName}"；有的是：${inIt.join('、')}`)
         return 2
       }
     }
     const refused = loads.flatMap((l) => l.read.refused)
     if (refused.length > 0) {
-      for (const r of refused) deps.out(r)
+      if (parsed.dry) for (const r of refused) deps.out(r)
+      else deps.out(`有 ${refused.length} 道题不合规矩，所以不跑；pnpm evals --dry ${picked.join(' ')} 会说是哪几道`)
       return 1
     }
     // `--dry` and `--full` take every case; a part run leaves the held-out ones out, and refuses one by name.
@@ -846,7 +854,10 @@ function realRun(
       )
       const text = reportOf(result, { earlier, json: saved.json === null ? null : scrub(shown(saved.json.path)) })
       if (saved.json !== null && saved.report !== null) {
-        deps.out(text.split('\n')[0]!)
+        const lines = text.split('\n')
+        deps.out(lines[0]!)
+        // An interrupted run says on the screen why it stopped, and where a held-out case's name is.
+        if (result.ended === 'interrupted' && lines[2] !== undefined) deps.out(lines[2])
         deps.out(scrub(shown(saved.report.path)))
         if (saved.json.at === 'home' || saved.report.at === 'home') {
           deps.out(`没能写进仓库（${saved.repoError?.message ?? ''}），留在了 ${scrub(runDir)}`)

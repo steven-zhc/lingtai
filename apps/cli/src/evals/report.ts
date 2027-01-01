@@ -140,7 +140,7 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
 
   lines.push('## 这次的结果', '')
   lines.push(
-    `- 题：对 ${r.cases.length - wrong.length} / 共 ${r.cases.length} 道${r.notRun.length === 0 ? '' : `，${r.notRun.length} 道没考`}`,
+    `- 题：对 ${r.cases.length - allWrong.length} / 共 ${r.cases.length} 道${r.notRun.length === 0 ? '' : `，${r.notRun.length} 道没考`}`,
     `- 遍数：对 ${runs.filter((x) => x.right).length} / 共 ${runs.length} 遍`,
     `- 再考三遍的题：${confirmed.length} 道（前三遍错了一遍的，再考三遍）`,
     `- 生产代码又问了一次的：${asked.length} 遍，其中第二次答对了 ${asked.filter((x) => x.secondCall?.recovered === true).length} 遍`,

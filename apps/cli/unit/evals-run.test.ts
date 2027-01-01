@@ -794,6 +794,32 @@ describe('--full: every case, on committed code, saved in the repository', () =>
     })
   })
 
+  it('says on the screen that a held-out case stopped the run, and where its name is', async () => {
+    const cases = [caseOf('align', 'a'), caseOf('align', 'zz-held', { heldOut: true })]
+    const s = setup({ cases, model: (a) => (a.id === HELD ? bad('error: boom') : ok('yes')) })
+    expect(await main(['layout', '--full'], s.d)).toBe(1)
+    const screen = s.out.join('\n')
+    expect(screen).toContain('heldOut 的一道题')
+    expect(screen).toContain('名字在 `evals/layout/results/2026-12-29-0905.json` 里')
+    expect(screen).not.toContain('zz-held')
+  })
+
+  it('names no held-out case where a case is refused before the run', async () => {
+    const cases = [caseOf('align', 'a')]
+    const s = setup({ cases })
+    s.d.read = () => Effect.succeed({ cases, refused: ['align/zz-held："why" 要写一句话'], found: ['align/a'] })
+    expect(await main(['layout', '--full'], s.d)).toBe(1)
+    expect(s.out.join('\n')).not.toContain('zz-held')
+    expect(s.out.join('\n')).toContain('pnpm evals --dry')
+    s.d.read = () => Effect.fail(new Error('读不到 align/zz-held/case.json'))
+    const t = setup({ cases })
+    t.d.read = s.d.read
+    expect(await main(['layout', '--full'], t.d)).toBe(1)
+    expect(t.out.join('\n')).not.toContain('zz-held')
+    expect(await main(['layout/align/zz-held', '--full'], t.d)).toBe(2)
+    expect(t.out.join('\n')).not.toContain('zz-held')
+  })
+
   it('names no held-out case where a record cannot be written', async () => {
     const cases = [caseOf('align', 'a'), caseOf('align', 'zz-held', { heldOut: true })]
     const s = setup({ cases, writeFails: (p) => (p.includes('/heldOut/') ? 'EIO' : null) })
