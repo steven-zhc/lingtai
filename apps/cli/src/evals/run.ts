@@ -32,13 +32,17 @@ import { type Case, type Read, readCases } from './cases.ts'
 import { reportOf } from './report.ts'
 import {
   type CaseFile,
+  type Earlier,
   type CaseRecord,
   type NotRun,
   type RunRecord,
   caseHashOf,
+  earlierOf,
+  promptHashOf,
   resultOf,
   runIdOf,
   save,
+  saveFull,
   scrubber,
   sealed,
 } from './store.ts'
@@ -121,21 +125,30 @@ export interface EvalsDeps {
 /** What the real run needs beyond the dry one; all of it is handed in, so a test points it at fakes. */
 export interface RealDeps {
   now: () => Date
-  commit: () => Effect.Effect<string>
+  /** The first nine digits of `HEAD` in the repository at `cwd`; a failure refuses a full run and is `unknown` in a part. */
+  head: (cwd: string) => Effect.Effect<string, Error>
   /** The repository's `evals/` directory: a case's own files are read from `<eval>/cases/`. */
   evalsDir: string
   /** `LINGTAI_HOME`: a run goes to `<home>/evals/<eval>/<run>/`, each answer to `<scenario>/<case>/<n>/` under it. */
   home: string
   /** The person's home directory, which no saved file may name. */
   userHome: string
-  /** What is changed and not committed, one line each. */
-  uncommitted: () => Effect.Effect<string[]>
+  /**
+   * What is changed and not committed in the repository at `cwd`, one line per file, untracked ones one by one; what is
+   * under `evals/*\/results/` and `evals/*\/live.json` is not counted. A failure refuses a full run.
+   */
+  dirty: (cwd: string) => Effect.Effect<string[], Error>
   fs: {
     /** `mkdir -p`. */
     mkdirp: (path: string) => Effect.Effect<void, Error>
     /** A `mkdir` that fails where the folder exists. */
     mkdirNew: (path: string) => Effect.Effect<void, Error>
     write: (path: string, text: string) => Effect.Effect<void, Error>
+    /** A `write` that fails where the file exists: a result in the repository is never changed or deleted. */
+    writeNew: (path: string, text: string) => Effect.Effect<void, Error>
+    exists: (path: string) => Effect.Effect<boolean, Error>
+    /** The `.json` files of a folder, by name; none where the folder is not there. */
+    results: (dir: string) => Effect.Effect<CaseFile[], Error>
     /** A case's folder, the files other than `case.json`. */
     files: (dir: string) => Effect.Effect<CaseFile[], Error>
   }
@@ -156,6 +169,12 @@ interface FlagRow {
 
 export const FLAGS: readonly FlagRow[] = [
   {
+    flag: '--full',
+    takes: null,
+    excludes: ['--dry'],
+    usage: '付费跑这个 eval 的所有题（包括 heldOut 的），要提交了的代码；结果写进仓库的 results/',
+  },
+  {
     flag: '--dry',
     takes: null,
     excludes: ['--model'],
@@ -169,6 +188,7 @@ export const USAGE = [
   '  pnpm evals --dry                 检查所有的 eval',
   '  pnpm evals --dry layout/align    检查 layout 的 align 场景',
   '  pnpm evals layout                付费跑 layout 的所有普通题',
+  '  pnpm evals layout --full         付费跑 layout 的全部 20 道题，存进 evals/layout/results/',
   '  pnpm evals layout/align          付费跑 layout 的 align 场景（也可以写到一道题）',
   'flags:',
   ...FLAGS.map((f) => `  ${(f.takes === null ? f.flag : `${f.flag} ${f.takes}`).padEnd(18)} ${f.usage}`),
@@ -177,6 +197,7 @@ export const USAGE = [
 interface Parsed {
   names: string[]
   dry: boolean
+  full: boolean
   model: string | undefined
   refused: string | null
 }
@@ -209,6 +230,7 @@ function parseArgs(args: readonly string[]): Parsed {
   return {
     names,
     dry: given.has('--dry'),
+    full: given.has('--full'),
     model: typeof model === 'string' ? model : undefined,
     refused,
   }
@@ -339,6 +361,9 @@ function runCase(loaded: Loaded, c: Case<unknown, unknown>, o: RunOne): Effect.E
   })
 }
 
+/** What anything shared or printed calls a case: a held-out one is not named (ADR 0133 §8). */
+const labelOf = (c: Case<unknown, unknown>): string => (c.heldOut ? 'heldOut 的一道题' : c.name)
+
 /** What a case's line says: the outcome, the case, and each failed item with its reason. */
 function lineOf(loaded: Loaded, r: CaseResult): string {
   if ('fault' in r) return `故障（${r.fault.kind}）${r.case.name}：${r.fault.message}`
@@ -372,6 +397,11 @@ const refuse = (deps: EvalsDeps, why: string): number => {
 }
 
 /** One eval, read, and the cases of it that were asked for. */
+interface Tree {
+  commit: string
+  dirty: string[]
+}
+
 interface Job {
   loaded: Loaded
   base: string
@@ -395,6 +425,9 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
     if (parsed.names.length > 0 && (rest.length > 0 || parts.some((p) => p === ''))) {
       return refuse(deps, `名字要写成 <eval>[/<场景>[/<题>]]，收到了 ${parsed.names[0]}`)
     }
+    if (parsed.full && scenario !== undefined) {
+      return refuse(deps, `--full 考的是整个 eval，不能只写一部分，收到了 ${parsed.names[0]}`)
+    }
     const listed = yield* (deps.list ?? (() => listEvals(deps.evalsDir)))().pipe(Effect.result)
     if (listed._tag === 'Failure') {
       deps.out(listed.failure.message)
@@ -417,6 +450,29 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
     if (picked.length === 0) {
       deps.out(`${deps.evalsDir} 里没有 eval（要有 <eval>/entry.ts）`)
       return 1
+    }
+
+    // A full run is of committed code (0133 §7): the commit and the tree are read before anything else, and a refusal
+    // here spends nothing. This is the one place a held-out case's name may be said: the path is the person's own edit.
+    let tree: Tree | null = null
+    if (parsed.full) {
+      const cwd = dirname(real!.evalsDir)
+      const head = yield* real!.head(cwd).pipe(Effect.result)
+      if (head._tag === 'Failure') {
+        deps.out(`读不到 git 的提交，所以不跑：${head.failure.message}`)
+        return 1
+      }
+      const dirty = yield* real!.dirty(cwd).pipe(Effect.result)
+      if (dirty._tag === 'Failure') {
+        deps.out(`读不到 git 的状态，所以不跑：${dirty.failure.message}`)
+        return 1
+      }
+      if (dirty.success.length > 0) {
+        deps.out('--full 要考提交了的代码，这些改动还没提交：')
+        for (const l of dirty.success) deps.out(`  ${l}`)
+        return 1
+      }
+      tree = { commit: head.success, dirty: [] }
     }
 
     // Everything is read before anything is filtered: a bad case elsewhere in the same eval is still refused.
@@ -454,12 +510,12 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
       for (const r of refused) deps.out(r)
       return 1
     }
-    // `--dry` proves every case; a real run leaves the held-out ones out (#2014 runs them), and refuses one by name.
+    // `--dry` and `--full` take every case; a part run leaves the held-out ones out, and refuses one by name.
     const jobs: Omit<Job, 'base'>[] = loads.map(({ loaded, read }) => {
       const asked = read.cases.filter(
         (c) => (scenario === undefined || c.scenario === scenario) && (caseName === undefined || c.case === caseName),
       )
-      return { loaded, cases: parsed.dry ? asked : asked.filter((c) => !c.heldOut) }
+      return { loaded, cases: parsed.dry || parsed.full ? asked : asked.filter((c) => !c.heldOut) }
     })
     if (!parsed.dry && caseName !== undefined && jobs[0]!.cases.length === 0) {
       return refuse(deps, `${evalName}/${scenario}/${caseName} 是 heldOut 的题，付费跑现在不跑它`)
@@ -520,7 +576,15 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
               `evals-${job.loaded.name}-${c.scenario}-${c.case}`,
             )
             // A paid run's free check says a line only for a problem.
-            if (parsed.dry || 'fault' in r || !('right' in r && r.right)) deps.out(lineOf(job.loaded, r))
+            // A held-out case is named by `--dry` alone: a paid run says only that one of them is wrong.
+            if (parsed.dry) deps.out(lineOf(job.loaded, r))
+            else if ('fault' in r || !('right' in r && r.right)) {
+              deps.out(
+                c.heldOut
+                  ? 'heldOut 的一道题的标准答案不对；pnpm evals --dry layout 会说是哪一道'
+                  : lineOf(job.loaded, r),
+              )
+            }
             total += 1
             // A fault names its case and ends the run: nothing after it is worth the time.
             if ('fault' in r) return 1
@@ -545,7 +609,7 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
           deps.out('题目的标准答案不全对：没有调用模型')
           return 1
         }
-        return yield* realRun(served[0]!, parsed, real!, deps, one)
+        return yield* realRun(served[0]!, parsed, real!, deps, one, tree)
       }),
     )
   })
@@ -574,6 +638,7 @@ function realRun(
   real: RealDeps,
   deps: EvalsDeps,
   one: RunOneFn,
+  tree: Tree | null,
 ): Effect.Effect<number, never, Scope.Scope> {
   return Effect.gen(function* () {
     const { loaded, cases } = job
@@ -586,10 +651,42 @@ function realRun(
     for (const c of cases) {
       const files = yield* real.fs.files(caseDir(c)).pipe(Effect.result)
       if (files._tag === 'Failure') {
-        deps.out(`cannot read ${caseDir(c)}, so this run is refused: ${files.failure.message}`)
+        deps.out(
+          c.heldOut
+            ? 'cannot read the files of a heldOut case, so this run is refused'
+            : `cannot read ${caseDir(c)}, so this run is refused: ${files.failure.message}`,
+        )
         return 1
       }
       hashes.set(c.name, caseHashOf(c, files.success))
+    }
+    const full = parsed.full
+    const model = parsed.model ?? loaded.ev.runtime.model
+    const repoDir = join(real.evalsDir, loaded.name, 'results')
+    const repoJson = join(repoDir, `${run}.json`)
+    const repoReport = join(repoDir, `${run}.md`)
+    /** Where a person finds a file of the repository. */
+    const shown = (path: string) =>
+      path.startsWith(`${repoDir}/`) ? `evals/${loaded.name}/results/${path.slice(repoDir.length + 1)}` : path
+    let earlier: Earlier | undefined
+    if (full) {
+      // Read before the first call: a failure refuses the run for free, and a second run in one minute is refused
+      // whichever place has the first (a result committed from another machine, or a `LINGTAI_HOME` folder deleted).
+      const files = yield* real.fs.results(repoDir).pipe(Effect.result)
+      if (files._tag === 'Failure') {
+        deps.out(`cannot read ${repoDir}, so this run is refused: ${files.failure.message}`)
+        return 1
+      }
+      earlier = earlierOf(files.success, { promptHash: promptHashOf(loaded.ev.prompt), model })
+      for (const p of [repoJson, repoReport]) {
+        const there = yield* real.fs.exists(p).pipe(Effect.result)
+        if (there._tag === 'Failure' || there.success) {
+          deps.out(
+            `${shown(p)} ${there._tag === 'Failure' ? `读不了（${there.failure.message}）` : '已经有了'}，所以这次不跑：结果不会被改写`,
+          )
+          return 1
+        }
+      }
     }
     // The folder is made before the first call, with a `mkdir` that fails where it exists: a second run in the
     // same minute is refused by name here and never spends.
@@ -603,9 +700,10 @@ function realRun(
       deps.out(inner.failure.message)
       return 1
     }
-    const model = parsed.model ?? loaded.ev.runtime.model
-    const commit = yield* real.commit()
-    const uncommittedChanges = yield* real.uncommitted()
+    // A full run has its commit and a clean tree already; a part is recorded as it is, and never refused for it.
+    const cwd = dirname(real.evalsDir)
+    const commit = tree?.commit ?? (yield* real.head(cwd).pipe(Effect.orElseSucceed(() => 'unknown')))
+    const uncommittedChanges = tree?.dirty ?? (yield* real.dirty(cwd).pipe(Effect.orElseSucceed(() => ['unknown'])))
     // A record that cannot be written is said and kept for the report, and never stops a run that is spending.
     const recordsLost: string[] = []
     const write = (path: string, text: string): Effect.Effect<void> =>
@@ -633,23 +731,43 @@ function realRun(
         for (let n = 1; n <= RULES.runsPerCase + RULES.confirmRuns; n++) {
           if (n === confirm && !needsConfirming(runs.map((r) => r.right))) break
           if (ledger.halt !== null) return { done: null }
-          const dir = join(runDir, c.scenario, c.case, String(n))
+          // A held-out case is in no path, stamp or text that is shared: its case hash stands in for its name.
+          const hash = hashes.get(c.name)!
+          const dir = c.heldOut ? join(runDir, 'heldOut', hash, String(n)) : join(runDir, c.scenario, c.case, String(n))
           let state!: RunState
           const r = yield* one(
             job,
             c,
             (abort) => {
-              const made = recorded(inner.success, { model: parsed.model, ledger, dir, caseName: c.name, write, abort })
+              const made = recorded(inner.success, {
+                model: parsed.model,
+                ledger,
+                dir,
+                caseName: c.name,
+                label: labelOf(c),
+                write,
+                abort,
+              })
               state = made.state
               return (q) => made.model.ask(q)
             },
-            `evals-${loaded.name}-${run}-${c.scenario}-${c.case}-${n}`,
+            c.heldOut
+              ? `evals-${loaded.name}-${run}-heldOut-${hash}-${n}`
+              : `evals-${loaded.name}-${run}-${c.scenario}-${c.case}-${n}`,
           )
           if ('stopped' in r) return { done: null }
           if ('fault' in r) {
-            deps.out(lineOf(loaded, r))
-            // Whoever stopped first keeps the stop: a fault that is a consequence of it is not the case's own.
-            stop(ledger, { by: 'case', why: r.fault.message, caseName: c.name, kind: stoppedOf(r.fault) })
+            const kind = stoppedOf(r.fault)
+            deps.out(c.heldOut ? `故障（${r.fault.kind}）${labelOf(c)}` : lineOf(loaded, r))
+            // Whoever stopped first keeps the stop: a fault that is a consequence of it is not the case's own. What
+            // is copied onto the other cases never names a held-out case or describes its page: only its own entry does.
+            stop(ledger, {
+              by: 'case',
+              why: c.heldOut ? `${labelOf(c)} 出了故障（${kind}）` : r.fault.message,
+              detail: r.fault.message,
+              caseName: c.name,
+              kind,
+            })
             return { done: null }
           }
           yield* write(join(dir, 'grade.json'), `${JSON.stringify(r.items, null, 2)}\n`)
@@ -687,7 +805,7 @@ function realRun(
             {
               name: c.name,
               heldOut: c.heldOut,
-              why: halt?.why ?? '没有考',
+              why: (halt?.caseName === c.name ? halt.detail : undefined) ?? halt?.why ?? '没有考',
               stopped: halt?.caseName === c.name ? halt.kind : null,
             },
           ],
@@ -698,9 +816,11 @@ function realRun(
       resultOf({
         run,
         eval: loaded.name,
+        kind: full ? 'full' : 'part',
         prompt: loaded.ev.prompt,
         agent: loaded.ev.runtime.agent,
         model,
+        productionModel: loaded.ev.runtime.model,
         grader: { kind: loaded.grader.kind, version: loaded.grader.version },
         commit,
         uncommittedChanges,
@@ -716,6 +836,32 @@ function realRun(
       }),
       scrub,
     )
+    if (full) {
+      const homeJson = join(runDir, 'result.json')
+      const saved = yield* saveFull(
+        real.fs,
+        { repoJson, repoReport, homeJson, homeReport: join(runDir, 'report.md') },
+        result,
+        (p) => reportOf(result, { earlier, json: p === null ? null : scrub(shown(p)) }),
+      )
+      const text = reportOf(result, { earlier, json: saved.json === null ? null : scrub(shown(saved.json.path)) })
+      if (saved.json !== null && saved.report !== null) {
+        deps.out(text.split('\n')[0]!)
+        deps.out(scrub(shown(saved.report.path)))
+        if (saved.json.at === 'home' || saved.report.at === 'home') {
+          deps.out(`没能写进仓库（${saved.repoError?.message ?? ''}），留在了 ${scrub(runDir)}`)
+        }
+        return result.ended === 'finished' ? 0 : 1
+      }
+      deps.out(text)
+      if (saved.json === null && saved.report === null) {
+        deps.out(`没有保存：结果和报告都写不下来（${saved.jsonError?.message ?? ''}）`)
+      } else {
+        const lost = saved.json === null ? '结果的 JSON' : '报告'
+        deps.out(`${lost} 没有写下来：${(saved.jsonError ?? saved.reportError)?.message ?? ''}`)
+      }
+      return 1
+    }
     const report = reportOf(result)
     const saved = yield* save(real.fs.write, runDir, result, report)
     const heading = report.split('\n')[0]!
@@ -775,23 +921,57 @@ export const nodeFs: RealDeps['fs'] = {
       try: () => mkdir(dirname(path), { recursive: true }).then(() => writeFile(path, text)),
       catch: (e) => e as Error,
     }),
+  writeNew: (path, text) =>
+    Effect.tryPromise({
+      try: () => mkdir(dirname(path), { recursive: true }).then(() => writeFile(path, text, { flag: 'wx' })),
+      catch: (e) => e as Error,
+    }),
+  exists: (path) =>
+    Effect.tryPromise({ try: () => stat(path), catch: (e) => e as NodeJS.ErrnoException }).pipe(
+      Effect.as(true),
+      Effect.catch((e) => (e.code === 'ENOENT' ? Effect.succeed(false) : Effect.fail(e as Error))),
+    ),
+  results: (dir) =>
+    Effect.tryPromise({
+      try: () =>
+        readdir(dir)
+          .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? [] : Promise.reject(e)))
+          .then((names) =>
+            Promise.all(
+              names
+                .filter((n) => n.endsWith('.json'))
+                .sort()
+                .map((name) => readFile(join(dir, name), 'utf8').then((text) => ({ name, text }))),
+            ),
+          ),
+      catch: (e) => e as Error,
+    }),
 }
 
-const gitHead = (): Effect.Effect<string> =>
+const git = (cwd: string, args: string[]): Effect.Effect<string, Error> =>
   Effect.tryPromise({
-    try: () => promisify(execFile)('git', ['rev-parse', '--short', 'HEAD']).then((r) => r.stdout.trim()),
-    catch: (e) => e,
-  }).pipe(Effect.orElseSucceed(() => 'unknown'))
+    try: () => promisify(execFile)('git', args, { cwd }).then((r) => r.stdout),
+    catch: (e) => new Error(e instanceof Error ? e.message : String(e)),
+  })
 
-/** What git says is changed and not committed, a line for each file. */
-const gitUncommitted = (): Effect.Effect<string[]> =>
-  Effect.tryPromise({
-    try: () =>
-      promisify(execFile)('git', ['status', '--porcelain', '--untracked-files=all']).then((r) =>
-        r.stdout.split('\n').filter((l) => l !== ''),
-      ),
-    catch: (e) => e,
-  }).pipe(Effect.orElseSucceed(() => ['unknown']))
+/** `HEAD`'s first nine digits. Not `--short=9`, which grows where the prefix is ambiguous. */
+const gitHead = (cwd: string): Effect.Effect<string, Error> =>
+  git(cwd, ['rev-parse', 'HEAD']).pipe(Effect.map((out) => out.trim().slice(0, 9)))
+
+/** The pathspec that leaves a result and a live file out: they are what a run writes, never the code it measured. */
+export const DIRTY_ARGS = [
+  'status',
+  '--porcelain',
+  '--untracked-files=all',
+  '--',
+  '.',
+  ':(exclude,glob)evals/*/results/**',
+  ':(exclude,glob)evals/*/live.json',
+] as const
+
+/** What git says is changed and not committed, a line for each file, untracked ones one by one. */
+const gitDirty = (cwd: string): Effect.Effect<string[], Error> =>
+  git(cwd, [...DIRTY_ARGS]).pipe(Effect.map((out) => out.split('\n').filter((l) => l !== '')))
 
 /**
  * Whether Chromium is installed, asked after Playwright is loaded: loading sets `PLAYWRIGHT_BROWSERS_PATH` (Lingtai's
@@ -849,8 +1029,8 @@ if (import.meta.main) {
     signal: controller.signal,
     real: {
       now: () => new Date(),
-      commit: gitHead,
-      uncommitted: gitUncommitted,
+      head: gitHead,
+      dirty: gitDirty,
       evalsDir,
       home: stateDir(),
       userHome: homedir(),

@@ -2,7 +2,7 @@
  * The report (ADR 0133 §9): the one file a person reads, in Chinese, made from a saved result and nothing else. Pure,
  * so its tests read a literal result and start no browser. Comparing is #2015's; until then the title says so.
  */
-import type { CaseRecord, RunResult } from './store.ts'
+import type { CaseRecord, Earlier, RunResult } from './store.ts'
 
 const sum = (ns: readonly number[]) => ns.reduce((a, b) => a + b, 0)
 const unique = (xs: readonly string[]) => [...new Set(xs)]
@@ -65,20 +65,57 @@ const wrongOf = (c: CaseRecord): string =>
       }),
   ).join('；')
 
-export function reportOf(r: RunResult): string {
+/** What a full report knows that the result does not carry: the runs before it, and where its JSON was saved. */
+export interface ReportContext {
+  earlier?: Earlier
+  /** Where the JSON is, as a person reads it; null where it was not saved. */
+  json?: string | null
+}
+
+/**
+ * A held-out case is never named here (ADR 0133 §8): its cases are counted and the items it was wrong in are said,
+ * without the reasons, which describe the page. Its name is in the JSON.
+ */
+export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
+  const full = r.kind === 'full'
   const target = targetOf(r)
-  const wrong = r.cases.filter((c) => !c.right)
+  const allWrong = r.cases.filter((c) => !c.right)
+  const shownCases = full ? r.cases.filter((c) => !c.heldOut) : r.cases
+  const held = r.cases.filter((c) => c.heldOut)
+  const heldWrong = held.filter((c) => !c.right)
+  const heldNotRun = r.notRun.filter((n) => n.heldOut)
+  const wrong = full ? allWrong.filter((c) => !c.heldOut) : allWrong
+  const heldItems = unique(
+    heldWrong.flatMap((c) =>
+      c.runs
+        .filter((run) => !run.right)
+        .flatMap((run) => {
+          const failed = run.items.filter((i) => i.result === 'fail').map((i) => i.item)
+          return failed.length > 0 ? failed : ['第一次提问没有得到回答']
+        }),
+    ),
+  )
   const runs = r.cases.flatMap((c) => c.runs)
   const confirmed = r.cases.filter((c) => c.runs.length > 3)
   const asked = runs.filter((x) => x.secondCall !== null)
   const itemNames = unique(runs.flatMap((x) => x.items.map((i) => i.item)))
   const broke = r.notRun.find((n) => n.stopped !== null)
-  const lines: string[] = [`# ${target}：没法比`, '']
+  const met = r.ended === 'finished' && allWrong.length === 0
+  const title = full ? (r.ended === 'interrupted' ? '没考完' : met ? '达到标准' : '没达到标准') : '没法比'
+  const lines: string[] = [`# ${full ? r.eval : target}：${title}`, '']
 
+  const stoppedAt =
+    broke === undefined
+      ? ''
+      : broke.heldOut
+        ? `断在 heldOut 的一道题（${STOPPED_KIND[broke.stopped!]}）${ctx.json === undefined || ctx.json === null ? '，结果没有保存，所以哪里都没有它的名字' : `，名字在 \`${ctx.json}\` 里`}。`
+        : `断在 \`${broke.name}\`（${STOPPED_KIND[broke.stopped!]}）：${broke.why}。`
   lines.push(
-    r.ended === 'finished'
-      ? `**没法比：** 这个版本还没有和别的结果比，要等比较做出来。${r.cases.length} 道题，${wrong.length === 0 ? '全部做对' : `做错 ${wrong.length} 道`}。`
-      : `**没有考完。** ${r.stoppedBy === null ? '' : `${STOPPED_BY[r.stoppedBy]}。`}${broke === undefined ? '' : `断在 \`${broke.name}\`（${STOPPED_KIND[broke.stopped!]}）：${broke.why}。`}${broke === undefined ? (r.notRun[0]?.why ?? '') : ''} 考了 ${r.cases.length} 道，${r.notRun.length} 道没考。`,
+    full && r.ended === 'finished'
+      ? `**${met ? '达到标准。' : '没达到标准。'}** 标准是没有一道题做错。${r.cases.length} 道题，${allWrong.length === 0 ? '全部做对' : `做错 ${allWrong.length} 道`}。`
+      : r.ended === 'finished'
+        ? `**没法比：** 这个版本还没有和别的结果比，要等比较做出来。${r.cases.length} 道题，${wrong.length === 0 ? '全部做对' : `做错 ${wrong.length} 道`}。`
+        : `**没有考完。** ${r.stoppedBy === null ? '' : `${STOPPED_BY[r.stoppedBy]}。`}${stoppedAt}${broke === undefined ? (r.notRun[0]?.why ?? '') : ''} 考了 ${r.cases.length} 道，${r.notRun.length} 道没考。`,
     '',
   )
 
@@ -86,11 +123,20 @@ export function reportOf(r: RunResult): string {
   lines.push(
     `- 提交：\`${r.commit}\`${r.uncommittedChanges.length === 0 ? '' : `（另有 ${r.uncommittedChanges.length} 处没提交的改动：${r.uncommittedChanges.join('、')}）`}`,
     `- 提示词：\`${r.prompt.file}\` 的 \`${r.prompt.function}\`，哈希 \`${r.prompt.hash}\``,
-    `- 模型：${r.model}（${r.agent}）`,
+    `- 模型：${r.model}（${r.agent}）${full && r.productionModel !== r.model ? `；生产用的是 ${r.productionModel}` : ''}`,
     `- 评分：${r.grader.kind} 第 ${r.grader.version} 版`,
     `- 这一次：${r.run}，${r.kind === 'full' ? '全部的题' : '一部分'}`,
-    '',
   )
+  if (full && ctx.earlier !== undefined) {
+    const e = ctx.earlier
+    lines.push(`- 第 ${e.runs.length + 1} 次全部考这个提示词和这个模型${e.runs.length === 0 ? '' : '，之前的：'}`)
+    for (const x of e.runs) lines.push(`  - ${x.run}：对 ${x.right} / 共 ${x.total}`)
+    if (e.unreadable.length > 0) lines.push(`  - 读不了所以没算进去的：${e.unreadable.join('、')}`)
+  }
+  if (full && ctx.json !== undefined) {
+    lines.push(`- 结果的 JSON：${ctx.json === null ? '没有保存' : `\`${ctx.json}\``}`)
+  }
+  lines.push('')
 
   lines.push('## 这次的结果', '')
   lines.push(
@@ -109,12 +155,12 @@ export function reportOf(r: RunResult): string {
   if (r.recordsLost.length > 0) {
     lines.push(`- **有 ${r.recordsLost.length} 份记录没写下来**（这次的结果还是算数的）：${r.recordsLost.join('、')}`)
   }
-  if (r.cases.length > 0) {
+  if (shownCases.length > 0) {
     lines.push(
       '',
       ...table(
         ['题', '对', '花费', '用时'],
-        r.cases.map((c) => {
+        shownCases.map((c) => {
           const cost = costOf(c)
           return [
             c.name,
@@ -126,13 +172,20 @@ export function reportOf(r: RunResult): string {
       ),
     )
   }
-  if (r.notRun.length > 0) {
-    lines.push('', '没考的题：', ...r.notRun.map((n) => `- \`${n.name}\`：${n.why}`))
+  const notRun = full ? r.notRun.filter((n) => !n.heldOut) : r.notRun
+  if (notRun.length > 0) {
+    lines.push('', '没考的题：', ...notRun.map((n) => `- \`${n.name}\`：${n.why}`))
+  }
+  if (full && (held.length > 0 || heldNotRun.length > 0)) {
+    lines.push(
+      '',
+      `heldOut 的题：${held.length} 道考了，做错 ${heldWrong.length} 道${heldWrong.length === 0 ? '' : `（错在：${heldItems.join('、')}）`}，${heldNotRun.length} 道没考。哪一道不在这里说。`,
+    )
   }
   lines.push('')
 
   lines.push('## 做错的题', '')
-  if (wrong.length === 0) lines.push('没有做错的题。')
+  if (wrong.length === 0) lines.push(full && heldWrong.length > 0 ? '没有做错的普通题。' : '没有做错的题。')
   else {
     lines.push(
       ...table(
