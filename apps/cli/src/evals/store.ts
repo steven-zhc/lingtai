@@ -71,7 +71,8 @@ export interface RunResult {
   uncommittedChanges: string[]
   startedAt: string
   seconds: number
-  cost: { pricedUsd: number; unpricedCalls: number }
+  /** `waitedSeconds`: every call's time added up, those of a case that did not finish too. */
+  cost: { pricedUsd: number; unpricedCalls: number; waitedSeconds: number }
   recordsLost: string[]
 }
 
@@ -143,6 +144,8 @@ export interface ResultInput {
   halt: Halt | null
   priced: number
   unpriced: number
+  /** Every call's time in ms, those of a case that did not finish too. */
+  waitedMs: number
   recordsLost: readonly string[]
 }
 
@@ -176,7 +179,7 @@ export function resultOf(i: ResultInput): RunResult {
     uncommittedChanges: i.uncommittedChanges,
     startedAt: i.startedAt,
     seconds: i.seconds,
-    cost: { pricedUsd: i.priced, unpricedCalls: i.unpriced },
+    cost: { pricedUsd: i.priced, unpricedCalls: i.unpriced, waitedSeconds: i.waitedMs / 1000 },
     recordsLost: [...i.recordsLost],
   }
 }

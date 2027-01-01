@@ -200,3 +200,92 @@ describe('the cap counts the calls that are out', () => {
     expect(ledger.unpriced).toBe(1)
   })
 })
+
+describe('a call cut short has its record, and a stop is published before any record is written', () => {
+  it('writes the record of a call that is interrupted, counts it as unpriced, and adds up its time', async () => {
+    const files = new Map<string, string>()
+    const ledger = newLedger()
+    const { model, state } = recorded(
+      { ask: () => Effect.never },
+      {
+        model: undefined,
+        ledger,
+        dir: '/r/a/1',
+        caseName: 'c',
+        write: (p, t) => Effect.sync(() => void files.set(p, t)),
+        abort: () => {},
+      },
+    )
+    const fiber = Effect.runFork(
+      model.ask({ prompt: 'p', schema: {}, model: 'm', signal: new AbortController().signal, callId: 'c:s' }),
+    )
+    await new Promise((r) => setTimeout(r, 15))
+    await Effect.runPromise(Fiber.interrupt(fiber))
+    expect(ledger.unpriced).toBe(1)
+    expect(ledger.ms).toBeGreaterThanOrEqual(10)
+    expect(state).toMatchObject({ calls: 1, costUsd: null })
+    expect(JSON.parse(files.get('/r/a/1/call-1.json')!)).toMatchObject({
+      answer: null,
+      failure: 'interrupted',
+      costUsd: null,
+      unpriced: true,
+      callId: 'c:s',
+    })
+  })
+
+  const held = (replies: ModelAnswer[], cancelled = false) => {
+    const controller = new AbortController()
+    if (cancelled) controller.abort()
+    const ledger = newLedger()
+    const gate = Deferred.makeUnsafe<void>()
+    const halts: (string | null)[] = []
+    let at = 0
+    const { model } = recorded(
+      { ask: () => Effect.succeed(replies[at++]!) },
+      {
+        model: undefined,
+        ledger,
+        dir: '/r',
+        caseName: 'c',
+        // The record's write waits: whatever the ledger says now is what another case would see.
+        write: () =>
+          Effect.sync(() => void halts.push(ledger.halt?.by ?? null)).pipe(Effect.andThen(Deferred.await(gate))),
+        abort: () => {},
+      },
+    )
+    const ask = () =>
+      Effect.runFork(model.ask({ prompt: 'p', schema: {}, model: 'm', signal: controller.signal, callId: 'c:s' }))
+    return { ledger, gate, halts, ask }
+  }
+
+  it('latches out-of-usd while the record is still being written', async () => {
+    const h = held([bad('out-of-usd: $0.50', 0.5)])
+    const fiber = h.ask()
+    await new Promise((r) => setTimeout(r, 5))
+    expect(h.halts).toEqual(['cap'])
+    expect(h.ledger.halt).not.toBeNull()
+    Effect.runSync(Deferred.succeed(h.gate, undefined))
+    expect(await Effect.runPromise(Fiber.join(fiber))).toMatchObject({ failure: STOPPED })
+  })
+
+  it('latches a cancel while the record is still being written', async () => {
+    const h = held([bad('crash: the turn was cancelled', 0)], true)
+    const fiber = h.ask()
+    await new Promise((r) => setTimeout(r, 5))
+    expect(h.halts).toEqual(['case'])
+    Effect.runSync(Deferred.succeed(h.gate, undefined))
+    await Effect.runPromise(Fiber.join(fiber))
+  })
+
+  it('latches a second service failure while the second record is still being written', async () => {
+    const h = held([bad('error: a'), bad('error: b')])
+    const fiber = h.ask()
+    await new Promise((r) => setTimeout(r, 5))
+    // The first record's write is the first to wait; let it through.
+    Effect.runSync(Deferred.succeed(h.gate, undefined))
+    await new Promise((r) => setTimeout(r, 5))
+    expect(h.halts).toEqual([null, 'case'])
+    expect(h.ledger.halt).toMatchObject({ kind: 'service' })
+    await Effect.runPromise(Fiber.join(fiber))
+  })
+})

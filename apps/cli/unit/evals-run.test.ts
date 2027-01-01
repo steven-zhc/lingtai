@@ -353,12 +353,19 @@ describe('what is written', () => {
     expect(s.out.join('\n')).toContain(RUN)
   })
 
-  it('says which file is missing where one cannot be written, and exits 0 for a run that finished', async () => {
+  it('says which file is missing where one cannot be written, and exits 1 though the run finished', async () => {
     const s = setup({ writeFails: (p) => (p.endsWith('report.md') ? 'ENOSPC' : null) })
-    expect(await main(['layout'], s.d)).toBe(0)
+    expect(await main(['layout'], s.d)).toBe(1)
     expect(s.files.has(`${RUN}/result.json`)).toBe(true)
     expect(s.out.join('\n')).toContain('report.md 没有写下来：ENOSPC')
     expect(s.out.join('\n')).toContain('# layout/align/a：')
+  })
+
+  it('exits 1 too where only result.json cannot be written, and says so', async () => {
+    const s = setup({ writeFails: (p) => (p.endsWith('result.json') ? 'ENOSPC' : null) })
+    expect(await main(['layout'], s.d)).toBe(1)
+    expect(s.files.has(`${RUN}/report.md`)).toBe(true)
+    expect(s.out.join('\n')).toContain('result.json 没有写下来：ENOSPC')
   })
 
   it('prints the report and says nothing was saved where neither file can be written: exit 1', async () => {
@@ -408,7 +415,7 @@ describe('what is written', () => {
     const s = setup({ model: () => ok('yes', null) })
     await main(['layout'], s.d)
     const r = resultOf(s.files)
-    expect(r.cost).toEqual({ pricedUsd: 0, unpricedCalls: 3 })
+    expect(r.cost).toMatchObject({ pricedUsd: 0, unpricedCalls: 3 })
     expect(r.cases[0]!.runs.every((x) => x.costUsd === null)).toBe(true)
   })
 })
@@ -464,6 +471,20 @@ describe('the cap', () => {
     // 4 × 1.4 = 5.6 came back: the fifth case's call is refused at the cap, though each was reserved 0.5 when asked.
     expect(r.stoppedBy).toBe('cap')
     expect(r.cost.pricedUsd).toBeCloseTo(5.6)
+  })
+})
+
+describe('a case that does not finish still has what it cost', () => {
+  it('adds up the waiting of both calls where the second reaches its own limit: the case is not run', async () => {
+    const s = setup({
+      model: (a) =>
+        Effect.sleep('15 millis').pipe(Effect.as(a.nth === 1 ? ok('yes', 0.1) : bad('out-of-usd: $0.50', 0.5))),
+    })
+    expect(await main(['layout'], s.d)).toBe(1)
+    const r = resultOf(s.files)
+    expect(r.cases).toEqual([])
+    expect(r.cost.pricedUsd).toBeCloseTo(0.6)
+    expect(r.cost.waitedSeconds).toBeGreaterThanOrEqual(0.025)
   })
 })
 
@@ -538,6 +559,27 @@ describe('a fault of a case', () => {
     const r = resultOf(s.files)
     expect(r.stoppedBy).toBe('case')
     expect(r.notRun.filter((n) => n.stopped !== null)).toHaveLength(1)
-    expect(r.notRun.find((n) => n.stopped !== null)).toMatchObject({ stopped: 'measurement', why: '量不对' })
+    // The expectation does not hold: that is `case` in the result, though the grader calls it a measurement.
+    expect(r.notRun.find((n) => n.stopped !== null)).toMatchObject({ stopped: 'case', why: '量不对' })
+  })
+
+  it.each([
+    ['a measurement that failed', { kind: 'page', measuring: true }, 'measurement'],
+    ['another page operation that failed', { kind: 'page' }, 'page'],
+    ['a label that fits no line', { kind: 'case' }, 'case'],
+  ] as const)('saves %s as %s', async (_what, f, stopped) => {
+    const s = setup({ model: () => ok('yes') })
+    // The free check passes (its one run), then the paid run's fault.
+    let runs = 0
+    s.d.load = () =>
+      Effect.succeed({
+        ...loaded,
+        ev: {
+          ...ev,
+          run: (input, ctx) => (++runs > 1 ? Effect.fail(new Fault({ ...f, message: '坏了' })) : ev.run(input, ctx)),
+        },
+      })
+    expect(await main(['layout'], s.d)).toBe(1)
+    expect(resultOf(s.files).notRun[0]).toMatchObject({ stopped, why: '坏了' })
   })
 })

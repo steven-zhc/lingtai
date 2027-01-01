@@ -29,12 +29,14 @@ export interface Halt {
 export interface Ledger {
   priced: number
   unpriced: number
+  /** Every call's time, added up, in ms: a call of a case that never finished counts too. */
+  ms: number
   /** Calls made and not back yet: each could still cost the reserve. */
   asking: number
   /** Set once, by whichever stop comes first. From then on no ask is answered. */
   halt: Halt | null
 }
-export const newLedger = (): Ledger => ({ priced: 0, unpriced: 0, asking: 0, halt: null })
+export const newLedger = (): Ledger => ({ priced: 0, unpriced: 0, ms: 0, asking: 0, halt: null })
 export const totalOf = (l: Ledger): number => l.priced + l.unpriced * UNPRICED_USD
 /** The first stop stays: a later one is a consequence of it. */
 export const stop = (l: Ledger, h: Halt): void => {
@@ -87,8 +89,19 @@ export function recorded(inner: Model, o: RecordedOptions): { model: Model; stat
     return { answer: null, costUsd: 0, failure: STOPPED }
   }
 
-  /** One call to `inner`, or null where the command has stopped. */
-  const call = (q: Parameters<Model['ask']>[0], callId: string): Effect.Effect<ModelAnswer | null> =>
+  /** The record of one call, as it is written. */
+  const recordOf = (got: ModelAnswer, callId: string): string =>
+    `${JSON.stringify({ answer: got.answer, failure: got.failure, costUsd: got.costUsd, unpriced: got.costUsd === null, callId }, null, 2)}\n`
+
+  /**
+   * One call to `inner`, or null where the command has stopped. `latch` sees the answer as soon as it is counted and
+   * before its record is written, so a stop it makes is in `ledger.halt` before any other case can ask again.
+   */
+  const call = (
+    q: Parameters<Model['ask']>[0],
+    callId: string,
+    latch: (got: ModelAnswer) => void,
+  ): Effect.Effect<ModelAnswer | null> =>
     Effect.gen(function* () {
       // The check and the count are one step with no `yield*` between: four cases ask at once, and a fiber only
       // gives way at a yield, so no other case can slip in between them.
@@ -104,11 +117,20 @@ export function recorded(inner: Model, o: RecordedOptions): { model: Model; stat
       ledger.asking += 1
       const t0 = yield* Clock.currentTimeMillis
       const got = yield* inner.ask({ ...q, callId, ...(o.model === undefined ? {} : { model: o.model }) }).pipe(
-        // A call cut short has no receipt, and was paid for all the same.
+        // A call cut short has no receipt, and was paid for all the same: it is counted and it has its record.
         Effect.onInterrupt(() =>
-          Effect.sync(() => {
+          Effect.gen(function* () {
             ledger.asking -= 1
             ledger.unpriced += 1
+            state.calls += 1
+            state.costUsd = null
+            const ms = (yield* Clock.currentTimeMillis) - t0
+            ledger.ms += ms
+            state.ms += ms
+            yield* o.write(
+              `${o.dir}/call-${state.calls}.json`,
+              recordOf({ answer: null, costUsd: null, failure: 'interrupted' }, callId),
+            )
           }),
         ),
       )
@@ -116,13 +138,13 @@ export function recorded(inner: Model, o: RecordedOptions): { model: Model; stat
       if (got.costUsd === null) ledger.unpriced += 1
       else ledger.priced += got.costUsd
       const ms = (yield* Clock.currentTimeMillis) - t0
+      ledger.ms += ms
       state.calls += 1
       state.ms += ms
       state.costUsd = state.costUsd === null || got.costUsd === null ? null : state.costUsd + got.costUsd
-      yield* o.write(
-        `${o.dir}/call-${state.calls}.json`,
-        `${JSON.stringify({ answer: got.answer, failure: got.failure, costUsd: got.costUsd, unpriced: got.costUsd === null, callId }, null, 2)}\n`,
-      )
+      // A stop is published before the record is written: the write is IO, and a fiber gives way there.
+      latch(got)
+      yield* o.write(`${o.dir}/call-${state.calls}.json`, recordOf(got, callId))
       return got
     })
 
@@ -139,32 +161,32 @@ export function recorded(inner: Model, o: RecordedOptions): { model: Model; stat
       Effect.gen(function* () {
         state.asks += 1
         const first = state.asks === 1
-        const a = yield* call(q, q.callId)
+        const a = yield* call(q, q.callId, (got) => {
+          const k = classify(got, q.signal.aborted)
+          if (k === 'usd' || k === 'cancel') stopFor(k, got)
+        })
         if (a === null) return stopped()
         const ka = classify(a, q.signal.aborted)
-        if (ka === 'usd' || ka === 'cancel') {
-          stopFor(ka, a)
-          return stopped()
-        }
+        if (ka === 'usd' || ka === 'cancel') return stopped()
         let final = a
         if (ka !== 'ok') {
-          const b = yield* call(q, `${q.callId}:2`)
+          // Two timeouts are a failed call for production to see; any other pair interrupts the run.
+          const twice = (kb: Kind) => kb !== 'ok' && !(ka === 'timeout' && kb === 'timeout')
+          const b = yield* call(q, `${q.callId}:2`, (got) => {
+            const k = classify(got, q.signal.aborted)
+            if (k === 'usd' || k === 'cancel') stopFor(k, got)
+            else if (twice(k)) {
+              stop(ledger, {
+                by: 'case',
+                why: `${o.caseName} 的调用失败了两次：${a.failure}；${got.failure}`,
+                caseName: o.caseName,
+                kind: 'service',
+              })
+            }
+          })
           if (b === null) return stopped()
           const kb = classify(b, q.signal.aborted)
-          if (kb === 'usd' || kb === 'cancel') {
-            stopFor(kb, b)
-            return stopped()
-          }
-          // Two timeouts are a failed call for production to see; any other pair interrupts the run.
-          if (kb !== 'ok' && !(ka === 'timeout' && kb === 'timeout')) {
-            stop(ledger, {
-              by: 'case',
-              why: `${o.caseName} 的调用失败了两次：${a.failure}；${b.failure}`,
-              caseName: o.caseName,
-              kind: 'service',
-            })
-            return stopped()
-          }
+          if (kb === 'usd' || kb === 'cancel' || twice(kb)) return stopped()
           final = b
         }
         if (first && final.failure !== null && final.misfit !== true) state.firstFailed = true

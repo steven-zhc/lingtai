@@ -58,7 +58,7 @@ const result = (over: Partial<RunResult> = {}): RunResult => ({
   uncommittedChanges: [],
   startedAt: '2027-01-01T09:00:00.000Z',
   seconds: 12.5,
-  cost: { pricedUsd: 0.06, unpricedCalls: 0 },
+  cost: { pricedUsd: 0.06, unpricedCalls: 0, waitedSeconds: 12 },
   recordsLost: [],
   ...over,
 })
@@ -91,6 +91,19 @@ describe('the report of a saved result', () => {
     expect(text).toContain('等模型的时间加起来：12.0 秒')
     expect(text).toContain('对 1 / 共 2 道')
     expect(text).toContain('对 4 / 共 6 遍')
+  })
+
+  it('adds up the waiting of a case that did not finish: two calls of two seconds, and no case in the result', () => {
+    const text = reportOf(
+      result({
+        cases: [],
+        ended: 'interrupted',
+        stoppedBy: 'cap',
+        notRun: [{ name: 'align/a', heldOut: false, why: 'out-of-usd', stopped: null }],
+        cost: { pricedUsd: 1, unpricedCalls: 0, waitedSeconds: 4 },
+      }),
+    )
+    expect(text).toContain('等模型的时间加起来：4.0 秒')
   })
 
   it('counts the cases run three times more, and how often production asked again', () => {
@@ -129,7 +142,7 @@ describe('the report of a saved result', () => {
     const text = reportOf(
       result({
         cases: [kase('align/a', [run({ costUsd: null }), run(), run()], true)],
-        cost: { pricedUsd: 0.02, unpricedCalls: 1 },
+        cost: { pricedUsd: 0.02, unpricedCalls: 1, waitedSeconds: 3 },
       }),
     )
     expect(text).toContain('| align/a | 3 / 3 | —（有调用没有价格） |')

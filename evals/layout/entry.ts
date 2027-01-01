@@ -104,7 +104,9 @@ function runOne(input: Input, c: RunContext): Effect.Effect<readonly Actual[], F
       signal: c.signal,
       runStamp: c.stamp,
     }).pipe(Effect.orDie)
-    if (broken.length > 0) return yield* fault('page', broken.join('；'))
+    if (broken.length > 0) {
+      return yield* Effect.fail(new Fault({ kind: 'page', message: broken.join('；'), measuring: true }))
+    }
     if (summary.end !== 'finished') return yield* fault('page', `这一步没有跑完（${summary.end}）`)
     const uc = summary.results[0]
     const [open, layout] = uc?.steps ?? []

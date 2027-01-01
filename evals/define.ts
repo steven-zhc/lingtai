@@ -14,6 +14,8 @@ import { Data, Effect } from 'effect'
 export class Fault extends Data.TaggedError('Fault')<{
   readonly kind: 'page' | 'measurement' | 'case'
   readonly message: string
+  /** On a `page` fault: that a measurement (`seen`, `window`, `unstyled`) failed, and not another page operation. */
+  readonly measuring?: boolean
 }> {}
 
 export interface Item {

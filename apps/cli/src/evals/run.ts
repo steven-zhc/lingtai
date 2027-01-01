@@ -27,7 +27,7 @@ import { Effect, type Scope } from 'effect'
 
 import { chatDir, prepare } from '../discuss.ts'
 import { runtimeModel } from '../verify.ts'
-import { STOPPED, type RunState, newLedger, recorded, stop } from './ask.ts'
+import { STOPPED, type RunState, type StoppedKind, newLedger, recorded, stop } from './ask.ts'
 import { type Case, type Read, readCases } from './cases.ts'
 import { reportOf } from './report.ts'
 import {
@@ -357,6 +357,14 @@ function lineOf(loaded: Loaded, r: CaseResult): string {
   return `${r.right ? '对' : '错'}  ${r.case.name}${failed.length === 0 ? '' : `  ${failed.join('；')}`}${second}`
 }
 
+/**
+ * What a fault is in the saved result (ADR 0133): `page` is a page operation that failed, `measurement` a failed
+ * `seen`, `window` or `unstyled`, and `case` a label that fits no line or an expectation that does not hold, which
+ * is the fault's own `measurement`.
+ */
+const stoppedOf = (f: Fault): StoppedKind =>
+  f.kind === 'page' ? (f.measuring === true ? 'measurement' : 'page') : 'case'
+
 const refuse = (deps: EvalsDeps, why: string): number => {
   deps.out(why)
   deps.out(USAGE)
@@ -639,7 +647,7 @@ function realRun(
           if ('fault' in r) {
             deps.out(lineOf(loaded, r))
             // Whoever stopped first keeps the stop: a fault that is a consequence of it is not the case's own.
-            stop(ledger, { by: 'case', why: r.fault.message, caseName: c.name, kind: r.fault.kind })
+            stop(ledger, { by: 'case', why: r.fault.message, caseName: c.name, kind: stoppedOf(r.fault) })
             return { done: null }
           }
           yield* write(join(dir, 'grade.json'), `${JSON.stringify(r.items, null, 2)}\n`)
@@ -701,6 +709,7 @@ function realRun(
         halt,
         priced: ledger.priced,
         unpriced: ledger.unpriced,
+        waitedMs: ledger.ms,
         recordsLost,
       }),
       scrub,
@@ -715,6 +724,7 @@ function realRun(
       deps.out(report)
       const lost = saved.result === null ? 'report.md' : 'result.json'
       deps.out(`${lost} 没有写下来：${(saved.result ?? saved.report)!.message}；另一个在 ${runDir}`)
+      return 1
     } else {
       deps.out(report)
       deps.out(`没有保存：result.json 和 report.md 都写不下来（${saved.result.message}）`)

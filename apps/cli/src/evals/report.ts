@@ -104,7 +104,7 @@ export function reportOf(r: RunResult): string {
     ),
     `- 花费：${usd(r.cost.pricedUsd)}；没有价格的调用 ${r.cost.unpricedCalls} 个（各按 $0.10 算进上限，不在这个数里）`,
     `- 这次一共用了：${secs(r.seconds)}`,
-    `- 等模型的时间加起来：${secs(sum(runs.map((x) => x.seconds)))}`,
+    `- 等模型的时间加起来：${secs(r.cost.waitedSeconds)}`,
   )
   if (r.recordsLost.length > 0) {
     lines.push(`- **有 ${r.recordsLost.length} 份记录没写下来**（这次的结果还是算数的）：${r.recordsLost.join('、')}`)
