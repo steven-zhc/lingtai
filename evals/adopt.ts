@@ -364,7 +364,8 @@ export function ranBeside(result: AdoptResult, today: LiveRead): boolean {
   const live = result.live ?? null
   if (today.tag === 'none') return live === null
   if (live === null) return false
-  if (today.tag === 'unreadable') return 'unreadable' in live && live.unreadable !== null && live.unreadable === today.hash
+  if (today.tag === 'unreadable')
+    return 'unreadable' in live && live.unreadable !== null && live.unreadable === today.hash
   return (
     'run' in live && live.run === today.live.run && live.model === today.live.model && live.commit === today.live.commit
   )
@@ -431,6 +432,7 @@ export function liveMismatch(
   if (typeof r.prompt?.hash !== 'string' || r.prompt.hash !== present.promptHash) {
     return fail(`the prompt or its answer form has changed since ${live.run}`)
   }
-  if (r.model !== present.model) return fail(`${live.run} ran on ${String(r.model)} and the entry's model is ${present.model}`)
+  if (r.model !== present.model)
+    return fail(`${live.run} ran on ${String(r.model)} and the entry's model is ${present.model}`)
   return null
 }

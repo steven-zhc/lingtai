@@ -19,7 +19,18 @@ import { promisify } from 'node:util'
 import { type Runtime, createClaudeCodeRuntime, createRuntime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
 import { stateDir } from '@lingtai/env'
-import { type Decision, RULES, type Was, compare, decide, needsConfirming } from '@lingtai/evals/adopt'
+import {
+  type Decision,
+  type LiveRead,
+  type Present,
+  RULES,
+  type Was,
+  adoptRefusal,
+  compare,
+  decide,
+  needsConfirming,
+  needsHistory,
+} from '@lingtai/evals/adopt'
 import { type Call, type Eval, Fault, type Grader, type Item } from '@lingtai/evals/define'
 import { SUMMARY_MODEL, factsOf, readSummary, summaryAsk } from '@lingtai/evals/summary'
 import { type Browser, type Model, type ModelAnswer } from '@lingtai/verify'
@@ -39,7 +50,7 @@ import {
   stop,
 } from './ask.ts'
 import { type Case, type Read, readCases } from './cases.ts'
-import { reportOf } from './report.ts'
+import { ADVICE_WORD, reportOf } from './report.ts'
 import {
   type CaseFile,
   type Advice,
@@ -159,12 +170,24 @@ export interface RealDeps {
    * Never the working tree's file: a run is compared with the version that is in use, not with an edit.
    */
   liveAtHead: (cwd: string, evalName: string) => Effect.Effect<string | null, Error>
+  /**
+   * Whether any commit in the history of `evals/<eval>/live.json` held a `live.json` that names `run` (#2017): read
+   * from each commit's text, never searched for, so how a person formatted the file does not matter. A failed read fails.
+   */
+  liveEverNamed: (cwd: string, evalName: string, run: string) => Effect.Effect<boolean, Error>
+  /**
+   * Commits what `--adopt` wrote: this eval's `live.json` and `results/` and no other path. `nothing` where they hold
+   * no change against HEAD. A failure carries git's own reason, and the files stay where they are.
+   */
+  commitAdoption: (cwd: string, evalName: string, subject: string) => Effect.Effect<'committed' | 'nothing', Error>
   fs: {
     /** `mkdir -p`. */
     mkdirp: (path: string) => Effect.Effect<void, Error>
     /** A `mkdir` that fails where the folder exists. */
     mkdirNew: (path: string) => Effect.Effect<void, Error>
     write: (path: string, text: string) => Effect.Effect<void, Error>
+    /** Removes a file; a file that is not there is removed already. */
+    remove: (path: string) => Effect.Effect<void, Error>
     /** A `write` that fails where the file exists: a result in the repository is never changed or deleted. */
     writeNew: (path: string, text: string) => Effect.Effect<void, Error>
     exists: (path: string) => Effect.Effect<boolean, Error>
@@ -190,6 +213,8 @@ interface FlagRow {
   excludes: readonly string[]
   /** Its line in the usage text. */
   usage: string
+  /** Whether the value may be left out: it is taken only where it is `none` or a run's name. */
+  optional?: boolean
 }
 
 export const FLAGS: readonly FlagRow[] = [
@@ -211,6 +236,13 @@ export const FLAGS: readonly FlagRow[] = [
     excludes: ['--full', '--dry', '--model'],
     usage: '不调用模型：把最新的结果和这一次（比如 2027-01-05-0930）比，只打印，不写文件',
   },
+  {
+    flag: '--adopt',
+    takes: '[<run>|none]',
+    optional: true,
+    excludes: ['--full', '--dry', '--against', '--model'],
+    usage: '不调用模型：把这一次的结果记成在用的版本（写 evals/<eval>/live.json 并提交）；写 none 就删掉它',
+  },
   { flag: '--model', takes: '<name>', excludes: ['--dry'], usage: '付费跑时换一个模型（名字要以 claude- 开头）' },
 ]
 
@@ -221,6 +253,7 @@ export const USAGE = [
   '  pnpm evals layout                付费跑 layout 的所有普通题',
   '  pnpm evals layout --full         付费跑 layout 的全部 20 道题，存进 evals/layout/results/',
   '  pnpm evals layout --against <run>  不调用模型，把最新的结果和 <run> 比',
+  '  pnpm evals layout --adopt [<run>]  采用这一次（不写就是最新考完的一次）；--adopt none 是不采用任何一次',
   '  pnpm evals layout/align          付费跑 layout 的 align 场景（也可以写到一道题）',
   'flags:',
   ...FLAGS.map((f) => `  ${(f.takes === null ? f.flag : `${f.flag} ${f.takes}`).padEnd(18)} ${f.usage}`),
@@ -232,8 +265,12 @@ interface Parsed {
   full: boolean
   model: string | undefined
   against: string | undefined
+  /** `true` where `--adopt` names no run. */
+  adopt: string | true | undefined
   refused: string | null
 }
+
+const RUN_NAME = /^\d{4}-\d{2}-\d{2}-\d{4}$/
 
 function parseArgs(args: readonly string[]): Parsed {
   const names: string[] = []
@@ -248,7 +285,13 @@ function parseArgs(args: readonly string[]): Parsed {
     const row = FLAGS.find((f) => f.flag === a)
     if (row === undefined) refused = `没有 ${a} 这个 flag`
     else if (row.takes === null) given.set(a, true)
-    else {
+    else if (row.optional === true) {
+      const v = args[i + 1]
+      if (v !== undefined && (v === 'none' || RUN_NAME.test(v))) {
+        given.set(a, v)
+        i += 1
+      } else given.set(a, true)
+    } else {
       const v = args[++i]
       if (v === undefined || v.startsWith('--')) refused = `${a} 后面要写 ${row.takes}`
       else given.set(a, v)
@@ -262,6 +305,7 @@ function parseArgs(args: readonly string[]): Parsed {
   const model = given.get('--model')
   const against = given.get('--against')
   return {
+    adopt: given.get('--adopt'),
     against: typeof against === 'string' ? against : undefined,
     names,
     dry: given.has('--dry'),
@@ -479,11 +523,15 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
     if (parsed.against !== undefined && (scenario !== undefined || evalName === undefined)) {
       return refuse(deps, '--against 要写 eval 的名字，不能写到场景：pnpm evals layout --against <run>')
     }
+    if (parsed.adopt !== undefined && (scenario !== undefined || evalName === undefined)) {
+      return refuse(deps, '--adopt 要写 eval 的名字，不能写到场景：pnpm evals layout --adopt [<run>]')
+    }
     const real = deps.real
     if (!parsed.dry && real === undefined) {
       deps.out('付费跑要有它的依赖；加 --dry 只检查题目')
       return 1
     }
+    if (parsed.adopt !== undefined) return yield* adoptRun(evalName!, parsed.adopt, real!, deps)
     if (parsed.against !== undefined) return yield* againstRun(evalName!, parsed.against, real!, deps)
     const picked = evalName === undefined ? there : [evalName]
     if (picked.length === 0) {
@@ -725,6 +773,133 @@ function againstRun(evalName: string, named: string, real: RealDeps, deps: Evals
     }
     deps.out(reportOf(others.get(latest)!, { was: { tag: 'run', result: read.result }, against: named }))
     return 0
+  })
+}
+
+/**
+ * `--adopt [<run>|none]` (ADR 0133 §7, #2017): records which version is in use. Everything that can refuse comes first,
+ * then the file, then the commit. Nothing is asked of a model. Where the commit fails the file stays, and the same
+ * command again makes the commit: HEAD's `live.json` is read again and is unchanged.
+ */
+function adoptRun(evalName: string, which: string | true, real: RealDeps, deps: EvalsDeps): Effect.Effect<number> {
+  return Effect.gen(function* () {
+    const cwd = dirname(real.evalsDir)
+    const liveFile = join(real.evalsDir, evalName, 'live.json')
+    const dirty = yield* real.dirty(cwd).pipe(Effect.result)
+    if (dirty._tag === 'Failure') {
+      deps.out(`读不到 git 的状态，所以不采用：${dirty.failure.message}`)
+      return 1
+    }
+    if (dirty.success.length > 0) {
+      deps.out('--adopt 要按提交了的代码来，这些改动还没提交：')
+      for (const l of dirty.success) deps.out(`  ${l}`)
+      return 1
+    }
+    const commitWith = (subject: string) =>
+      Effect.gen(function* () {
+        const done = yield* real.commitAdoption(cwd, evalName, subject).pipe(Effect.result)
+        if (done._tag === 'Failure') {
+          deps.out(`提交没有成功，文件还在原处；再跑一次同样的命令就会再提交。git 说：${done.failure.message}`)
+          return 1
+        }
+        deps.out(done.success === 'nothing' ? 'Nothing to commit' : `committed: ${subject}`)
+        return 0
+      })
+    if (which === 'none') {
+      const removed = yield* real.fs.remove(liveFile).pipe(Effect.result)
+      if (removed._tag === 'Failure') {
+        deps.out(`删不掉 ${liveFile}：${removed.failure.message}`)
+        return 1
+      }
+      return yield* commitWith(`evals(${evalName}): adopt none`)
+    }
+
+    // What is in use is HEAD's `live.json`, never the working tree's.
+    const liveText = yield* real.liveAtHead(cwd, evalName).pipe(Effect.result)
+    const today: LiveRead = liveText._tag === 'Success' ? readLive(liveText.success) : { tag: 'unreadable', hash: '' }
+    const repoDir = join(real.evalsDir, evalName, 'results')
+    const repo = yield* real.fs.results(repoDir).pipe(Effect.result)
+    if (repo._tag === 'Failure') {
+      deps.out(`读不到 ${repoDir}：${repo.failure.message}`)
+      return 1
+    }
+    // A result that is refused is named, and nothing is adopted: it may be the latest.
+    const all = new Map<string, RunResult>()
+    for (const f of repo.success) {
+      const got = readResult(f.text)
+      if ('refused' in got) {
+        deps.out(`${f.name} 读不了：${got.refused}`)
+        return 1
+      }
+      all.set(got.result.run, got.result)
+    }
+    let result: RunResult | undefined
+    if (which === true) {
+      const latest = [...all.values()]
+        .filter((r) => r.kind === 'full' && r.ended === 'finished')
+        .map((r) => r.run)
+        .sort()
+        .at(-1)
+      if (latest === undefined) {
+        deps.out(`${evalName} 没有考完的整套结果；先跑 pnpm evals ${evalName} --full`)
+        return 1
+      }
+      result = all.get(latest)
+    } else {
+      result = all.get(which)
+      if (result === undefined) {
+        const homeDir = join(real.home, 'evals', evalName)
+        const home = yield* real.fs.runs(homeDir).pipe(Effect.result)
+        if (home._tag === 'Failure') {
+          deps.out(`读不到 ${homeDir}：${home.failure.message}`)
+          return 1
+        }
+        deps.out(
+          home.success.some((f) => f.name === `${which}.json`)
+            ? `${which} 的结果只在这台机器上（${homeDir}），不在仓库的 evals/${evalName}/results/ 里，不能采用`
+            : `${evalName} 没有 ${which} 这一次的结果`,
+        )
+        return 1
+      }
+    }
+    const loaded = yield* (deps.load ?? ((n: string) => loadEval(deps.evalsDir, n)))(evalName).pipe(Effect.result)
+    if (loaded._tag === 'Failure') {
+      deps.out(loaded.failure.message)
+      return 1
+    }
+    const present: Present = {
+      promptHash: promptHashOf(loaded.success.ev.prompt),
+      model: loaded.success.ev.runtime.model,
+    }
+    const refused = (why: string) => {
+      deps.out(`不能采用 ${result!.run}：${why}`)
+      return 1
+    }
+    const first = adoptRefusal(result!, present, today, true)
+    if (first !== null) return refused(first)
+    if (needsHistory(result!, today)) {
+      const ever = yield* real.liveEverNamed(cwd, evalName, result!.run).pipe(Effect.result)
+      if (ever._tag === 'Failure') return refused(`读不了 live.json 的历史：${ever.failure.message}`)
+      const why = adoptRefusal(result!, present, today, ever.success)
+      if (why !== null) return refused(why)
+    }
+    const advice = result!.advice
+    deps.out(
+      advice === null
+        ? `${result!.run} has no advice`
+        : `${result!.run}：${ADVICE_WORD[advice.recommend]}。${advice.reason}`,
+    )
+    const written = yield* real.fs
+      .write(
+        liveFile,
+        `${JSON.stringify({ commit: result!.commit, model: result!.model, run: result!.run }, null, 2)}\n`,
+      )
+      .pipe(Effect.result)
+    if (written._tag === 'Failure') {
+      deps.out(`写不了 ${liveFile}：${written.failure.message}`)
+      return 1
+    }
+    return yield* commitWith(`evals(${evalName}): adopt ${result!.run}`)
   })
 }
 
@@ -1176,6 +1351,11 @@ export const nodeFs: RealDeps['fs'] = {
       Effect.as(true),
       Effect.catch((e) => (e.code === 'ENOENT' ? Effect.succeed(false) : Effect.fail(e as Error))),
     ),
+  remove: (path) =>
+    Effect.tryPromise({
+      try: () => rm(path, { force: true }),
+      catch: (e) => e as Error,
+    }),
   runs: (dir) =>
     Effect.tryPromise({
       try: () =>
@@ -1218,7 +1398,12 @@ export const nodeFs: RealDeps['fs'] = {
 const git = (cwd: string, args: string[]): Effect.Effect<string, Error> =>
   Effect.tryPromise({
     try: () => promisify(execFile)('git', args, { cwd }).then((r) => r.stdout),
-    catch: (e) => new Error(e instanceof Error ? e.message : String(e)),
+    // A hook's own reason is on stderr, and it is what a person needs.
+    catch: (e) => {
+      const stderr = (e as { stderr?: unknown }).stderr
+      const said = typeof stderr === 'string' ? stderr.trim() : ''
+      return new Error(said !== '' ? said : e instanceof Error ? e.message : String(e))
+    },
   })
 
 /** `HEAD`'s first nine digits. Not `--short=9`, which grows where the prefix is ambiguous. */
@@ -1232,6 +1417,47 @@ export const gitLiveAtHead = (cwd: string, evalName: string): Effect.Effect<stri
     Effect.flatMap((listed) => (listed.trim() === '' ? Effect.succeed(null) : git(cwd, ['show', `HEAD:${path}`]))),
   )
 }
+
+/** Whether any commit of the history of `evals/<eval>/live.json` held a file that names `run`. */
+export const gitLiveEverNamed = (cwd: string, evalName: string, run: string): Effect.Effect<boolean, Error> => {
+  const path = `evals/${evalName}/live.json`
+  return Effect.gen(function* () {
+    const log = yield* git(cwd, ['log', '--format=%H', '--', path])
+    for (const sha of log.split('\n').filter((l) => l !== '')) {
+      const listed = yield* git(cwd, ['ls-tree', sha, '--', path])
+      if (listed.trim() === '') continue
+      const read = readLive(yield* git(cwd, ['show', `${sha}:${path}`]))
+      if (read.tag === 'live' && read.live.run === run) return true
+    }
+    return false
+  })
+}
+
+/**
+ * What `--adopt` commits: the paths git says changed under this eval's `live.json` and `results/`, and only those,
+ * so another eval's staged result stays staged (an explicit pathspec is `--only`).
+ */
+export const gitCommitAdoption = (
+  cwd: string,
+  evalName: string,
+  subject: string,
+): Effect.Effect<'committed' | 'nothing', Error> =>
+  Effect.gen(function* () {
+    const where = [`evals/${evalName}/live.json`, `evals/${evalName}/results`]
+    const status = yield* git(cwd, ['status', '--porcelain', '-z', '--untracked-files=all', '--', ...where])
+    const entries = status.split('\0').filter((l) => l !== '')
+    const paths: string[] = []
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i]!
+      paths.push(e.slice(3))
+      // A rename or copy is followed by the path it came from.
+      if (e[0] === 'R' || e[0] === 'C' || e[1] === 'R' || e[1] === 'C') i += 1
+    }
+    if (paths.length === 0) return 'nothing' as const
+    yield* git(cwd, ['add', '--', ...paths])
+    yield* git(cwd, ['commit', '-m', subject, '--', ...paths])
+    return 'committed' as const
+  })
 
 /** The pathspec that leaves a result and a live file out: they are what a run writes, never the code it measured. */
 export const DIRTY_ARGS = [
@@ -1307,6 +1533,8 @@ if (import.meta.main) {
       head: gitHead,
       dirty: gitDirty,
       liveAtHead: gitLiveAtHead,
+      liveEverNamed: gitLiveEverNamed,
+      commitAdoption: gitCommitAdoption,
       evalsDir,
       home: stateDir(),
       userHome: homedir(),

@@ -6,7 +6,7 @@ import { type Comparison, type Listed, type Overall, type Was, compare, decide }
 
 import type { CaseRecord, Earlier, RunResult } from './store.ts'
 
-const ADVICE_WORD = { adopt: '建议采用', keep: '不建议采用', unknown: '没法判断' } as const
+export const ADVICE_WORD = { adopt: '建议采用', keep: '不建议采用', unknown: '没法判断' } as const
 const sum = (ns: readonly number[]) => ns.reduce((a, b) => a + b, 0)
 const unique = (xs: readonly string[]) => [...new Set(xs)]
 const usd = (n: number) => `$${n.toFixed(4)}`
