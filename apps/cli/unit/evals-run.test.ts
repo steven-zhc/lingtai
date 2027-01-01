@@ -432,10 +432,11 @@ describe('what is written', () => {
     expect(r.cases[0]!.promptHash).toBe(hashOf('P align/a'))
     expect(r.cost.pricedUsd).toBeCloseTo(0.03)
     expect(s.files.get(`${RUN}/report.md`)).toContain('## 做错的题')
-    expect(s.out.slice(-2)).toEqual([
-      '# layout/align/a：没法比',
-      '$LINGTAI_HOME/evals/layout/2026-12-29-0905/report.md',
-    ])
+    const out = s.out.slice(s.out.indexOf('# layout/align/a：没法比'))
+    expect(out[0]).toBe('# layout/align/a：没法比')
+    expect(out.at(-1)).toBe('$LINGTAI_HOME/evals/layout/2026-12-29-0905/report.md')
+    expect(out.slice(1, -1).join('\n')).toContain('- 题：对 1 / 共 1 道')
+    expect(out.join('\n')).not.toContain('要采用')
     expect(JSON.parse(s.files.get(`${RUN}/align/a/2/grade.json`)!)).toMatchObject([{ item: 'answer', result: 'pass' }])
     expect(JSON.parse(s.files.get(`${RUN}/align/a/2/call-1.json`)!)).toMatchObject({ answer: 'yes', costUsd: 0.01 })
   })
@@ -698,8 +699,46 @@ describe('--full: every case, on committed code, saved in the repository', () =>
       productionModel: 'claude-prod-1',
     })
     expect(s.files.get(`${REPO}.md`)!.split('\n')[0]).toBe('# layout：建议采用')
-    expect(s.out.slice(-2)).toEqual(['# layout：建议采用', 'evals/layout/results/2026-12-29-0905.md'])
+    const out = s.out.slice(s.out.indexOf('# layout：建议采用'))
+    expect(out[0]).toBe('# layout：建议采用')
+    expect(out.at(-1)).toBe('evals/layout/results/2026-12-29-0905.md')
+    expect(out.slice(1, -1)).toContain('- 要采用：pnpm evals layout --adopt 2026-12-29-0905')
+    // The cost on the screen is the text of the saved report's own line.
+    const cost = out.find((l) => l.startsWith('- 花费：'))!
+    expect(s.files.get(`${REPO}.md`)!.split('\n')).toContain(cost)
     expect(s.cwds).toEqual(['/', '/'])
+  })
+
+  describe('the adopting command on the screen (#2026)', () => {
+    const screenOf = (s: ReturnType<typeof setup>) => s.out.join('\n')
+    it('is offered for an eligible run, whatever the advice', async () => {
+      const s = setup({ cases: all })
+      await main(['layout', '--full'], s.d)
+      expect(screenOf(s)).toContain('- 要采用：pnpm evals layout --adopt 2026-12-29-0905')
+    })
+    it('is not offered where the Git read of HEAD failed', async () => {
+      const s = setup({ cases: all, liveFails: 'no git' })
+      await main(['layout', '--full'], s.d)
+      expect(screenOf(s)).not.toContain('要采用')
+    })
+    it('is not offered for a part', async () => {
+      const s = setup({ cases: all })
+      await main(['layout/align'], s.d)
+      expect(screenOf(s)).not.toContain('要采用')
+    })
+    it('is not offered for an interrupted full run, which names the kind of stop', async () => {
+      const s = setup({ cases: all, model: () => bad('error: boom') })
+      await main(['layout', '--full'], s.d)
+      expect(screenOf(s)).not.toContain('要采用')
+      expect(screenOf(s)).toContain('- 没有考完：')
+      expect(screenOf(s)).not.toContain('boom')
+    })
+    it('says production must use the model, in place of the command, for another model', async () => {
+      const s = setup({ cases: all })
+      await main(['layout', '--full', '--model', 'claude-other-1'], s.d)
+      expect(screenOf(s)).not.toContain('--adopt')
+      expect(screenOf(s)).toContain('生产得先改用claude-other-1')
+    })
   })
 
   it('refuses a tree that is not clean by the file, spending nothing and making no call', async () => {
