@@ -36,7 +36,7 @@ import { type Call, type Eval, Fault, type Grader, type Item } from '@lingtai/ev
 import { SUMMARY_MODEL, factsOf, readSummary, summaryAsk } from '@lingtai/evals/summary'
 import { type Browser, type Model, type ModelAnswer } from '@lingtai/verify'
 import { chromiumInstalled, chromiumRefusal, launchBrowser, loadPlaywright } from '@lingtai/verify/playwright'
-import { Effect, type Scope } from 'effect'
+import { Cause, Effect, type Scope } from 'effect'
 
 import { chatDir, prepare } from '../discuss.ts'
 import { type Spinner, oraSpinner } from '../steps.ts'
@@ -710,7 +710,15 @@ function listMain(deps: EvalsDeps): Effect.Effect<number> {
     }
     const cwd = dirname(real.evalsDir)
     const entries: ListEntry[] = []
-    for (const name of listed.success) entries.push(yield* listOne(name, cwd, real, deps))
+    for (const name of listed.success) {
+      // A defect thrown anywhere in one eval's facts (a result that reads but is malformed, say) is that block's own.
+      const entry = yield* listOne(name, cwd, real, deps).pipe(
+        Effect.catchCause((cause) =>
+          Effect.succeed<ListEntry>({ name, failure: Cause.pretty(cause).split('\n')[0] ?? '读不了' }),
+        ),
+      )
+      entries.push(entry)
+    }
     for (const line of listLines(entries)) deps.out(line)
     return entries.some(hasProblem) ? 1 : 0
   })

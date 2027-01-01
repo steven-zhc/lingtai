@@ -241,6 +241,13 @@ describe('pnpm evals --list', () => {
     expect(text).toContain('\nc\n')
     expect(text).not.toContain('held-secret')
   })
+  it('contains a result that reads but throws while counted: the other eval is still listed, exit 1', async () => {
+    const s = setup({ evals: ['a', 'b'], results: [resultText({ cases: [null] })] })
+    expect(await run(['--list'], s.deps)).toBe(1)
+    expect(s.out[0]).toBe('a')
+    expect(s.out[1]).toMatch(/^- 读不了：/)
+    expect(s.out).toContain('b')
+  })
   it('says cases that break the form without a name, exit 1', async () => {
     const s = setup({ read: () => Effect.succeed({ cases: [], refused: ['align/held-secret: bad'], found: [] }) })
     expect(await run(['--list'], s.deps)).toBe(1)
