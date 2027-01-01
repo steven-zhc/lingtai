@@ -11,8 +11,12 @@ import {
   summaryAsk,
 } from '../summary.ts'
 
+interface Secrets {
+  input: string
+  expected: string
+}
 const item = (result: 'pass' | 'fail', reason: string) => ({ item: 'answer', result, reason })
-const kase = (name: string, rights: boolean[], over: Partial<FactCase> = {}): FactCase & CaseLike => ({
+const kase = (name: string, rights: boolean[], over: Partial<FactCase> = {}): FactCase & CaseLike & Secrets => ({
   name,
   hash: `h-${name}`,
   heldOut: false,
@@ -29,7 +33,7 @@ const kase = (name: string, rights: boolean[], over: Partial<FactCase> = {}): Fa
   expected: 'EXPECTED SECRET',
   ...over,
 })
-const run = (cases: (FactCase & CaseLike)[]) => ({
+const run = (cases: (FactCase & CaseLike & Secrets)[]) => ({
   run: 'r1',
   ended: 'finished',
   eval: 'layout',
