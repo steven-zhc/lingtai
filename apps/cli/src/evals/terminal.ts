@@ -108,6 +108,8 @@ export function finishedLine(
 
 const SUMMARY_GENERIC = '总结见报告。'
 
+// The point of this pattern is the control characters.
+// oxlint-disable-next-line no-control-regex
 const escapes = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 /** No escape sequence, no control or format character (whitespace is a space), runs of spaces as one, trimmed. */
 const flat = (text: string): string =>
