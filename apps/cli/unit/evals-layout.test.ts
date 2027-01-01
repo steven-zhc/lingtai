@@ -22,34 +22,57 @@ interface Opts {
   status?: number
   traceError?: string
   places?: Record<string, { left: number; top: number; right: number; bottom: number }>
+  /** Which read of the page fails (#2010). */
+  breaks?: 'seen' | 'window' | 'unstyled'
+  /** The failing read fails once per `useCase` invocation, and answers after. */
+  breaksOnce?: boolean
+  /** The failing read starts from this `useCase` invocation (1 is the first). */
+  breaksFrom?: number
+  /** Refs whose element is on the page but hidden: `seen` answers `{ hidden: true }`. */
+  hidden?: string[]
 }
 
 const browserOf = (o: Opts = {}): Browser => {
-  const page = {
-    goto: () => Effect.succeed({ note: null, status: o.status ?? 200 }),
-    setViewport: () => Effect.void,
-    unstyled: () => Effect.succeed(null),
-    snapshot: () =>
-      o.snapshotFails === true ? Effect.fail(new PageError({ message: 'gone' })) : Effect.succeed(o.snapshot ?? SNAP),
-    url: () => 'http://x/c/page.html',
-    seen: (ref: string) => {
-      const at = (o.places ?? { e1: rect(16), e2: rect(16) })[ref]
-      return at === undefined ? Effect.fail(new PageError({ message: 'no such element' })) : Effect.succeed(at)
-    },
-    window: () => Effect.succeed({ width: 1280, height: 720 }),
-    screenshot: () => Effect.succeed(new Uint8Array([1])),
-    picture: (targets: ReadonlyArray<{ ref: string }>) =>
-      Effect.succeed({
-        png: new Uint8Array([2]),
-        width: 1280,
-        height: 720,
-        window: { left: 0, top: 0, right: 1280, bottom: 720 },
-        boxes: targets.map((t) => (o.places ?? { e1: rect(16), e2: rect(16) })[t.ref] ?? null),
-      }),
-  } as unknown as Page
+  let invocation = 0
+  const makePage = (): Page => {
+    const n = ++invocation
+    let failed = 0
+    const fails = (call: string): boolean => {
+      if (o.breaks !== call || n < (o.breaksFrom ?? 1)) return false
+      if (o.breaksOnce === true && failed++ > 0) return false
+      return true
+    }
+    const broke = (call: string) => Effect.fail(new PageError({ message: `${call} broke` }))
+    return pageOf(fails, broke)
+  }
+  const pageOf = (fails: (c: string) => boolean, broke: (c: string) => Effect.Effect<never, PageError>): Page =>
+    ({
+      goto: () => Effect.succeed({ note: null, status: o.status ?? 200 }),
+      setViewport: () => Effect.void,
+      unstyled: () => (fails('unstyled') ? broke('unstyled') : Effect.succeed(null)),
+      snapshot: () =>
+        o.snapshotFails === true ? Effect.fail(new PageError({ message: 'gone' })) : Effect.succeed(o.snapshot ?? SNAP),
+      url: () => 'http://x/c/page.html',
+      seen: (ref: string) => {
+        if (fails('seen')) return broke('seen')
+        if (o.hidden?.includes(ref) === true) return Effect.succeed({ hidden: true })
+        const at = (o.places ?? { e1: rect(16), e2: rect(16) })[ref]
+        return at === undefined ? Effect.fail(new PageError({ message: 'no such element' })) : Effect.succeed(at)
+      },
+      window: () => (fails('window') ? broke('window') : Effect.succeed({ width: 1280, height: 720 })),
+      screenshot: () => Effect.succeed(new Uint8Array([1])),
+      picture: (targets: ReadonlyArray<{ ref: string }>) =>
+        Effect.succeed({
+          png: new Uint8Array([2]),
+          width: 1280,
+          height: 720,
+          window: { left: 0, top: 0, right: 1280, bottom: 720 },
+          boxes: targets.map((t) => (o.places ?? { e1: rect(16), e2: rect(16) })[t.ref] ?? null),
+        }),
+    }) as unknown as Page
   return {
     useCase: (_n, body) =>
-      body(page).pipe(Effect.map((value) => ({ value, trace: null, traceError: o.traceError ?? null }))),
+      body(makePage()).pipe(Effect.map((value) => ({ value, trace: null, traceError: o.traceError ?? null }))),
   }
 }
 
@@ -370,7 +393,9 @@ describe('the Chromium preflight', () => {
 })
 
 describe('evalsMain, the real run', () => {
-  const setup = (over: { cases?: CaseFile[]; mkdirNew?: () => Effect.Effect<void, Error>; cost?: number } = {}) => {
+  const setup = (
+    over: { cases?: CaseFile[]; mkdirNew?: () => Effect.Effect<void, Error>; cost?: number; page?: Opts } = {},
+  ) => {
     const out: string[] = []
     const ids: string[] = []
     const files = new Map<string, string>()
@@ -384,7 +409,7 @@ describe('evalsMain, the real run', () => {
     const d = {
       casesDir: '/x',
       read: () => Effect.succeed({ cases: over.cases ?? [aligned], refused: [] }),
-      launch: () => Effect.succeed(browserOf()),
+      launch: () => Effect.succeed(browserOf(over.page)),
       serve: () => Effect.succeed('http://x'),
       installed: () => Effect.succeed(true),
       out: (l: string) => void out.push(l),
@@ -464,5 +489,112 @@ describe('evalsMain, the real run', () => {
     const { d, out } = setup()
     expect(await Effect.runPromise(evalsMain(['layout', '--dry', '--model', 'x'], d))).toBe(2)
     expect(out.join('\n')).toContain('--dry')
+  })
+})
+
+describe('a failed measurement is never a grade (#2010)', () => {
+  const both = answer({ a: 'e1', b: 'e2' })
+  const windowCase: CaseFile = {
+    ...aligned,
+    step: 'check: same space left and right of the heading "Board" in the window',
+    b: undefined,
+  }
+  const cases: [string, CaseFile, 'seen' | 'window' | 'unstyled', string][] = [
+    ['seen', aligned, 'seen', 'the page broke: seen(e1) failed: seen broke'],
+    ['window', windowCase, 'window', 'the page broke: window() failed: window broke'],
+    ['unstyled', aligned, 'unstyled', 'the page broke: unstyled() failed: unstyled broke'],
+  ]
+
+  it.each(cases)("stops where %s fails, naming the call and the browser's words", async (_n, c, breaks, why) => {
+    for (const expectation of ['pass', 'fail'] as const) {
+      const r = await run({ ...c, expect: expectation }, scripted(both).model, { breaks })
+      expect(r).toMatchObject({ stop: why })
+      expect(r).not.toHaveProperty('graded')
+    }
+  })
+
+  it('stops where a seen failed once and the second try answered, for a case that expects pass', async () => {
+    const { model } = scripted(both)
+    const r = await run(aligned, model, { breaks: 'seen', breaksOnce: true })
+    expect(r).toMatchObject({ stop: expect.stringContaining('seen(e1) failed') })
+  })
+
+  it('keeps the first failure, not a later one', async () => {
+    const r = await run(aligned, scripted(both).model, { breaks: 'seen' })
+    expect((r as { stop: string }).stop).toContain('seen(e1)')
+    expect((r as { stop: string }).stop).not.toContain('e2')
+  })
+
+  it('still grades a hidden element that was found and read', async () => {
+    const c: CaseFile = { ...aligned, expect: 'fail' }
+    const r = await run(c, scripted(both).model, { hidden: ['e2'] })
+    expect(gradeOf(r)).toMatchObject({ grade: 'right' })
+  })
+
+  it('still grades right an absent element the model did not name', async () => {
+    const c: CaseFile = { ...aligned, expect: 'fail', b: null, absent: 'img' }
+    const r = await run(c, scripted(answer({ a: 'e1', b: null })).model, {
+      snapshot: '- heading "Board" [level=1] [ref=e1]',
+      breaks: 'seen',
+      breaksFrom: 99,
+    })
+    expect(gradeOf(r)).toMatchObject({ grade: 'right' })
+  })
+
+  const stopped = async (page: Opts, args: string[]) => {
+    const { d, out, files } = mainSetup(page)
+    const code = await Effect.runPromise(evalsMain(args, d))
+    return { code, out: out.join('\n'), files }
+  }
+  const mainSetup = (page: Opts) => {
+    const out: string[] = []
+    const files = new Map<string, string>()
+    const model: Model = {
+      ask: () => Effect.succeed({ answer: { a: 'e1', b: 'e2', reason: 'x' }, costUsd: 0.01, failure: null }),
+    }
+    const controller = new AbortController()
+    const d = {
+      casesDir: '/x',
+      read: () => Effect.succeed({ cases: [aligned], refused: [] }),
+      launch: () => Effect.succeed(browserOf(page)),
+      serve: () => Effect.succeed('http://x'),
+      installed: () => Effect.succeed(true),
+      out: (l: string) => void out.push(l),
+      signal: controller.signal,
+      real: {
+        now: () => new Date('2026-12-29T09:05:00Z'),
+        commit: () => Effect.succeed('abc1234'),
+        evalsDir: '/e',
+        home: '/h',
+        fs: {
+          mkdirp: () => Effect.void,
+          mkdirNew: () => Effect.void,
+          write: (p: string, t: string): Effect.Effect<void, Error> => Effect.sync(() => void files.set(p, t)),
+        },
+        makeModel: () => Effect.succeed(model),
+      },
+    }
+    return { d, out, files }
+  }
+
+  it('stops --dry with exit 1 and names the case and the call', async () => {
+    const r = await stopped({ breaks: 'seen', breaksOnce: true }, ['layout', '--dry'])
+    expect(r.code).toBe(1)
+    expect(r.out).toContain('STOP   c: the page broke: seen(e1) failed: seen broke')
+  })
+
+  it('stops a paid run whose free check was clean, where the read fails only from the second run', async () => {
+    const r = await stopped({ breaks: 'seen', breaksOnce: true, breaksFrom: 2 }, ['layout'])
+    expect(r.code).toBe(1)
+    expect(r.out).toContain('STOP   c: the page broke: seen(e1) failed: seen broke')
+    expect([...r.files.keys()].filter((p) => p.startsWith('/e/layout/results'))).toEqual([])
+  })
+
+  it('writes nothing under results/ for a stopped paid run', async () => {
+    for (const breaks of ['seen', 'unstyled'] as const) {
+      const r = await stopped({ breaks }, ['layout'])
+      expect(r.code).toBe(1)
+      expect([...r.files.keys()].filter((p) => p.startsWith('/e/layout/results'))).toEqual([])
+    }
   })
 })
