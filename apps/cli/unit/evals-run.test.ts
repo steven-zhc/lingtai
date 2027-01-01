@@ -1016,7 +1016,7 @@ describe('a format 1 result is read with its prompt hash unknown (#2015)', () =>
     const { readResult } = await import('../src/evals/store.ts')
     const s = setup({ now: () => new Date('2026-12-29T09:05:00Z') })
     await main(['layout'], s.d)
-    const r = resultOf2(s.files)
+    const r = JSON.parse([...s.files].find(([p]) => p.endsWith('/result.json'))![1]) as RunResult
     const old = { ...r, format: 1, cases: r.cases.map((c) => ({ ...c, promptHash: r.prompt.hash })) }
     const got = readResult(JSON.stringify(old))
     if ('refused' in got) throw new Error(got.refused)
