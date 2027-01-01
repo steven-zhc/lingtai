@@ -1299,7 +1299,7 @@ function adviceOf(i: AdviceInput): Effect.Effect<Advice, never, Scope.Scope> {
       cost = cost === null || got.costUsd === null ? null : cost + got.costUsd
       yield* i.write(
         join(i.runDir, `summary-${n}.json`),
-        `${JSON.stringify({ answer: got.answer, failure: got.failure, costUsd: got.costUsd, unpriced: got.costUsd === null }, null, 2)}\n`,
+        `${JSON.stringify({ answer: got.answer, failure: got.failure, costUsd: got.costUsd, unpriced: got.costUsd === null, ...(got.usage === undefined ? {} : { usage: got.usage }) }, null, 2)}\n`,
       )
       const read = got.failure === null ? readSummary(decision, got.answer) : null
       if (read !== null) return { reason: read.reason, recommend: read.recommend, model: SUMMARY_MODEL, costUsd: cost }
