@@ -224,26 +224,61 @@ describe('--dry, free, on what is there', () => {
   it('checks all twenty cases of every eval there is, with no name', async () => {
     const r = await dry(['--dry'])
     expect(r.out.filter((l) => l.startsWith('对  '))).toHaveLength(20)
-    expect(r.out.at(-1)).toBe('对 20 / 共 20')
+    // 14 is the fake browser's number: it draws each page from its labels. Only `pnpm evals --dry layout` shows Chromium's.
+    expect(r.out.at(-1)).toBe('对 20 / 共 20 · 14 个不同的问题')
     expect(r.code).toBe(0)
     expect(r.served).toEqual([`${evalsDir}/layout/cases`])
   })
 
   it('checks one eval, one scenario and one case by their names', async () => {
     const all = await dry(['--dry', 'layout'])
-    expect(all.out.at(-1)).toBe('对 20 / 共 20')
+    expect(all.out.at(-1)).toBe('对 20 / 共 20 · 14 个不同的问题')
     const align = await dry(['--dry', 'layout/align'])
     expect(align.out.filter((l) => l.startsWith('对  align/'))).toHaveLength(16)
-    expect(align.out.at(-1)).toBe('对 16 / 共 16')
+    expect(align.out.at(-1)).toMatch(/^对 16 \/ 共 16 · \d+ 个不同的问题$/)
     const space = await dry(['--dry', 'layout/space'])
-    expect(space.out.at(-1)).toBe('对 4 / 共 4')
+    expect(space.out.at(-1)).toMatch(/^对 4 \/ 共 4 · \d+ 个不同的问题$/)
     const one = await dry(['--dry', 'layout/align/off-left-2px'])
-    expect(one.out).toEqual(['对  align/off-left-2px', '对 1 / 共 1'])
+    expect(one.out).toEqual(['对  align/off-left-2px', '对 1 / 共 1 · 1 个不同的问题'])
     expect(one.code).toBe(0)
   })
 
   it('counts the held-out cases under --dry, and only them with --held-out', async () => {
-    expect((await dry(['--dry', '--held-out'])).out.at(-1)).toBe('对 6 / 共 6')
+    expect((await dry(['--dry', '--held-out'])).out.at(-1)).toBe('对 6 / 共 6 · 6 个不同的问题')
+  })
+})
+
+describe('--dry counts the different questions and refuses a held-out case that repeats an ordinary one', () => {
+  const twins = (a: Partial<AnyCase>, b: Partial<AnyCase>) => [
+    aligned({ case: 'a', name: 'align/a', ...a }),
+    aligned({ case: 'b', name: 'align/b', ...b }),
+  ]
+  const run = async (cases: AnyCase[], args: string[]) => {
+    const s = setup({ cases })
+    const code = await main(args, s.d)
+    return { code, out: s.out }
+  }
+
+  it('refuses a held-out case with the text of an ordinary one, and names both', async () => {
+    const r = await run(twins({}, { heldOut: true }), ['--dry'])
+    expect(r.code).toBe(1)
+    expect(r.out).toContain('对 2 / 共 2 · 1 个不同的问题')
+    expect(r.out.at(-1)).toContain('align/b')
+    expect(r.out.at(-1)).toContain('align/a')
+  })
+
+  it('only counts two ordinary cases, or two held-out ones, that send the same text', async () => {
+    for (const heldOut of [false, true]) {
+      const r = await run(twins({ heldOut }, { heldOut }), ['--dry'])
+      expect(r.code).toBe(0)
+      expect(r.out.at(-1)).toBe('对 2 / 共 2 · 1 个不同的问题')
+    }
+  })
+
+  it('compares only the cases it ran: --held-out over the same pair refuses nothing', async () => {
+    const r = await run(twins({}, { heldOut: true }), ['--dry', '--held-out'])
+    expect(r.code).toBe(0)
+    expect(r.out.at(-1)).toBe('对 1 / 共 1 · 1 个不同的问题')
   })
 })
 
@@ -483,7 +518,7 @@ describe('the second answer after a right null', () => {
     const s = setup({ cases: [absent] })
     expect(await main(['layout', '--dry'], s.d)).toBe(0)
     // Production asks again after a null, and the dry answer is the same right null both times.
-    expect(s.out).toEqual(['对  align/c （第二次答对了）', '对 1 / 共 1'])
+    expect(s.out).toEqual(['对  align/c （第二次答对了）', '对 1 / 共 1 · 1 个不同的问题'])
   })
 
   it('is right, with no fault, and says the second answer did not recover', async () => {
