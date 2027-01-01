@@ -1,6 +1,6 @@
 # eval 用来做什么，怎么跑
 
-最终决定 · 2026-12-31 批准；屏幕上显示什么，2027-01-01 批准 · 代码按 `c3b2f0d2b` 核对
+最终决定 · 2026-12-31 批准；屏幕上显示什么、act 的题和打分，2027-01-01 批准 · 代码按 `c3b2f0d2b` 核对，act 的部分按 `df1a979f5` 核对
 
 ## 一句话
 
@@ -155,7 +155,7 @@ export const RULES = {
 
 题目和期望值不在这里，在每道题的 `case.json` 里。
 
-**怎么调用，只有一条原则：运行正式的那段代码，只把里面的“问模型”换成会记录的。** 这样最终的提示词、读回答的办法、答错了再问一次的规则，都和正式的一样，不用再写一遍。打分看的是第一次回答；后来再问救回来的，会记下来，但不算对。
+**怎么调用，只有一条原则：运行正式的那段代码，只把里面的“问模型”换成会记录的。** 这样最终的提示词、读回答的办法、答错了再问一次的规则，都和正式的一样，不用再写一遍。打分看的是第一次回答；后来再问救回来的，会记下来，但不算对。正式代码自己把第一次回答改对的，算对，也记下来，报告里写有几遍：它是正式的一部分，不多花钱，每次结果都一样。
 
 `run` 只管一件事：**拿一道题的数据，跑一遍，交出真实结果。**
 
@@ -280,7 +280,7 @@ evals/
       2027-01-05-0930.json           全部数据，报告从它生成
   act/
     entry.ts  grader.ts
-    cases/click/  cases/fill/  cases/select/  cases/press/  cases/hover/  cases/scroll/
+    cases/click/  cases/fill/  cases/press/  cases/hover/  cases/scroll/  cases/tab/
     results/
   seed-params/
     entry.ts  grader.ts
@@ -305,7 +305,7 @@ LINGTAI_HOME/evals/
 规则：
 
 1. **名字就是路径。** `layout/align/off-left-2px` 是一道题，`layout/align` 是一个场景，命令里也这样写。
-2. **题目放错场景，代码会拒绝。** 例如 `space` 的题放进了 `align/`。场景看题目的内容来定，由 `entry.ts` 里的一小段代码判断。
+2. **题目放错场景，代码会拒绝。** 例如 `space` 的题放进了 `align/`。场景看题目的输入或标准答案来定，由 `entry.ts` 里的一小段代码判断。
 3. **加一道题**，就加一个文件夹，里面放 `case.json`，要页面的再放 `page.html`。**加一个 eval**，见上一节。
 4. **每次考试用开始的时间命名**（UTC，到分钟）。同名的已经有了就拒绝，不覆盖。
 5. **不建议采用或没跑完的 `--full` 也存进仓库**，免得只看得到好的结果。如果结果写不进仓库，就留在本机，并在屏幕上说明。
@@ -370,56 +370,119 @@ LINGTAI_HOME/evals/
 
 ### act 的题
 
+`act` 把一句 `do:` 变成网页上的一个动作：模型回答“对哪个元素、做什么”，代码动手。考的是 `packages/verify/src/run.ts` 的 `actPrompt`，模型是 `STEP_MODEL`，用正式的 `runCases` 跑一步。
+
 `case.json`：
 
 ```json
 {
-  "input": { "step": "do: click the title of PR #1960" },
+  "input": { "step": "do: click the \"Renew\" button in the row of Harbour Lights" },
   "expected": {
     "action": "click",
-    "element": "link \"Fix login\"",
-    "effect": "[opened PR #1960]"
+    "element": "button \"Renew\" #2",
+    "effect": "[renewed Harbour Lights]"
   },
-  "why": "only the title link opens the PR; Delete is the wrong control",
+  "why": "every row has a Renew button; only the second row is Harbour Lights",
   "heldOut": false
 }
 ```
 
-`page.html`：**每个能点的东西，用了之后都在页面上写一行字**，这样才看得出点对了没有。
+`page.html`：**每个能用的东西，用了之后都在页面上写一行字**，没被要求的那些也要写，这样做对了、点错了都看得出来。
 
 ```html
-<!doctype html><title>Pull requests</title>
+<!doctype html><title>Loans</title>
 <body>
 <script>
   const failed = () => document.body.append('[script error]')
   addEventListener('error', failed)
   addEventListener('unhandledrejection', failed)
 </script>
-<article>
-  <a id="title" href="#">Fix login</a> PR #1960
-  <button id="delete">Delete</button>
-</article>
+<table>
+  <tr><td>The Tin Lantern</td><td><button data-say="[renewed The Tin Lantern]">Renew</button></td></tr>
+  <tr><td>Harbour Lights</td><td><button data-say="[renewed Harbour Lights]">Renew</button></td></tr>
+</table>
 <script>
-  const say = (text) => {
-    const line = document.createElement('div')
-    line.textContent = text
-    document.body.append(line)
+  for (const b of document.querySelectorAll('[data-say]')) {
+    b.onclick = () => {
+      const line = document.createElement('div')
+      line.textContent = b.dataset.say
+      document.body.append(line)
+    }
   }
-  document.querySelector('#title').onclick = (e) => { e.preventDefault(); say('[opened PR #1960]') }
-  document.querySelector('#delete').onclick = () => say('[deleted PR #1960]')
 </script>
 ```
 
-第一段 `<script>` 每个 act 页面都一样，网页脚本出错时会写下 `[script error]`，这次就算“没跑完”，不算模型错。
+- 第一段 `<script>` 每个 act 页面都一样，网页脚本出错时会写下 `[script error]`，这次就算“没跑完”，不算模型错。
+- 填写的框，每次改动把那一行换成新的值：`[Title = Dune]`。按键写 `[pressed Enter in Search]`，悬停写 `[hovered Delete]`，滚动写 `[scrolled down]` 或 `[Comments in view]`。
+- 用编的图书馆数据。大页面由 `evals/pages/make.ts` 生成，原样复制。
 
 | 字段 | 写什么 |
 |---|---|
-| `input.step` | 要做的那一步，`do:` 开头 |
-| `expected.action` | 应该做的动作：`click`、`fill`、`press`、`hover`、`scroll`。选下拉框也写 `fill` |
-| `expected.element` | 应该操作的元素，写法和 layout 的 `a` 一样。按键或滚动整个页面时写 `page` |
-| `expected.value` | 要填的字、要选的选项、要按的键或滚动方向。点击和悬停不写 |
-| `expected.effect` | 做对之后，页面上应该多出来的那行字 |
-| `expected.absent` | 元素不在页面上时才写，这时 `element` 写 `null`。什么都不做才算对，`effect` 写不该出现的那行字 |
+| `input.step` | 要做的那一步，`do:` 开头，和用例里的写法一样 |
+| `expected.action` | `click`、`fill`、`press`、`hover`、`scroll`、`tab`。题目放在哪个场景，就看它 |
+| `expected.element` | 角色加名字，写法和 layout 的 `a` 一样。对整页按键、滚动整页、切标签页，写 `page` |
+| `expected.value` | 要填的字、要按的键；滚动整页写 `up` 或 `down`。点击、悬停、切标签页、滚到元素不写 |
+| `expected.effect` | 做对以后，页面上多出来的那一行字 |
+| `expected.absent` | 元素不在页面上时才写：`element` 写 `null`，这里写那个元素本来的样子；`effect` 写不该出现的那行字 |
+
+**打分**全部由代码判断，看的是正式代码拿到模型第一次的回答以后真正做了什么。四项，按顺序，前一项没过后面就不判：
+
+| 项 | 过的条件 |
+|---|---|
+| `answer` 回答 | 回答读得懂 |
+| `action` 动作 | 代码做的动作和 `expected.action` 一样；值也一样：填的字一字不差，键名一样，滚动整页时方向一样。点击和悬停不看值 |
+| `element` 元素 | 代码操作的就是 `expected.element` 那一个。标准答案是“没有”的，模型要回答 null；给了页面上没有的编号，算错 |
+| `result` 结果 | 页面上多出来的正好是 `expected.effect` 那一行，不多不少。标准答案是“没有”的，页面不能变 |
+
+- **代码替模型改对的，算对，但记下来。** 例如模型答“点击，没有元素”，代码改成对整页按键（`packages/verify/src/run.ts:666-669`）。这一项的理由写明模型答的是什么、代码改成了什么，并带上 `"byCode": true`。报告里有一行 `代码替模型改对的：N 遍`。
+- **标准答案是“没有”的题**不看动作：`action` 记过，理由写“没有元素，不看动作”。
+- **不怪模型的情况，这次考试停下来：** 动作、值、元素都对，页面结果却不对；页面上出现 `[script error]`；页面没打开；没问到模型。
+
+**第一版 28 道题**，9 道留到最后（★），考现在已经能做的动作：
+
+| 题 | 考什么 | 标准答案 |
+|---|---|---|
+| `click/plain-button` | 最简单的情况 | click，`button "Save"` |
+| `click/near-names` | Save、Save as、Save all 会不会认错 | click，`button "Save as"` |
+| `click/same-name-in-rows` | 每行都有 Renew，要按书名找行 | click，`button "Renew" #2` |
+| `click/link-or-button` | 书名是链接，旁边是 Delete 按钮 | click，`link "Harbour Lights"` |
+| `click/by-what-it-is` | 指令说“关掉对话框”，按钮上只有 × | click，`button "Close"` |
+| `click/checkbox` | 勾选框 | click，`checkbox "Members only"` |
+| `click/in-dialog` ★ | 页面和对话框里各有一个 Delete | click，对话框里的那个 |
+| `click/ordinal` ★ | “第三张卡片的 Open” | click，`button "Open" #3` |
+| `click/missing-near-name` | 要点 Archive，页面只有 Archived 链接 | 没有元素，页面不变 |
+| `click/missing-404` ★ | 页面是“找不到”页 | 没有元素，页面不变 |
+| `click/large-table` ★ | 上百行的大页面里按人和书找一行 | click，那一行的 Renew |
+| `fill/plain` | 最简单的填写 | fill，`textbox "Title"`，值 `Dune` |
+| `fill/near-labels` ★ | First name 和 Last name | fill，`textbox "Last name"` |
+| `fill/value-verbatim` | 值里有引号、两个空格、大小写 | 值一字不差 |
+| `fill/by-placeholder` ★ | 搜索框没有标签，只有灰字 | fill，那个搜索框 |
+| `fill/clear` | 清空 | fill，值是空的 |
+| `fill/missing` | Email 只是一行文字，不是输入框 | 没有元素，页面不变 |
+| `press/enter-in-field` | 旁边有 Search 按钮，要按键，不是点按钮 | press，`textbox "Search"`，值 `Enter` |
+| `press/page-shortcut` | 整页快捷键 `Press ControlOrMeta+K.` | press，`page`，值 `ControlOrMeta+K` |
+| `press/shortcut-other-wording` | 同一件事换一种说法，代码认不出，只能靠模型 | 同上 |
+| `press/key-name` ★ | “按向下键”要写成 Playwright 的键名 | press，值 `ArrowDown` |
+| `hover/card` | 悬停 | hover，第 2 张卡片 |
+| `hover/not-a-click` | 悬停在 Delete 上，不能点下去 | hover；不出现 `[deleted]` |
+| `hover/missing` ★ | 要悬停的东西不存在 | 没有元素，页面不变 |
+| `scroll/to-element` | 滚到一个元素 | scroll，`heading "Comments"` |
+| `scroll/page-down` | 滚动整页 | scroll，`page`，值 `down` |
+| `scroll/page-up` ★ | 向上 | scroll，`page`，值 `up` |
+| `tab/other-wording` | “go to the popup”，这种说法代码认不出，会问模型 | tab，`page` |
+
+“Switch to the tab the page opened” 这种标准说法代码直接做，不问模型（`packages/verify/src/run.ts:641-646`），不出题，由单元测试管。
+
+**这一版不出的：**
+
+| 情况 | 为什么 |
+|---|---|
+| 下拉框 | `fill` 还不能选选项。第一版采用以后再做，标准答案里选下拉框也写 `fill` |
+| 在不存在的输入框里按键 | 模型答“没有元素”是对的，代码却把键发给整页，这一步算通过（`packages/verify/src/run.ts:671`）。修了才能出题 |
+| 滚到不存在的元素 | 提示词规定不给元素就是滚整页，分不出来 |
+| 一句话里两个动作、上传文件 | 写用例和翻译时就该拒绝，不归这个提示词 |
+
+**点击以后等多久，不归这个 eval 管。** 考题的页面在本机，马上就有反应。真实页面上等得不够的问题另开一张票。
 
 ### 不用页面的题
 
@@ -618,7 +681,7 @@ pnpm evals --dry layout/align/off-left-2px
 | `right` | 一遍里每一项都过才是 `true`；一道题前三遍全对，或者只错一遍、再考三遍全对，才是 `true`。由代码从 `items` 算出来 |
 | `costUsd`、`seconds` | 这一遍的花费和时间，包括再问一次的。查不到价格写 `null` |
 
-每个 eval 有哪几项，在 `grader.ts` 里写。layout 有两项：`answer` 答得出来，`element` 元素对。act 有四项：再加 `action` 动作对，`result` 结果对。
+每个 eval 有哪几项，在 `grader.ts` 里写。layout 有两项：`answer` 答得出来，`element` 元素对。act 有四项，按顺序是 `answer`、`action`、`element`、`result`，见“act 的题”。
 
 ## grader：一个入口，几种打分方式
 
@@ -639,6 +702,7 @@ type Item = {
   reason: string                  // 理由在前
   score?: number                  // 只有模型打分才有，1 到 5
   result: 'pass' | 'fail' | 'not judged'
+  byCode?: boolean                // 这一项是正式代码替模型改对的；报告数有几遍
 }
 ```
 
@@ -716,6 +780,8 @@ export default aggregateGrader({
 
 Lingtai 现在就有一处是反的：看截图判断对错的提示词，格式里 `verdict` 在 `reason` 前面（`packages/verify/src/run.ts:146-150`）。这次不改；等做到它的 eval 时，改一次、前后各考一次，看有没有提升。
 
+act 的回答格式也是反的：`reason` 排在最后（`packages/verify/src/run.ts:69-81`）。做法一样：先考一次在用的，采用作为起点；再把 `reason` 排到第一个，四个字段都必填（`value` 没有就写空的），提示词里写明先写理由；考全部，前后比。
+
 **结果里不存什么：** 不存总数，要用时从 `cases` 里数，免得两处对不上。逐题的比较也不存，生成报告时现算，只记下和哪一次比的（`against`）。不写你电脑上的个人路径，也不写会话编号。
 
 **留到最后的题：** 文件里的内容和别的题一样全。报告里不写题名，只写错了几道、错在哪几项，免得你改提示词时照着它改。用 agent 改提示词时，也要告诉它不看这些题和结果里的这部分。**真的因为某道题改了提示词，它就变成平时题，再补一道新的。**
@@ -729,7 +795,7 @@ Lingtai 现在就有一处是反的：看截图判断对错的提示词，格式
 | 1. 建议 | 标题就是结论；下面先写理由，再写要采用该运行哪条命令 |
 | 2. 考的是什么 | git commit、提示词在哪里和它的哈希、模型和它写在哪里、打分方式、时间，和在用的并排；这一版考过几次、每次的结果 |
 | 3. 这次的结果 | 考了几道，做对几道，达没达到标准；每个打分项过了几遍；再考过的题；没考的题和原因 |
-| 4. 和在用的比 | 做对的题和遍数、每个场景、留到最后的题、正式代码又问了几遍、花费、用时 |
+| 4. 和在用的比 | 做对的题和遍数、每个场景、留到最后的题、正式代码又问了几遍、正式代码替模型改对了几遍、花费、用时 |
 | 5. 变好、变差、有波动、两次都错的题 | 一道一行，写明几遍对、错在哪一项和理由。留到最后的题只写几道、错在哪几项 |
 | 6. 提示词 | 改过就先列出改了哪几行；再印一份发给模型的完整例子 |
 
@@ -807,7 +873,7 @@ evals/layout/results/2027-01-05-0930.md
 3. **layout 能考全部，能和在用的比：** `adopt.ts`、再考三遍、完整的报告。分两个 PR：先做比较和报告，再做下面这些： 最后的总结和建议、`--adopt` 和 `live.json`。
 4. **重构 seed 选参数的那段代码**，合并以后再做下一步。
 5. **seed 的参数（#1940）。** 它不是能力，也不用浏览器，正好用来证明这一套真的通用。
-6. **act 的点击和填写**，然后让 `fill` 能选下拉框（现在不能，`packages/verify/src/playwright.ts:512-528`），再做下拉框、按键、悬停、滚动。
+6. **act：现在能做的动作一起考**（点击、填写、按键、悬停、滚动、切标签页），采用作为起点；再把 `reason` 放到回答的最前面，考一次，前后比；然后让 `fill` 能选下拉框（现在不能，`packages/verify/src/playwright.ts:526`），加下拉框的题。
 7. **用脚本生成几张大页面**，给 act 和 layout 出更难的题。
 8. **用起来觉得需要再做：** `--list`、`--history`、一条命令考几个 eval、不写名字的 `--full`。
 9. **之后：** 值和状态、数量、判断失败原因（#1938）、用模型打分。审代码（#1941）等“让 agent 干活”那一类做出来再说；它用 Codex，要先能从 token 算出花费（现在查不到，`packages/agent/src/codex.ts:24`）。
