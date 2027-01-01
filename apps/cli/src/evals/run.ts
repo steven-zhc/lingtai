@@ -1095,13 +1095,9 @@ export const examRuntime = () => createRuntime('claude-code', { tools: 'none' })
  * system prompt. Without them Claude Code's own prompt and tools are 14,000 tokens beside about 400 of ours, and a
  * trial's first call cost $0.058 against $0.037 for the exam.
  */
-export const summaryRuntime = (
-  binary?: string,
-  spawn?: NonNullable<Parameters<typeof createClaudeCodeRuntime>[0]>['spawn'],
-) =>
+export const summaryRuntime = (binary?: string) =>
   createClaudeCodeRuntime({
     ...(binary === undefined ? {} : { binary }),
-    ...(spawn === undefined ? {} : { spawn }),
     permissionMode: 'default',
     extraArgs: [
       '--setting-sources',
