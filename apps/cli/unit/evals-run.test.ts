@@ -114,6 +114,10 @@ interface Setup {
   /** The results of the runs under `LINGTAI_HOME`, as `<run>.json`. */
   homeRuns?: { name: string; text: string }[]
   homeRunsFail?: string
+  /** Whether the history of `live.json` once named the run asked about. */
+  everNamed?: boolean
+  commitFails?: string
+  commitNothing?: boolean
   /** What the summary agent answers to its nth call; absent, it advises adopting. */
   summary?: (n: number) => ModelAnswer
   /** The summary's model cannot be started. */
@@ -138,7 +142,7 @@ function setup(o: Setup = {}) {
   const summaryAsked: SummaryAsk[] = []
   const counts = new Map<string, number>()
   const launched = { n: 0 }
-  const s = { cwds: [] as string[] }
+  const s = { cwds: [] as string[], commits: [] as { evalName: string; subject: string }[] }
   const model: Model = {
     ask: (q) => {
       const id = q.prompt.slice(2)
@@ -176,10 +180,18 @@ function setup(o: Setup = {}) {
       },
       liveAtHead: () =>
         o.liveFails === undefined ? Effect.succeed(o.live ?? null) : Effect.fail(new Error(o.liveFails)),
+      liveEverNamed: () => Effect.succeed(o.everNamed ?? false),
+      commitAdoption: (_cwd, evalName, subject) => {
+        s.commits.push({ evalName, subject })
+        return o.commitFails === undefined
+          ? Effect.succeed(o.commitNothing === true ? ('nothing' as const) : ('committed' as const))
+          : Effect.fail(new Error(o.commitFails))
+      },
       evalsDir: '/e',
       home: '/h',
       userHome: '/u',
       fs: {
+        remove: (p) => Effect.sync(() => void files.delete(p)),
         runs: () =>
           o.homeRunsFail === undefined ? Effect.succeed(o.homeRuns ?? []) : Effect.fail(new Error(o.homeRunsFail)),
         mkdirp: () => Effect.void,
@@ -218,7 +230,7 @@ function setup(o: Setup = {}) {
             }),
     },
   }
-  return { d, out, files, asked, summaryAsked, launched, controller, cwds: s.cwds }
+  return { d, out, files, asked, summaryAsked, launched, controller, cwds: s.cwds, commits: s.commits }
 }
 
 const main = (args: string[], d: EvalsDeps) => Effect.runPromise(evalsMain(args, d))
