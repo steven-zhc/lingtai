@@ -54,8 +54,10 @@ export interface RunState {
   /** Null where any call had no price. */
   costUsd: number | null
   ms: number
+  /** The prompt of the run's first ask: what was sent, which the prompt's own hash does not say (#2015). */
+  prompt: string | null
 }
-export const newRunState = (): RunState => ({ asks: 0, calls: 0, firstFailed: false, costUsd: 0, ms: 0 })
+export const newRunState = (): RunState => ({ asks: 0, calls: 0, firstFailed: false, costUsd: 0, ms: 0, prompt: null })
 
 type Kind = 'ok' | 'usd' | 'cancel' | 'timeout' | 'error'
 
@@ -175,6 +177,7 @@ export function recorded(inner: Model, o: RecordedOptions): { model: Model; stat
       Effect.gen(function* () {
         state.asks += 1
         const first = state.asks === 1
+        if (first) state.prompt = q.prompt
         const a = yield* call(q, q.callId, (got) => {
           const k = classify(got, q.signal.aborted)
           if (k === 'usd' || k === 'cancel') stopFor(k, got)

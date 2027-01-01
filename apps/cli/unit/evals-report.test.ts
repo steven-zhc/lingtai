@@ -31,7 +31,7 @@ const kase = (name: string, runs: RunRecord[], right: boolean): CaseRecord => ({
 })
 
 const result = (over: Partial<RunResult> = {}): RunResult => ({
-  format: 1,
+  format: 2,
   run: '2027-01-01-0900',
   eval: 'layout',
   kind: 'part',

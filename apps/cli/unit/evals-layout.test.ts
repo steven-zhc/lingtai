@@ -201,7 +201,9 @@ const setup = (over: Setup = {}) => {
       home: '/h',
       userHome: '/u',
       dirty: () => Effect.succeed([]),
+      liveAtHead: () => Effect.succeed(null),
       fs: {
+        runs: () => Effect.succeed([]),
         files: () => Effect.succeed([]),
         writeNew: (p: string, t: string): Effect.Effect<void, Error> => Effect.sync(() => void files.set(p, t)),
         exists: () => Effect.succeed(false),

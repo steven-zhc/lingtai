@@ -108,6 +108,11 @@ interface Setup {
   /** What `results/` holds. */
   results?: { name: string; text: string }[]
   resultsFails?: string
+  /** What `evals/layout/live.json` holds in HEAD; absent, HEAD has none. */
+  live?: string | null
+  liveFails?: string
+  /** The results of the runs under `LINGTAI_HOME`, as `<run>.json`. */
+  homeRuns?: { name: string; text: string }[]
 }
 
 const fakeBrowser: Browser = { useCase: () => Effect.die('no page is opened by this eval') }
@@ -154,10 +159,13 @@ function setup(o: Setup = {}) {
         s.cwds.push(cwd)
         return Effect.succeed(o.uncommitted ?? [])
       },
+      liveAtHead: () =>
+        o.liveFails === undefined ? Effect.succeed(o.live ?? null) : Effect.fail(new Error(o.liveFails)),
       evalsDir: '/e',
       home: '/h',
       userHome: '/u',
       fs: {
+        runs: () => Effect.succeed(o.homeRuns ?? []),
         mkdirp: () => Effect.void,
         mkdirNew: o.mkdirNew ?? (() => Effect.void),
         files: () => Effect.succeed([{ name: 'page.html', text: '<p>x</p>' }]),
@@ -335,7 +343,7 @@ describe('what is written', () => {
     expect(await main(['layout'], s.d)).toBe(0)
     const r = resultOf(s.files)
     expect(r).toMatchObject({
-      format: 1,
+      format: 2,
       run: '2026-12-29-0905',
       eval: 'layout',
       kind: 'part',

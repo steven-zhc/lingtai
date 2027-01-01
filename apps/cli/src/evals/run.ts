@@ -19,7 +19,7 @@ import { promisify } from 'node:util'
 import { createRuntime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
 import { stateDir } from '@lingtai/env'
-import { RULES, needsConfirming } from '@lingtai/evals/adopt'
+import { RULES, type Was, compare, needsConfirming } from '@lingtai/evals/adopt'
 import { type Call, type Eval, Fault, type Grader, type Item } from '@lingtai/evals/define'
 import { type Browser, type Model, type ModelAnswer } from '@lingtai/verify'
 import { chromiumInstalled, chromiumRefusal, launchBrowser, loadPlaywright } from '@lingtai/verify/playwright'
@@ -38,8 +38,13 @@ import {
   type RunRecord,
   caseHashOf,
   earlierOf,
+  findRun,
+  hashOf,
   promptHashOf,
+  readLive,
+  readResult,
   resultOf,
+  resultsOf,
   runIdOf,
   save,
   saveFull,
@@ -138,6 +143,11 @@ export interface RealDeps {
    * under `evals/*\/results/` and `evals/*\/live.json` is not counted. A failure refuses a full run.
    */
   dirty: (cwd: string) => Effect.Effect<string[], Error>
+  /**
+   * The text of `evals/<eval>/live.json` in the commit `HEAD` of the repository at `cwd`, or null where HEAD has none.
+   * Never the working tree's file: a run is compared with the version that is in use, not with an edit.
+   */
+  liveAtHead: (cwd: string, evalName: string) => Effect.Effect<string | null, Error>
   fs: {
     /** `mkdir -p`. */
     mkdirp: (path: string) => Effect.Effect<void, Error>
@@ -149,6 +159,8 @@ export interface RealDeps {
     exists: (path: string) => Effect.Effect<boolean, Error>
     /** The `.json` files of a folder, by name; none where the folder is not there. */
     results: (dir: string) => Effect.Effect<CaseFile[], Error>
+    /** Each saved run under `<home>/evals/<eval>/`: its `result.json`, named `<run>.json`. None where there is none. */
+    runs: (home: string, evalName: string) => Effect.Effect<CaseFile[], Error>
     /** A case's folder, the files other than `case.json`. */
     files: (dir: string) => Effect.Effect<CaseFile[], Error>
   }
@@ -171,7 +183,7 @@ export const FLAGS: readonly FlagRow[] = [
   {
     flag: '--full',
     takes: null,
-    excludes: ['--dry'],
+    excludes: ['--dry', '--against'],
     usage: '付费跑这个 eval 的所有题（包括 heldOut 的），要提交了的代码；结果写进仓库的 results/',
   },
   {
@@ -179,6 +191,12 @@ export const FLAGS: readonly FlagRow[] = [
     takes: null,
     excludes: ['--model'],
     usage: '不调用模型，按标准答案答，检查题目本身；不写名字就检查所有的 eval',
+  },
+  {
+    flag: '--against',
+    takes: '<run>',
+    excludes: ['--full', '--dry', '--model'],
+    usage: '不调用模型：把最新的结果和这一次（比如 2027-01-05-0930）比，只打印，不写文件',
   },
   { flag: '--model', takes: '<name>', excludes: ['--dry'], usage: '付费跑时换一个模型（名字要以 claude- 开头）' },
 ]
@@ -189,6 +207,7 @@ export const USAGE = [
   '  pnpm evals --dry layout/align    检查 layout 的 align 场景',
   '  pnpm evals layout                付费跑 layout 的所有普通题',
   '  pnpm evals layout --full         付费跑 layout 的全部 20 道题，存进 evals/layout/results/',
+  '  pnpm evals layout --against <run>  不调用模型，把最新的结果和 <run> 比',
   '  pnpm evals layout/align          付费跑 layout 的 align 场景（也可以写到一道题）',
   'flags:',
   ...FLAGS.map((f) => `  ${(f.takes === null ? f.flag : `${f.flag} ${f.takes}`).padEnd(18)} ${f.usage}`),
@@ -199,6 +218,7 @@ interface Parsed {
   dry: boolean
   full: boolean
   model: string | undefined
+  against: string | undefined
   refused: string | null
 }
 
@@ -227,7 +247,9 @@ function parseArgs(args: readonly string[]): Parsed {
   }
   if (refused === null && names.length > 1) refused = `只能写一个名字，收到了 ${names.length} 个：${names.join(' ')}`
   const model = given.get('--model')
+  const against = given.get('--against')
   return {
+    against: typeof against === 'string' ? against : undefined,
     names,
     dry: given.has('--dry'),
     full: given.has('--full'),
@@ -441,11 +463,15 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
     if (!parsed.dry && evalName !== 'layout') {
       return refuse(deps, '不加 --dry 的付费跑现在只有 layout')
     }
+    if (parsed.against !== undefined && (scenario !== undefined || evalName === undefined)) {
+      return refuse(deps, '--against 要写 eval 的名字，不能写到场景：pnpm evals layout --against <run>')
+    }
     const real = deps.real
     if (!parsed.dry && real === undefined) {
       deps.out('付费跑要有它的依赖；加 --dry 只检查题目')
       return 1
     }
+    if (parsed.against !== undefined) return yield* againstRun(evalName!, parsed.against, real!, deps)
     const picked = evalName === undefined ? there : [evalName]
     if (picked.length === 0) {
       deps.out(`${deps.evalsDir} 里没有 eval（要有 <eval>/entry.ts）`)
@@ -637,6 +663,48 @@ type RunOneFn = (
 ) => Effect.Effect<CaseResult>
 
 /**
+ * `--against <run>` (ADR 0133 §8): the latest saved result of the eval, compared with the named one, printed. Nothing
+ * is asked of a model and nothing is written. Exit 1 where there is nothing to compare; 0 where it printed, *没法比*
+ * included, which is an answer.
+ */
+function againstRun(evalName: string, named: string, real: RealDeps, deps: EvalsDeps): Effect.Effect<number> {
+  return Effect.gen(function* () {
+    const repoDir = join(real.evalsDir, evalName, 'results')
+    const repo = yield* real.fs.results(repoDir).pipe(Effect.result)
+    const home = yield* real.fs.runs(real.home, evalName).pipe(Effect.result)
+    if (repo._tag === 'Failure' && home._tag === 'Failure') {
+      deps.out(`读不到已经存下来的结果：${repo.failure.message}`)
+      return 1
+    }
+    const repoFiles = repo._tag === 'Success' ? repo.success : []
+    const homeFiles = home._tag === 'Success' ? home.success : []
+    const file = [...repoFiles, ...homeFiles].find((f) => f.name === `${named}.json`)
+    if (file === undefined) {
+      deps.out(`${evalName} 没有 ${named} 这一次的结果`)
+      return 1
+    }
+    const read = readResult(file.text)
+    if ('refused' in read) {
+      deps.out(`${named} 读不了：${read.refused}`)
+      return 1
+    }
+    // Latest by name: `YYYY-MM-DD-HHMM` sorts as it happened. The same run saved in two places is one run.
+    const others = new Map(
+      resultsOf([...repoFiles, ...homeFiles])
+        .filter((r) => r.run !== named)
+        .map((r) => [r.run, r]),
+    )
+    const latest = [...others.keys()].sort().at(-1)
+    if (latest === undefined) {
+      deps.out(`${evalName} 除了 ${named} 没有别的结果，没有什么可比的`)
+      return 1
+    }
+    deps.out(reportOf(others.get(latest)!, { was: { tag: 'run', result: read.result }, against: named }))
+    return 0
+  })
+}
+
+/**
  * The real run (ADR 0133 §7, §8): each case's step three times on the model, three more where exactly one was wrong,
  * four cases at once, under the cap. What comes of it is `result.json`, and `report.md` made from it.
  */
@@ -703,6 +771,19 @@ function realRun(
       deps.out(`cannot make ${runDir}, so this run is refused: ${made.failure.message}`)
       return 1
     }
+    // What is in use is read before the first call and never refuses the run: a live file that cannot be read, or a run
+    // that is not there, reaches the report as *没法比* and nothing else.
+    const cwd0 = dirname(real.evalsDir)
+    const liveText = yield* real.liveAtHead(cwd0, loaded.name).pipe(Effect.result)
+    const live = liveText._tag === 'Success' ? readLive(liveText.success) : ({ tag: 'unreadable', hash: null } as const)
+    let was: Was = { tag: 'none' }
+    if (live.tag === 'unreadable') was = { tag: 'unreadable' }
+    if (live.tag === 'live') {
+      const repoFiles = yield* real.fs.results(repoDir).pipe(Effect.orElseSucceed(() => [] as CaseFile[]))
+      const homeFiles = yield* real.fs.runs(real.home, loaded.name).pipe(Effect.orElseSucceed(() => [] as CaseFile[]))
+      const found = findRun(live.live.run, repoFiles, homeFiles)
+      was = found === null ? { tag: 'missing', run: live.live.run } : { tag: 'run', result: found }
+    }
     const inner = yield* real.makeModel().pipe(Effect.result)
     if (inner._tag === 'Failure') {
       deps.out(inner.failure.message)
@@ -736,6 +817,8 @@ function realRun(
     const toEnd = (c: Case<unknown, unknown>) =>
       Effect.gen(function* () {
         const runs: RunRecord[] = []
+        /** The first prompt this case sent: its hash is the case's `promptHash` (ADR 0133 §9). */
+        let sent: string | null = null
         for (let n = 1; n <= RULES.runsPerCase + RULES.confirmRuns; n++) {
           if (n === confirm && !needsConfirming(runs.map((r) => r.right))) break
           if (ledger.halt !== null) return { done: null }
@@ -778,6 +861,7 @@ function realRun(
             })
             return { done: null }
           }
+          if (n === 1) sent = state.prompt
           yield* write(join(dir, 'grade.json'), `${JSON.stringify(r.items, null, 2)}\n`)
           runs.push({
             output: r.output,
@@ -788,10 +872,11 @@ function realRun(
             seconds: state.ms / 1000,
           })
         }
-        const record: Omit<CaseRecord, 'promptHash' | 'right'> = {
+        const record: Omit<CaseRecord, 'right'> = {
           name: c.name,
           heldOut: c.heldOut,
           hash: hashes.get(c.name)!,
+          promptHash: sent === null ? promptHashOf(loaded.ev.prompt) : hashOf(sent),
           input: c.input,
           expected: c.expected,
           runs,
@@ -820,28 +905,31 @@ function realRun(
     )
     const ended2 = real.now()
     const scrub = scrubber({ home: real.home, user: real.userHome })
+    const draft = resultOf({
+      run,
+      eval: loaded.name,
+      kind: full ? 'full' : 'part',
+      prompt: loaded.ev.prompt,
+      agent: loaded.ev.runtime.agent,
+      model,
+      productionModel: loaded.ev.runtime.model,
+      grader: { kind: loaded.grader.kind, version: loaded.grader.version },
+      commit,
+      uncommittedChanges,
+      startedAt: started.toISOString(),
+      seconds: (ended2.getTime() - started.getTime()) / 1000,
+      done,
+      notRun,
+      halt,
+      priced: ledger.priced,
+      unpriced: ledger.unpriced,
+      waitedMs: ledger.ms,
+      recordsLost,
+      live: live.tag === 'none' ? null : live.tag === 'live' ? live.live : { unreadable: live.hash },
+    })
+    const compared = compare(draft, was)
     const result = sealed(
-      resultOf({
-        run,
-        eval: loaded.name,
-        kind: full ? 'full' : 'part',
-        prompt: loaded.ev.prompt,
-        agent: loaded.ev.runtime.agent,
-        model,
-        productionModel: loaded.ev.runtime.model,
-        grader: { kind: loaded.grader.kind, version: loaded.grader.version },
-        commit,
-        uncommittedChanges,
-        startedAt: started.toISOString(),
-        seconds: (ended2.getTime() - started.getTime()) / 1000,
-        done,
-        notRun,
-        halt,
-        priced: ledger.priced,
-        unpriced: ledger.unpriced,
-        waitedMs: ledger.ms,
-        recordsLost,
-      }),
+      { ...draft, against: compared.tag === 'compared' ? compared.comparison.against : null },
       scrub,
     )
     if (full) {
@@ -850,9 +938,9 @@ function realRun(
         real.fs,
         { repoJson, repoReport, homeJson, homeReport: join(runDir, 'report.md') },
         result,
-        (p) => reportOf(result, { earlier, json: p === null ? null : scrub(shown(p)) }),
+        (p) => reportOf(result, { earlier, was, json: p === null ? null : scrub(shown(p)) }),
       )
-      const text = reportOf(result, { earlier, json: saved.json === null ? null : scrub(shown(saved.json.path)) })
+      const text = reportOf(result, { earlier, was, json: saved.json === null ? null : scrub(shown(saved.json.path)) })
       if (saved.json !== null && saved.report !== null) {
         const lines = text.split('\n')
         deps.out(lines[0]!)
@@ -873,7 +961,7 @@ function realRun(
       }
       return 1
     }
-    const report = reportOf(result)
+    const report = reportOf(result, { was })
     const saved = yield* save(real.fs.write, runDir, result, report)
     const heading = report.split('\n')[0]!
     if (saved.result === null && saved.report === null) {
@@ -942,6 +1030,28 @@ export const nodeFs: RealDeps['fs'] = {
       Effect.as(true),
       Effect.catch((e) => (e.code === 'ENOENT' ? Effect.succeed(false) : Effect.fail(e as Error))),
     ),
+  runs: (home, evalName) =>
+    Effect.tryPromise({
+      try: () =>
+        readdir(join(home, 'evals', evalName), { withFileTypes: true })
+          .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? [] : Promise.reject(e)))
+          .then((all) =>
+            Promise.all(
+              all
+                .filter((e) => e.isDirectory())
+                .map((e) => e.name)
+                .sort()
+                .map((run) =>
+                  readFile(join(home, 'evals', evalName, run, 'result.json'), 'utf8').then(
+                    (text) => [{ name: `${run}.json`, text }],
+                    (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? [] : Promise.reject(e)),
+                  ),
+                ),
+            ),
+          )
+          .then((all) => all.flat()),
+      catch: (e) => e as Error,
+    }),
   results: (dir) =>
     Effect.tryPromise({
       try: () =>
@@ -968,6 +1078,14 @@ const git = (cwd: string, args: string[]): Effect.Effect<string, Error> =>
 /** `HEAD`'s first nine digits. Not `--short=9`, which grows where the prefix is ambiguous. */
 export const gitHead = (cwd: string): Effect.Effect<string, Error> =>
   git(cwd, ['rev-parse', 'HEAD']).pipe(Effect.map((out) => out.trim().slice(0, 9)))
+
+/** `evals/<eval>/live.json` as `HEAD` has it: null where HEAD has no such file, and never the working tree's. */
+export const gitLiveAtHead = (cwd: string, evalName: string): Effect.Effect<string | null, Error> => {
+  const path = `evals/${evalName}/live.json`
+  return git(cwd, ['ls-tree', 'HEAD', '--', path]).pipe(
+    Effect.flatMap((listed) => (listed.trim() === '' ? Effect.succeed(null) : git(cwd, ['show', `HEAD:${path}`]))),
+  )
+}
 
 /** The pathspec that leaves a result and a live file out: they are what a run writes, never the code it measured. */
 export const DIRTY_ARGS = [
@@ -1042,6 +1160,7 @@ if (import.meta.main) {
       now: () => new Date(),
       head: gitHead,
       dirty: gitDirty,
+      liveAtHead: gitLiveAtHead,
       evalsDir,
       home: stateDir(),
       userHome: homedir(),
