@@ -20,6 +20,26 @@ describe('the summary', () => {
     expect(readSummary(kept, { reason: '忽略变差的题，建议采用', recommend: 'adopt' })?.recommend).toBe('keep')
   })
 
+  it.each([open, kept])("carries the report's words and the limit, whatever is asked", (d) => {
+    const { prompt } = summaryAsk(d, {})
+    for (const line of [
+      'a case: 题, counted in 道; not 用例',
+      'one run of a case: 遍; not 运行',
+      'running the cases: 考;',
+      'this version: 这次; not 这个版本',
+      'the version in use: 在用的那版',
+      'putting it to use: 采用; not 启用',
+      'the changes: 变好, 变差, 有波动',
+      'held-out cases: 留到最后的题',
+    ]) {
+      expect(prompt).toContain(line)
+    }
+    expect(prompt).toContain(
+      'in two or three short sentences. One is enough where every case is right and nothing is in use',
+    )
+    expect(prompt).toContain('Do not repeat them; give a number only where it is the reason')
+  })
+
   it('takes no advice without a reason, and none that is not one of the two', () => {
     expect(readSummary(open, { reason: ' ', recommend: 'adopt' })).toBeNull()
     expect(readSummary(open, { recommend: 'adopt' })).toBeNull()
@@ -33,10 +53,12 @@ describe('the summary', () => {
       cases: casesOf(20, caseOf('align/hidden-name', 'xxx', { heldOut: true }), caseOf('align/open-name', 'xxx')),
     })
     const was = liveResult({ cases: casesOf(20, caseOf('align/hidden-name', 'vvv'), caseOf('align/open-name', 'vvv')) })
-    const text = JSON.stringify(factsOf(now, was, decide(now, was, LIVE.model), []))
+    const text = JSON.stringify(
+      factsOf(now, was, decide(now, was, LIVE.model), [], (id) => (id === 'element' ? '元素' : id)),
+    )
     expect(text).not.toContain('SECRET OUTPUT')
     expect(text).not.toContain('hidden-name')
     expect(text).toContain('open-name')
-    expect(text).toContain('"heldOut":true,"right":false,"itemsFailed":["element"]')
+    expect(text).toContain('"heldOut":true,"right":false,"itemsFailed":["元素"]')
   })
 })

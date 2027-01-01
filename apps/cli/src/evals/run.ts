@@ -308,7 +308,8 @@ function advise(
     if (d.recommend === 'unknown') {
       return { reason: `${d.why}。`, recommend: 'unknown', model: null, costUsd: null } satisfies Advice
     }
-    const ask = summaryAsk(d, factsOf(now, was, d, earlier))
+    const itemName = (id: string) => w.grader.items[id]?.short ?? id
+    const ask = summaryAsk(d, factsOf(now, was, d, earlier, itemName))
     const inner = yield* w.deps.makeModel('summary').pipe(Effect.mapError((e) => new Error(e.message)))
     const { ledger } = budget
     const { signal } = w.deps
