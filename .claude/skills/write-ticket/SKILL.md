@@ -15,7 +15,8 @@ For everything except Use cases, see CLAUDE.md's *Opening an issue*.
 A `feature` ticket carries this section, after the four-row table and before
 the rule. One `###` heading per use case, each a sentence or two for something
 a person does on a page and what they see — written for the person reading and
-for the acceptance agent.
+for the acceptance agent. A ticket a person wrote may be without it: do not
+add it when you only edit one.
 
 At `admit` Lingtai labels a ticket by a fixed rule (0132 §8): kind `bug`, or no
 `## Use cases` section, is `brief`; anything else is `spec`. A person's label

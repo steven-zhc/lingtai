@@ -1,0 +1,7 @@
+Only three sentences change, in `CLAUDE.md`, `.claude/skills/write-ticket/SKILL.md` and `doc/acceptance.md`. The text the ticket quotes is where it says it is. No directory under `e2e/seeds` changes, so this note has no seeds block.
+
+**Wrapping is the one decision.** The new start of the paragraph is longer than the two sentences it replaces. Re-wrap only from `CLAUDE.md:143` up to *each a sentence or two*. Let the line where the new text meets the old end short, and leave every line after it exactly as it is. If the whole paragraph is re-wrapped, the line breaks move in the `spec`/`brief` sentences (today `CLAUDE.md:147-150`), and the diff then shows them as changed. The second *Done when* box says they must stay unchanged, and a reviewer reads that from the diff. The new sentence also changes *It holds* to *The section holds*. That is part of the quoted text, so take it as written.
+
+**The other two files.** In `SKILL.md`, the sentence that starts *A `feature` ticket carries this section* runs from line 15 to line 16, ending at *before the rule.* Put the new sentence right after it, and re-wrap only up to the next sentence. In `doc/acceptance.md:23`, each paragraph is one long unwrapped line, so change only the one word (*carries* becomes *can carry*) and do not re-wrap.
+
+**Checks.** `pnpm fmt:check` does not format markdown prose, and no test reads these files. So the build step is a formality here, and the real check is reading the diff: three files, and in `CLAUDE.md` only the lines from 143 to the join.
