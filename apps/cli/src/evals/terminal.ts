@@ -3,8 +3,9 @@
  * which run is in use. A pure function of counts and names, so it cannot print a case or a path: a held-out case's
  * name, and a changed file's path, never reach it. No line starts with `# `: that is the report's heading alone.
  */
-import type { Was } from '@lingtai/evals/adopt'
+import { type Was, caseRight } from '@lingtai/evals/adopt'
 
+import { runsOf, secs } from './report.ts'
 import { MODEL_NAME, RUN_NAME } from './store.ts'
 
 export interface Facts {
@@ -71,4 +72,30 @@ export function before(f: Facts): string[] {
       : `- 上限：$${f.capUsd}，不做总结`,
     `- 在用的：${inUse(f.was)}`,
   ]
+}
+
+/*
+ * What a paid run says while it waits (#2025): one plain line when each wait begins, a moving one on a terminal, and a
+ * line for each finished case. Pure, so a test reads them without `evalsMain`.
+ */
+
+export const freeCheckPlain = (cases: number): string => `先免费检查 ${cases} 道题，不调用模型`
+export const freeCheckMoving = (done: number, cases: number): string => `免费检查：${done} / ${cases}`
+export const examPlain = (cases: number): string => `正在考：共 ${cases} 道题`
+export const examMoving = (done: number, cases: number): string => `正在考：考完 ${done} / ${cases} 道`
+export const summaryPlain = (model: string): string => `正在写总结（${model}）`
+
+/**
+ * The line of a case that finished: `[3/24] 对  align/a  3 / 3  6.3 秒`. A held-out case is decided on `heldOut`
+ * alone, before anything else of it is read, so its line is the same whatever it was asked and answered (ADR 0133 §8).
+ */
+export function finishedLine(
+  number: number,
+  total: number,
+  c: { heldOut: boolean; name: string; runs: readonly { right: boolean; seconds: number }[] },
+): string {
+  const at = `[${number}/${total}]`
+  if (c.heldOut) return `${at} 考完 留到最后的一道题`
+  const wait = c.runs.reduce((a, r) => a + r.seconds, 0)
+  return `${at} ${caseRight(c.runs.map((r) => r.right)) ? '对' : '错'}  ${c.name}  ${runsOf(c)}  ${secs(wait)}`
 }
