@@ -7,25 +7,29 @@ import { modulesOf } from '../../../packages/domain/test/ts-modules.ts'
 
 const ROOT = resolve(import.meta.dirname, '../../..')
 const ENTRY = resolve(import.meta.dirname, '../src/entry.ts')
-const EVALS = resolve(import.meta.dirname, '../src/evals')
+const RUNNER = resolve(import.meta.dirname, '../src/evals')
+const EVALS = resolve(ROOT, 'evals')
 
 type Exports = string | { [condition: string]: Exports } | null | undefined
 
 /** Every workspace package by name: its directory and `exports` map, read from its package.json. */
 function workspace(): Map<string, { dir: string; exports: Record<string, Exports> }> {
   const found = new Map<string, { dir: string; exports: Record<string, Exports> }>()
+  const manifests = [resolve(ROOT, 'evals', 'package.json')]
   for (const group of ['packages', 'apps']) {
     for (const entry of readdirSync(resolve(ROOT, group), { withFileTypes: true })) {
-      const manifest = resolve(ROOT, group, entry.name, 'package.json')
-      if (!entry.isDirectory() || !existsSync(manifest)) continue
-      const pkg = JSON.parse(readFileSync(manifest, 'utf8')) as { name?: string; exports?: Exports; main?: string }
-      if (pkg.name === undefined) continue
-      const exports =
-        typeof pkg.exports === 'string'
-          ? { '.': pkg.exports }
-          : ((pkg.exports ?? { '.': pkg.main }) as Record<string, Exports>)
-      found.set(pkg.name, { dir: dirname(manifest), exports })
+      if (entry.isDirectory()) manifests.push(resolve(ROOT, group, entry.name, 'package.json'))
     }
+  }
+  for (const manifest of manifests) {
+    if (!existsSync(manifest)) continue
+    const pkg = JSON.parse(readFileSync(manifest, 'utf8')) as { name?: string; exports?: Exports; main?: string }
+    if (pkg.name === undefined) continue
+    const exports =
+      typeof pkg.exports === 'string'
+        ? { '.': pkg.exports }
+        : ((pkg.exports ?? { '.': pkg.main }) as Record<string, Exports>)
+    found.set(pkg.name, { dir: dirname(manifest), exports })
   }
   return found
 }
@@ -71,13 +75,30 @@ function reachable(from: string): Set<string> {
   return seen
 }
 
+/** The eval folders of `evals/`: each one with an `entry.ts`. */
+const evalEntries = readdirSync(EVALS, { withFileTypes: true })
+  .filter((e) => e.isDirectory() && existsSync(resolve(EVALS, e.name, 'entry.ts')))
+  .map((e) => resolve(EVALS, e.name, 'entry.ts'))
+
 describe('the evals are a developer entry (ADR 0133)', () => {
   it('follows a workspace package into its own imports', () => {
     expect([...reachable(ENTRY)].some((f) => f.includes('/packages/verify/src/'))).toBe(true)
   })
 
-  it('is reached from nothing the lingtai command loads', () => {
-    const inside = [...reachable(ENTRY)].filter((f) => f.startsWith(EVALS))
-    expect(inside).toEqual([])
+  it('resolves the evals package, so that its specifiers are followed and not skipped', () => {
+    expect(resolveSpecifier(resolve(RUNNER, 'run.ts'), '@lingtai/evals/define')).toBe(resolve(EVALS, 'define.ts'))
+  })
+
+  it('is reached from nothing the lingtai command loads: not the runner, and not evals/', () => {
+    const all = [...reachable(ENTRY)]
+    expect(all.filter((f) => f.startsWith(RUNNER))).toEqual([])
+    expect(all.filter((f) => f.startsWith(`${EVALS}/`))).toEqual([])
+  })
+
+  it('has at least the layout eval, and none of its entries reaches the runner', () => {
+    expect(evalEntries.length).toBeGreaterThan(0)
+    for (const entry of evalEntries) {
+      expect([...reachable(entry)].filter((f) => f.startsWith(RUNNER)), entry).toEqual([])
+    }
   })
 })

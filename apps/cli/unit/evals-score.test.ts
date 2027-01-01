@@ -2,12 +2,13 @@ import type { Model, ModelAnswer } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import type { Grade, Graded } from '../src/evals/layout.ts'
 import {
+  type Graded,
   budgeted,
-  caseGrade,
+  caseRight,
   newLedger,
   runIdOf,
+  runRight,
   summaryOf,
   totalOf,
   verdictOf,
@@ -15,38 +16,43 @@ import {
   type SummaryInput,
 } from '../src/evals/score.ts'
 
-const g = (grade: Grade, recovered: boolean | null = null): Graded => ({ grade, recovered })
+/** A run that came to the grader's items: the element item fails, with a reason, unless `right`. */
+const g = (right: boolean, recovered: boolean | null = null, answer: 'pass' | 'fail' = 'pass'): Graded => ({
+  items:
+    answer === 'fail'
+      ? [
+          { item: 'answer', reason: 'timeout', result: 'fail' },
+          { item: 'element', reason: '没有回答，不判', result: 'not judged' },
+        ]
+      : [
+          { item: 'answer', reason: 'ok', result: 'pass' },
+          { item: 'element', reason: right ? 'ok' : '要的是 `img "Logo"`，说找不到', result: right ? 'pass' : 'fail' },
+        ],
+  recovered,
+})
 
-describe('caseGrade', () => {
+describe('a run and a case', () => {
+  it('is right only where every item passes', () => {
+    expect(runRight(g(true))).toBe(true)
+    expect(runRight(g(false))).toBe(false)
+    expect(runRight(g(true, null, 'fail'))).toBe(false)
+  })
   it('is right only when all three runs are', () => {
-    expect(caseGrade(['right', 'right', 'right'])).toBe('right')
-    expect(caseGrade(['right', 'miss', 'right'])).toBe('miss')
-  })
-  it('is a false alarm only when every wrong run was one', () => {
-    expect(caseGrade(['false alarm', 'right', 'false alarm'])).toBe('false alarm')
-    expect(caseGrade(['false alarm', 'right', 'no answer'])).toBe('no answer')
-  })
-  it('takes the first of the table among the runs', () => {
-    expect(caseGrade(['wrong element', 'miss', 'not found'])).toBe('not found')
+    expect(caseRight([g(true), g(true), g(true)])).toBe(true)
+    expect(caseRight([g(true), g(false), g(true)])).toBe(false)
   })
 })
 
 describe('verdictOf', () => {
-  it.each<Grade>(['miss', 'no answer', 'not found', 'wrong element'])('fails on a %s', (w) => {
-    expect(verdictOf(['right', w], false, 1)).toBe('fails')
+  it('fails where any case is not right: no wrong answer is allowed', () => {
+    expect(verdictOf([true, false], false)).toBe('fails')
   })
-  it('passes on one false alarm and fails on two, at a limit of 1', () => {
-    expect(verdictOf(['right', 'false alarm'], false, 1)).toBe('passes')
-    expect(verdictOf(['false alarm', 'false alarm'], false, 1)).toBe('fails')
+  it('passes where every case is right', () => {
+    expect(verdictOf([true, true], false)).toBe('passes')
   })
-  it('allows none where the limit is undecided', () => {
-    expect(verdictOf(['false alarm'], false, null)).toBe('fails')
-  })
-  it('is incomplete once halted', () => {
-    expect(verdictOf(['right'], true, 1)).toBe('incomplete')
-  })
-  it('fails a case with a false alarm and a no answer', () => {
-    expect(verdictOf([caseGrade(['false alarm', 'no answer', 'right'])], false, 1)).toBe('fails')
+  it('is incomplete once halted, or where a write failed', () => {
+    expect(verdictOf([true], true)).toBe('incomplete')
+    expect(verdictOf([true], false, 1)).toBe('incomplete')
   })
 })
 
@@ -139,6 +145,8 @@ describe('runIdOf', () => {
 })
 
 const input = (over: Partial<SummaryInput> = {}): SummaryInput => ({
+  eval: 'layout',
+  items: { answer: '回答', element: '元素' },
   run: '2026-12-29-0905',
   commit: 'abc1234',
   model: 'claude-haiku-5-5',
@@ -146,14 +154,13 @@ const input = (over: Partial<SummaryInput> = {}): SummaryInput => ({
   promptId: 'p123',
   measured: 'never',
   scored: [
-    { name: 'a', runs: [g('right'), g('right'), g('right')] },
-    { name: 'b', runs: [g('miss', true), g('right'), g('right', false)] },
-    { name: 'c', runs: [g('false alarm'), g('false alarm'), g('false alarm')] },
+    { name: 'align/a', runs: [g(true), g(true), g(true)] },
+    { name: 'align/b', runs: [g(false, true), g(true), g(true, false)] },
+    { name: 'space/c', runs: [g(true, null, 'fail'), g(true), g(true)] },
   ],
   unfinished: [],
   heldOutRun: false,
   leftOut: 2,
-  falseAlarms: 1,
   priced: 0.1234,
   unpriced: 2,
   halt: null,
@@ -162,16 +169,19 @@ const input = (over: Partial<SummaryInput> = {}): SummaryInput => ({
 })
 
 describe('summaryOf', () => {
-  it('counts what the ticket lists, and ends in the verdict', () => {
+  it('counts the cases by the item they failed, lists why, and ends in the verdict', () => {
     const { text, verdict } = summaryOf(input())
     expect(verdict).toBe('fails')
+    expect(text).toContain('# layout eval 2026-12-29-0905')
     expect(text).toContain('- right: 1')
-    expect(text).toContain('- miss: 1')
-    expect(text).toContain('- false alarm: 1')
-    expect(text).toContain('- runs differ: 1')
+    expect(text).toContain('- answer (回答) failed: 1')
+    expect(text).toContain('- element (元素) failed: 1')
+    expect(text).toContain('- runs differ: 2')
     expect(text).toContain('second call recovered: 1 of 2 runs')
     expect(text).toContain('left out: 2 held-out cases')
-    expect(text).toContain('- b: miss')
+    expect(text).toContain('- align/b: run 1: 元素: 要的是 `img "Logo"`，说找不到 | run 2: right | run 3: right')
+    expect(text).toContain('- space/c: run 1: 回答: timeout')
+    expect(text).not.toContain('false alarm')
     expect(text).toContain('priced: $0.1234')
     expect(text).toContain('unpriced calls: 2')
     expect(text).toContain('prompt: p123')
@@ -187,15 +197,17 @@ describe('summaryOf', () => {
   })
   it('is incomplete when an artifact could not be written, and says which', () => {
     const s = input({
-      scored: [{ name: 'a', runs: [g('right'), g('right'), g('right')] }],
+      scored: [{ name: 'a', runs: [g(true), g(true), g(true)] }],
       writeFailures: ['/h/x: ENOSPC'],
     })
     const { text, verdict } = summaryOf(s)
     expect(verdict).toBe('incomplete')
     expect(text).toContain('artifacts not written (1): /h/x: ENOSPC')
   })
-  it('passes with one false alarm case and nothing else wrong', () => {
-    const s = input({ scored: [{ name: 'c', runs: [g('false alarm'), g('right'), g('right')] }] })
-    expect(summaryOf(s).verdict).toBe('passes')
+  it('passes where every case is right', () => {
+    const s = input({ scored: [{ name: 'c', runs: [g(true), g(true), g(true)] }] })
+    const { text, verdict } = summaryOf(s)
+    expect(verdict).toBe('passes')
+    expect(text).toContain('## Not right\n\nnone')
   })
 })

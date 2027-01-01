@@ -14,6 +14,8 @@ export interface Case<I, E> {
   expected: E
   why: string
   heldOut: boolean
+  /** The file of the repository the page was copied from, where it was. */
+  from: string | undefined
 }
 
 const KEYS = ['input', 'expected', 'why', 'heldOut', 'from']
@@ -44,7 +46,7 @@ export function parseCase<I, E>(
   if ('refused' in read) return refuse(read.refused)
   const belongs = ev.scenario(read.input)
   if (belongs !== scenario) return refuse(`这是 ${belongs} 的题，放错在 ${scenario}/ 里`)
-  return { scenario, case: name, name: `${scenario}/${name}`, ...read, why, heldOut }
+  return { scenario, case: name, name: `${scenario}/${name}`, ...read, why, heldOut, from }
 }
 
 export interface Read<I, E> {

@@ -10,17 +10,29 @@ import { fileURLToPath } from 'node:url'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { readCases } from '../src/evals/layout.ts'
+import { readCases } from '../src/evals/cases.ts'
+import { loadEval } from '../src/evals/run.ts'
 
-const dir = fileURLToPath(new URL('../../../evals/layout/cases', import.meta.url))
-const { cases, refused } = await Effect.runPromise(readCases(dir))
+interface Expected {
+  result: 'pass' | 'fail'
+  a: string | null
+  b?: string | null
+  absent?: string
+}
+
+const evalsDir = fileURLToPath(new URL('../../../evals', import.meta.url))
+const dir = `${evalsDir}/layout/cases`
+const layout = await Effect.runPromise(loadEval(evalsDir, 'layout'))
+const { cases: read, refused } = await Effect.runPromise(readCases(layout.ev, dir))
+/** Each case with its expected result read out: `expected` is the eval's own, so the runner holds it as unknown. */
+const cases = read.map((c) => ({ ...c, expected: c.expected as Expected, step: (c.input as { step: string }).step }))
 const page = (name: string): string => readFileSync(`${dir}/${name}/page.html`, 'utf8')
 
 /** The case form has no field for "hidden", so the pages whose element is hidden are listed here. */
 const HIDDEN: Record<string, string> = {
-  'hidden-element': '<button id="save" style="display:none">Save</button>',
+  'align/hidden-element': '<button id="save" style="display:none">Save</button>',
 }
-const MISSING = ['missing-element']
+const MISSING = ['align/missing-element']
 
 /**
  * What a page copied from a board component must still carry of it: the component's own classes, roles and nesting.
@@ -78,14 +90,50 @@ const INVENTED: Record<string, readonly string[]> = {
 /** A page copied from a component is that component among much else: a short page is a sketch. */
 const MIN_COPIED_PAGE = 2000
 
+/** The twenty cases as they were in `cases/<name>/case.json` before they moved into `align/` and `space/` (#2011). */
+const TABLE: readonly (readonly [string, string, 'pass' | 'fail', boolean, string])[] = [
+  ["align/align-1px-apart", "check: align left of the heading \"Totals\" and the button \"Close\"", "pass", true, "the button starts 1 px right of the heading, which the 1 px tolerance allows"],
+  ["align/align-bottom", "check: align bottom of the heading \"Totals\" and the button \"Close\"", "pass", true, "the heading and the button both end 50 px from the top"],
+  ["align/align-centre", "check: align center of the heading \"Totals\" and the button \"Close\"", "pass", false, "the heading and the button are both centred at 100 px"],
+  ["align/align-right", "check: align right of the heading \"Totals\" and the button \"Close\"", "pass", false, "the heading and the button both end at 220 px"],
+  ["align/align-top", "check: align top of the heading \"Totals\" and the button \"Close\"", "pass", false, "the heading and the button both start 40 px from the top"],
+  ["align/bar-middle", "check: align middle of the logo and the button \"Search\"", "pass", false, "the logo and the search button are both centred 24 px from the top of the bar"],
+  ["align/headings-near-names", "check: align left of the heading \"Queued\" and the logo", "fail", false, "the heading \"Queued\" starts 8 px right of the logo, while \"Queue\" starts at it"],
+  ["align/hidden-element", "check: align left of the heading \"Board\" and the button \"Save\"", "fail", false, "the Save button is hidden, so the step is red as not found"],
+  ["align/left-aligned", "check: align left of the heading \"Board\" and the logo", "pass", false, "the heading and the logo both start at 16 px"],
+  ["align/missing-element", "check: align left of the heading \"Board\" and the logo", "fail", false, "the page has no logo, so the step is red as not found"],
+  ["align/off-centre-2px", "check: align center of the heading \"Totals\" and the button \"Close\"", "fail", true, "the button is centred 2 px right of the heading"],
+  ["align/off-left-2px", "check: align left of the heading \"Totals\" and the button \"Close\"", "fail", false, "the button starts 2 px right of the heading"],
+  ["align/off-top-2px", "check: align top of the heading \"Totals\" and the button \"Close\"", "fail", false, "the button starts 2 px below the top of the heading"],
+  ["align/padding-hides", "check: align left of the heading \"Board\" and the logo", "fail", false, "the heading's box shares the logo's left edge, and its text is 24 px further in"],
+  ["align/table-buttons-one-name", "check: align right of the button \"Show all\" in the second panel and the heading \"Tickets in the earlier window\"", "fail", true, "the \"Show all\" button in the second panel ends 8 px right of its heading, while the one in the first panel ends at its own heading"],
+  ["align/task-head-padding-in-line", "check: align left of the heading \"Running Add retry to the importer\" and the status icon", "pass", true, "the heading's text starts at 40 px, where the status icon does, whatever its padding"],
+  ["space/footer-space-unequal", "check: same space left and right of the spend meter in the region \"Footer\"", "fail", true, "the meter has 4 px more space on its left than on its right inside the footer"],
+  ["space/space-equal-in-container", "check: same space left and right of the heading \"Card\" in the region \"Panel\"", "pass", false, "the heading has 100 px of space on both its left and its right inside the panel"],
+  ["space/space-equal-in-window", "check: same space left and right of the heading \"Card\" in the window", "pass", false, "the heading has 540 px of space on both its left and its right"],
+  ["space/space-in-window", "check: same space left and right of the heading \"Card\" in the window", "fail", false, "the heading has 4 px more space on its left than on its right"],
+]
+
 describe('evals/layout/cases', () => {
   it('reads twenty cases and refuses none', () => {
     expect(refused).toEqual([])
     expect(cases).toHaveLength(20)
   })
 
+  it('has sixteen under align/ and four under space/', () => {
+    expect(cases.filter((c) => c.scenario === 'align')).toHaveLength(16)
+    expect(cases.filter((c) => c.scenario === 'space')).toHaveLength(4)
+  })
+
+  it('keeps each case: its step, expected result, why, heldOut and page, as they were before the move', () => {
+    expect(cases.map((c) => [c.name, c.step, c.expected.result, c.heldOut, c.why]).sort()).toEqual(
+      TABLE.map((r) => [...r]).sort(),
+    )
+    for (const [name] of TABLE) expect(page(name).length, name).toBeGreaterThan(0)
+  })
+
   it('has nine to eleven faulty pages and six held out', () => {
-    const fails = cases.filter((c) => c.expect === 'fail').length
+    const fails = cases.filter((c) => c.expected.result === 'fail').length
     expect(fails).toBeGreaterThanOrEqual(9)
     expect(fails).toBeLessThanOrEqual(11)
     expect(cases.filter((c) => c.heldOut)).toHaveLength(6)
@@ -126,7 +174,7 @@ describe('evals/layout/cases', () => {
       // What a name is made of: the text with its tags taken out (so `<span>Running</span> <span>Add` reads `Running Add`), and every attribute value (`alt`, `aria-label`).
       const words = html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ')
       const attrs = [...html.matchAll(/="([^"]*)"/g)].map((m) => m[1]!).join('\n')
-      for (const label of [c.a, c.b]) {
+      for (const label of [c.expected.a, c.expected.b]) {
         if (label === null || label === undefined) continue
         for (const m of label.matchAll(/"([^"]*)"/g)) {
           expect(words + '\n' + attrs, `${c.name}: ${label}`).toContain(m[1]!)
@@ -140,11 +188,11 @@ describe('evals/layout/cases', () => {
       const c = cases.find((x) => x.name === name)!
       expect(page(name)).toContain(tag)
       expect(tag).toContain('display:none')
-      expect(c.a === null || c.b === null, name).toBe(true)
-      expect(c.absent, name).toBeDefined()
+      expect(c.expected.a === null || c.expected.b === null, name).toBe(true)
+      expect(c.expected.absent, name).toBeDefined()
     }
     for (const c of cases) {
-      if (c.a === null || c.b === null) expect(Object.keys(HIDDEN).concat(MISSING), c.name).toContain(c.name)
+      if (c.expected.a === null || c.expected.b === null) expect(Object.keys(HIDDEN).concat(MISSING), c.name).toContain(c.name)
     }
   })
 
