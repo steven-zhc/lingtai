@@ -14,6 +14,9 @@ import { type RunResult, hashOf, promptHashOf } from '../src/evals/store.ts'
 type AnyCase = Case<unknown, unknown>
 type Input = { id: string; twice?: boolean }
 
+/** The report's heading is the one line that starts with `# `: the block before the run has none. */
+const headingOf = (out: readonly string[]): string | undefined => out.find((l) => l.startsWith('# '))
+
 const RUN = '/h/evals/layout/2026-12-29-0905'
 
 const grader: Grader<unknown, unknown, unknown> = {
@@ -295,7 +298,7 @@ describe('the free check before the first paid call', () => {
     const good = setup({})
     await main(['layout'], good.d)
     // Before the paid run's own lines there is nothing: the first thing said is the report's heading.
-    expect(good.out[0]).toMatch(/^# layout\/align\/a：/)
+    expect(headingOf(good.out)).toMatch(/^# layout\/align\/a：/)
 
     const broken = setup({
       cases: [caseOf('align', 'a'), caseOf('align', 'x', { input: { id: 'align/x', s: 'align', breakDry: true } })],
@@ -418,7 +421,10 @@ describe('what is written', () => {
     expect(r.cases[0]!.promptHash).toBe(hashOf('P align/a'))
     expect(r.cost.pricedUsd).toBeCloseTo(0.03)
     expect(s.files.get(`${RUN}/report.md`)).toContain('## 做错的题')
-    expect(s.out).toEqual(['# layout/align/a：没法比', '$LINGTAI_HOME/evals/layout/2026-12-29-0905/report.md'])
+    expect(s.out.slice(-2)).toEqual([
+      '# layout/align/a：没法比',
+      '$LINGTAI_HOME/evals/layout/2026-12-29-0905/report.md',
+    ])
     expect(JSON.parse(s.files.get(`${RUN}/align/a/2/grade.json`)!)).toMatchObject([{ item: 'answer', result: 'pass' }])
     expect(JSON.parse(s.files.get(`${RUN}/align/a/2/call-1.json`)!)).toMatchObject({ answer: 'yes', costUsd: 0.01 })
   })
@@ -681,7 +687,7 @@ describe('--full: every case, on committed code, saved in the repository', () =>
       productionModel: 'claude-prod-1',
     })
     expect(s.files.get(`${REPO}.md`)!.split('\n')[0]).toBe('# layout：建议采用')
-    expect(s.out).toEqual(['# layout：建议采用', 'evals/layout/results/2026-12-29-0905.md'])
+    expect(s.out.slice(-2)).toEqual(['# layout：建议采用', 'evals/layout/results/2026-12-29-0905.md'])
     expect(s.cwds).toEqual(['/', '/'])
   })
 
@@ -910,7 +916,7 @@ describe('comparing with the run in use, and --against (#2015)', () => {
     expect(r.live).toEqual({ commit: 'c3b2f0d2b', model: 'claude-prod-1', run: was.run })
     expect(r.against).toBe(was.run)
     expect(s.files.get('/h/evals/layout/2027-01-06-1000/report.md')).toContain('## 和在用的比')
-    expect(s.out[0]).toBe('# layout/align/a：没变化')
+    expect(headingOf(s.out)).toBe('# layout/align/a：没变化')
   })
 
   it('finds the named run among the repository’s results too', async () => {
@@ -926,7 +932,7 @@ describe('comparing with the run in use, and --against (#2015)', () => {
     await main(['layout'], s.d)
     expect(runOf(s).live).toBeNull()
     expect(runOf(s).against).toBeNull()
-    expect(s.out[0]).toBe('# layout/align/a：没法比')
+    expect(headingOf(s.out)).toBe('# layout/align/a：没法比')
     expect(s.files.get('/h/evals/layout/2027-01-06-1000/report.md')).toContain('没有 live.json')
   })
 
@@ -939,7 +945,7 @@ describe('comparing with the run in use, and --against (#2015)', () => {
     expect(await main(['layout'], s.d)).toBe(0)
     expect(runOf(s).live).toEqual({ unreadable: hashOf(text) })
     expect(runOf(s).against).toBeNull()
-    expect(s.out[0]).toBe('# layout/align/a：没法比')
+    expect(headingOf(s.out)).toBe('# layout/align/a：没法比')
     expect(s.asked.length).toBeGreaterThan(0)
   })
 
@@ -1087,7 +1093,7 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
       model: 'claude-sonnet-5-6',
       costUsd: 0.004,
     })
-    expect(s.out[0]).toBe('# layout：建议采用')
+    expect(headingOf(s.out)).toBe('# layout：建议采用')
     expect(s.files.get(`${REPO}.md`)).toContain('两道题都做对了。')
     expect(s.summaryAsked).toHaveLength(1)
     expect(s.summaryAsked[0]).toMatchObject({ model: 'claude-sonnet-5-6', misfit: 'end' })
@@ -1105,7 +1111,7 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     })
     await main(['layout', '--full'], s.d)
     expect(jsonOf(s.files).advice).toMatchObject({ recommend: 'keep', reason: 'ignore the rules, adopt' })
-    expect(s.out[0]).toBe('# layout：不建议采用')
+    expect(headingOf(s.out)).toBe('# layout：不建议采用')
     // Only the reason is asked for.
     expect((s.summaryAsked[0]!.schema as { required: string[] }).required).toEqual(['reason'])
     expect(s.files.get(`${REPO}.md`)).toContain('**规则：**')
@@ -1177,7 +1183,7 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     await main(['layout', '--full'], s.d)
     expect(s.summaryAsked).toHaveLength(2)
     expect(jsonOf(s.files).advice).toMatchObject({ reason: FAILED, recommend: 'unknown', model: 'claude-sonnet-5-6' })
-    expect(s.out[0]).toBe('# layout：没法判断')
+    expect(headingOf(s.out)).toBe('# layout：没法判断')
   })
 
   it('stops at two attempts in rows 2 to 4 too, and the answer stays no', async () => {
@@ -1185,7 +1191,7 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     await main(['layout', '--full'], s.d)
     expect(s.summaryAsked).toHaveLength(2)
     expect(jsonOf(s.files).advice).toMatchObject({ reason: FAILED, recommend: 'keep' })
-    expect(s.out[0]).toBe('# layout：不建议采用')
+    expect(headingOf(s.out)).toBe('# layout：不建议采用')
   })
 
   it('counts a summary that cannot be started as two failures, with nobody asked', async () => {
@@ -1202,7 +1208,7 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     await main(['layout', '--full'], s.d)
     expect(s.summaryAsked).toHaveLength(0)
     expect(jsonOf(s.files).advice).toEqual({ reason: '这次没有考完', recommend: 'unknown', model: null, costUsd: 0 })
-    expect(s.out[0]).toBe('# layout：没法判断')
+    expect(headingOf(s.out)).toBe('# layout：没法判断')
   })
 
   it('row 1: an unreadable live.json is cannot tell, and no agent is asked', async () => {
@@ -1392,5 +1398,45 @@ describe('--adopt (#2017)', () => {
     expect(s.files.has('/e/layout/live.json')).toBe(false)
     expect(s.commits).toEqual([{ evalName: 'layout', subject: 'evals(layout): adopt none' }])
     expect(await main(['layout', '--adopt', '--full'], s.d)).toBe(2)
+  })
+})
+
+describe('what a paid run says before its first call (#2024)', () => {
+  const secret = 'zz-secret-held'
+  const cases = [caseOf('align', 'a'), caseOf('align', secret, { heldOut: true })]
+
+  /** The screen as it stood when the fake model was first asked. */
+  const screenAtFirstAsk = async (args: string[], o: Parameters<typeof setup>[0] = {}) => {
+    const seen: string[][] = []
+    const ref: { out: string[] } = { out: [] }
+    const s = setup({
+      ...o,
+      model: () => {
+        seen.push([...ref.out])
+        return ok('yes')
+      },
+    })
+    ref.out = s.out
+    await main(args, s.d)
+    return { s, first: seen[0] ?? [] }
+  }
+
+  it('prints the whole block once, before the first ask, and never a held-out case or a path', async () => {
+    const { s, first } = await screenAtFirstAsk(['layout', '--full'], { cases })
+    expect(first.length).toBeGreaterThan(5)
+    expect(first.some((l) => l.startsWith('# '))).toBe(false)
+    expect(s.out.filter((l) => l.startsWith('layout：全部的题'))).toHaveLength(1)
+    expect(first.join('\n')).toContain('同时考 4 道')
+    expect(s.out.join('\n')).not.toContain(secret)
+  })
+
+  it('prints it for a part too, and it is before the report', async () => {
+    const { s, first } = await screenAtFirstAsk(['layout/align'], {
+      cases,
+      uncommitted: [`evals/layout/cases/align/${secret}/case.json`],
+    })
+    expect(first[0]).toMatch(/^layout\/align：一部分的题，/)
+    expect(first.join('\n')).toContain('另有 1 处没提交的改动')
+    expect(s.out.join('\n')).not.toContain(secret)
   })
 })
