@@ -616,6 +616,8 @@ function realRun(
             deps.out(`could not write ${path}: ${e.message}`)
           }),
         ),
+        // A record is never half-kept: a Ctrl+C that lands during the write neither loses it nor skips the report.
+        Effect.uninterruptible,
       )
     const ledger = newLedger()
     // The first Ctrl+C ends the run as interrupted, and it is saved; a second kills the process (see the bottom).

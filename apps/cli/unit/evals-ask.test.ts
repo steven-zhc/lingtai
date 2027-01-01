@@ -233,6 +233,29 @@ describe('a call cut short has its record, and a stop is published before any re
     })
   })
 
+  it('still writes the record of a call that came back when Ctrl+C lands during the write', async () => {
+    const files = new Map<string, string>()
+    const ledger = newLedger()
+    const { model } = recorded(
+      { ask: () => Effect.succeed({ answer: { ok: 1 }, costUsd: null, failure: null }) },
+      {
+        model: undefined,
+        ledger,
+        dir: '/r/a/1',
+        caseName: 'c',
+        write: (p, t) => Effect.sleep(20).pipe(Effect.andThen(Effect.sync(() => void files.set(p, t)))),
+        abort: () => {},
+      },
+    )
+    const fiber = Effect.runFork(
+      model.ask({ prompt: 'p', schema: {}, model: 'm', signal: new AbortController().signal, callId: 'c:s' }),
+    )
+    await new Promise((r) => setTimeout(r, 5))
+    await Effect.runPromise(Fiber.interrupt(fiber))
+    expect(ledger.unpriced).toBe(1)
+    expect(files.has('/r/a/1/call-1.json')).toBe(true)
+  })
+
   const held = (replies: ModelAnswer[], cancelled = false) => {
     const controller = new AbortController()
     if (cancelled) controller.abort()

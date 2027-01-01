@@ -134,17 +134,23 @@ export function recorded(inner: Model, o: RecordedOptions): { model: Model; stat
           }),
         ),
       )
-      ledger.asking -= 1
-      if (got.costUsd === null) ledger.unpriced += 1
-      else ledger.priced += got.costUsd
-      const ms = (yield* Clock.currentTimeMillis) - t0
-      ledger.ms += ms
-      state.calls += 1
-      state.ms += ms
-      state.costUsd = state.costUsd === null || got.costUsd === null ? null : state.costUsd + got.costUsd
-      // A stop is published before the record is written: the write is IO, and a fiber gives way there.
-      latch(got)
-      yield* o.write(`${o.dir}/call-${state.calls}.json`, recordOf(got, callId))
+      // Counting the answer and writing its record are one uninterruptible step: a Ctrl+C that lands after the
+      // call came back must not lose the record of a call that was paid for.
+      yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          ledger.asking -= 1
+          if (got.costUsd === null) ledger.unpriced += 1
+          else ledger.priced += got.costUsd
+          const ms = (yield* Clock.currentTimeMillis) - t0
+          ledger.ms += ms
+          state.calls += 1
+          state.ms += ms
+          state.costUsd = state.costUsd === null || got.costUsd === null ? null : state.costUsd + got.costUsd
+          // A stop is published before the record is written: the write is IO, and a fiber gives way there.
+          latch(got)
+          yield* o.write(`${o.dir}/call-${state.calls}.json`, recordOf(got, callId))
+        }),
+      )
       return got
     })
 
