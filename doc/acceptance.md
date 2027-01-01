@@ -20,7 +20,7 @@ At `implement`, the cases agent starts beside the implementer. It reads the tick
 
 ## Use cases are plain words in the ticket
 
-A `feature` ticket carries a `## Use cases` section: what a person does on a page and what they see. No selectors, no assertions, and no `given:` lines: the cases agent writes those. [Tickets](tickets.md) says how.
+A `feature` ticket can carry a `## Use cases` section: what a person does on a page and what they see. No selectors, no assertions, and no `given:` lines: the cases agent writes those. [Tickets](tickets.md) says how.
 
 ## A case, walked through
 

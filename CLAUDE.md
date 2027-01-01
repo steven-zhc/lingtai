@@ -140,9 +140,11 @@ third paragraph, where a tired reader never reached it: *this opens a second
 discussion and buys a second agent*, *tail-only fixes vitest and breaks tsc*.
 Leave the row out when there is no trap; never leave the trap in the prose.
 
-**A `feature` ticket carries a `## Use cases` section**, after the four-row
-table and before the rule. It holds one `###` heading per use case, each a
-sentence or two for something a person does on a page and what they see —
+**An agent that writes a `feature` ticket writes a `## Use cases` section**,
+after the four-row table and before the rule. A ticket a person wrote may be
+without one, and nobody sends it back for that. The section holds one `###`
+heading per use case, each a sentence or two for something a person does on a
+page and what they see —
 written for the person reading and for the acceptance agent. At `admit`
 Lingtai labels a ticket by a fixed rule (0132 §8): kind `bug`, or no
 `## Use cases` section, is `brief`; anything else is `spec`. A person's label
