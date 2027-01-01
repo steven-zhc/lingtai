@@ -3,7 +3,7 @@
 An eval answers one question: **should this prompt, with this model, be adopted?**
 It runs the prompt through production's own code on cases whose right answer a person
 settled, and compares the result with the version in use
-([0133](../doc/decisions-archive/0133-a-prompt-is-measured-by-evals.md) — see
+([0133](../doc/decisions/0133-a-prompt-is-measured-by-evals.md) — see
 [doc/README.md](../doc/README.md) for where it lives now; the words are in
 [doc/glossary.md](../doc/glossary.md), *Words in the evals*).
 
@@ -47,7 +47,8 @@ Adopting a run is a person's decision.
 
 Other flags: `--model <name>` (must start `claude-`) tries another model on a paid run; production's model
 has to be changed to it before that run can be adopted. `--against <run>` compares the latest result with
-`<run>` (for example `2027-01-05-0930`), calls no model, prints and writes nothing.
+`<run>` (for example `2027-01-05-0930`), calls no model and writes no file: the comparison report is printed to
+the terminal, and that is the only place it goes.
 
 ## What `pnpm test` says
 
@@ -63,12 +64,25 @@ A folder with no `live.json` passes. If the test is red and you only want it gre
 
 ## Reading a report
 
-A report opens `# <eval>：<title>`, and the heading says whether to adopt it: `建议采用` (adopt),
-`不建议采用` (do not), or `没法判断` (cannot tell). Below it:
+A report opens `# <eval>：<title>`. What the title says depends on the run:
+
+- A `--full` run: the agent's advice, `建议采用` (adopt), `不建议采用` (do not) or `没法判断` (cannot tell).
+  Where there is no advice, `达到标准` (met the standard: no case wrong), `没达到标准` (did not) or `没考完`
+  (not finished).
+- A part run (and `--against`): no advice is given. The title is how the run compares with the version in use
+  (or with the run named): `变好` (better), `变差` (worse), `有好有坏` (mixed), `没变化` (no change), or `没法比`
+  (cannot compare); `没考完` where it did not finish.
+
+Below it:
 
 - `## 考的是什么` — what was examined.
-- `## 这次的结果` — the result, with each case marked `达到标准` (met the standard), `没达到标准` (did not) or
-  `没考完` (not finished), and the wavered cases (`有波动`).
+- `## 这次的结果` — the counts, and a table of cases with the columns `题`, `对`, `花费`, `用时`. `对` is a
+  count, not a label: `2 / 3` is two of the first three runs right, and `2 / 3，再考 3 / 3` is a case whose first
+  three runs had one wrong and that was asked three more times. That case is **right** if the three more were all
+  right (`evals/adopt.ts`, `caseRight`), so it is not a failure. A case is wrong where two or three of its first three
+  were wrong, or one of the three more was.
+- `## 和在用的比` (or `## 和 <run> 比` under `--against`), where there is something to compare with — the
+  comparison, in lists: `变好的`, `变差的`, `新做错的`, `新做对的`, `有波动的`, `两次都错的`.
 - `## 做错的题` — the cases that came out wrong, with each item's reason.
 - Two times: `这次一共用了` (the whole run) and `等模型的时间加起来` (time spent waiting for the model).
 - `生产代码又问了一次的：N 遍，其中第二次答对了 M 遍` — how often production asked again.
@@ -86,6 +100,12 @@ without naming them. One that led you to change the prompt is no longer held out
 
 ## Where things are kept
 
-The JSON goes to the repository's `results/`, and to the run's folder under `LINGTAI_HOME` when that write
-fails; the report goes next to it (`apps/cli/src/evals/store.ts`). The model calls of a run are kept under
-`LINGTAI_HOME`. In saved text a path under `LINGTAI_HOME` is written `$LINGTAI_HOME`.
+A **full run** saves its JSON to the repository's `evals/<eval>/results/`, and to the run's folder under
+`LINGTAI_HOME` when that write fails; the report goes next to it (`apps/cli/src/evals/store.ts`).
+
+A **part run** is not saved to the repository: its `result.json` and `report.md` are under
+`LINGTAI_HOME/evals/<eval>/<run>/`, and the command prints the report's heading and that path. Look there, not in
+`results/`, after `pnpm evals layout/align`. `--against` writes nothing.
+
+The model calls of a run are kept under `LINGTAI_HOME` too. In saved text a path under `LINGTAI_HOME` is written
+`$LINGTAI_HOME`.

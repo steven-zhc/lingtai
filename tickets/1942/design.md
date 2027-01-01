@@ -32,7 +32,7 @@ Facts the README states from code, not from the ADR:
 - **`--full` and `--adopt` both refuse uncommitted changes** (`run.ts:568`, `:804`).
 - **`--adopt` makes its own commit.** It commits this eval's `live.json` and `results/` and nothing else, under a lock (`run.ts:1479-1530`). After it, the developer only pushes. Also describe the lock's refusal, *"another --adopt is running (or died); remove … if none is"* (`run.ts:1499`).
 - **A part run leaves the held-out cases out and refuses one by name** (`run.ts:618`). Only `--dry` names a held-out case (`run.ts:587`, `:684-689`). `--full` counts held-out cases without naming them (`report.ts:190-192`, `:347-351`).
-- **Where a run's files go.** The JSON goes to the repository's `results/`, and falls back to `LINGTAI_HOME` when that write fails. The report goes next to the JSON (`store.ts:252-300`). Paths in saved text are replaced by `$LINGTAI_HOME` (`store.ts:117-122`).
+- **Where a run's files go.** A full run's JSON goes to the repository's `results/`, and falls back to `LINGTAI_HOME` when that write fails; the report goes next to it (`store.ts:252-300`). A part run always saves `result.json` and `report.md` under `LINGTAI_HOME/evals/<eval>/<run>/` (`run.ts:964,1230-1234`). Paths in saved text are replaced by `$LINGTAI_HOME` (`store.ts:117-122`).
 - **The cost cap** is `CAP_USD` in `apps/cli/src/evals/ask.ts`. Take the figure from there, not the *$5* in ADR 0133. Unpriced calls count $0.10 each toward the cap (`report.ts:322`).
 - **The "9 of 60" line.** `entry.ts:124-126` says production asks at most twice, and asks again only after getting nothing back. Name the three cases from their `case.json` files. Do not assume which three. If it is not three, or not 3 runs each, that is a finding, and the page says what the code does.
 - **The `pnpm test` section.** Quote the message `liveMismatch` produces (`evals/adopt.ts`, called from `evals/unit/live.test.ts:57`). The header comment at `live.test.ts:1-5` says the message names *"the two commands that settle it"*. A folder with no `live.json` passes.
@@ -64,7 +64,7 @@ On the site, `resolveHref('README.md', '../evals/README.md', …)` normalises to
 Add *Scenario*, *Part* and *Full run* as rows of `doc/glossary.md:99-109`. Each says what it is in the runner's terms, with the Chinese the runner prints:
 
 - **Scenario** (`场景`): the folder level under `cases/`, as in `layout/align`. `USAGE` at `run.ts:258`; grouped at `evals/adopt.ts:116`.
-- **Part** (`一部分`): any run without `--full`, which leaves held-out cases out. `report.ts:301`.
+- **Part** (`一部分`): a paid run without `--full`, which leaves held-out cases out (`--dry` takes every case, `run.ts:618-625`). `report.ts:301`.
 - **Full run** (`全部的题`): a run with `--full`, which includes every case, held-out ones too. `report.ts:301`.
 
 **Delete the *Miss* and *False alarm* rows** (`glossary.md:108-109`). Nothing in `evals/` or `apps/cli/src/evals/` counts either word any more; the only grep hits are `missing` in unrelated places. A glossary entry for a count the report does not print sends the reader looking for it. The ticket's scope allows edits to the glossary's rows.
