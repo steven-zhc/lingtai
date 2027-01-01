@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: same space left and right of the opening hours of the branch \"North Quay\" in the panel of that branch"
+  },
+  "expected": {
+    "result": "pass",
+    "a": "group \"Opening hours\" #2",
+    "b": "region \"North Quay\""
+  },
+  "why": "the opening hours group of North Quay is centred in its panel with the same space on both sides",
+  "heldOut": false
+}
