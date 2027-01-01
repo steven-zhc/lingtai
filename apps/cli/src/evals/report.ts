@@ -2,10 +2,11 @@
  * The report (ADR 0133 §9): the one file a person reads, in Chinese, made from a saved result and nothing else. Pure,
  * so its tests read a literal result and start no browser. Comparing is #2015's; until then the title says so.
  */
-import { type Comparison, type Listed, type Overall, type Was, compare } from '@lingtai/evals/adopt'
+import { type Comparison, type Listed, type Overall, type Was, compare, decide } from '@lingtai/evals/adopt'
 
 import type { CaseRecord, Earlier, RunResult } from './store.ts'
 
+const ADVICE_WORD = { adopt: '建议采用', keep: '不建议采用', unknown: '没法判断' } as const
 const sum = (ns: readonly number[]) => ns.reduce((a, b) => a + b, 0)
 const unique = (xs: readonly string[]) => [...new Set(xs)]
 const usd = (n: number) => `$${n.toFixed(4)}`
@@ -216,17 +217,22 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
   const broke = r.notRun.find((n) => n.stopped !== null)
   const met = r.ended === 'finished' && allWrong.length === 0
   const compared = ctx.was === undefined ? ({ tag: 'none' } as const) : compare(r, ctx.was)
-  const title = full
-    ? r.ended === 'interrupted'
-      ? '没考完'
-      : met
-        ? '达到标准'
-        : '没达到标准'
-    : r.ended === 'interrupted'
-      ? '没考完'
-      : compared.tag === 'compared'
-        ? OVERALL[compared.comparison.overall]
-        : '没法比'
+  // Advice is a full run's own, and `--against` never advises (ADR 0133 §8).
+  const advice = r.kind === 'full' && r.advice !== null && ctx.against === undefined ? r.advice : null
+  const title =
+    advice !== null
+      ? ADVICE_WORD[advice.recommend]
+      : full
+        ? r.ended === 'interrupted'
+          ? '没考完'
+          : met
+            ? '达到标准'
+            : '没达到标准'
+        : r.ended === 'interrupted'
+          ? '没考完'
+          : compared.tag === 'compared'
+            ? OVERALL[compared.comparison.overall]
+            : '没法比'
   const lines: string[] = [`# ${full ? r.eval : target}：${title}`, '']
 
   const stoppedAt =
@@ -243,6 +249,13 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
         : `**没有考完。** ${r.stoppedBy === null ? '' : `${STOPPED_BY[r.stoppedBy]}。`}${stoppedAt}${broke === undefined ? (r.notRun[0]?.why ?? '') : ''} 考了 ${r.cases.length} 道，${r.notRun.length} 道没考。`,
     '',
   )
+
+  if (advice !== null && r.ended === 'finished') {
+    // The rule is code's and is worked out again from the result; the agent's words follow it.
+    const decision = decide(r, ctx.was ?? { tag: 'none' }, compared)
+    if (decision.recommend === 'keep') lines.push(`**规则：** ${decision.rule}。`, '')
+    lines.push(advice.reason, '')
+  }
 
   // A full run's heading is its own (until #2016), so what could not be compared is said here, with the baseline named.
   if (full && ctx.was !== undefined && compared.tag !== 'compared') {

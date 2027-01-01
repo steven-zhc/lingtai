@@ -1,3 +1,4 @@
+import { RULES } from '@lingtai/evals/adopt'
 /** The report is made from a saved result and nothing else: these read literal results and start nothing. */
 import { describe, expect, it } from 'vitest'
 
@@ -53,7 +54,7 @@ const result = (over: Partial<RunResult> = {}): RunResult => ({
   live: null,
   against: null,
   advice: null,
-  rules: { runsPerCase: 3, confirmRuns: 3 },
+  rules: RULES,
   grader: { kind: 'code', version: 1 },
   commit: 'abc1234',
   uncommittedChanges: [],

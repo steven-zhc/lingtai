@@ -16,22 +16,33 @@ import { dirname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 
-import { createRuntime } from '@lingtai/agent'
+import { type Runtime, createClaudeCodeRuntime, createRuntime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
 import { stateDir } from '@lingtai/env'
-import { RULES, type Was, compare, needsConfirming } from '@lingtai/evals/adopt'
+import { type Decision, RULES, type Was, compare, decide, needsConfirming } from '@lingtai/evals/adopt'
 import { type Call, type Eval, Fault, type Grader, type Item } from '@lingtai/evals/define'
+import { SUMMARY_MODEL, factsOf, readSummary, summaryAsk } from '@lingtai/evals/summary'
 import { type Browser, type Model, type ModelAnswer } from '@lingtai/verify'
 import { chromiumInstalled, chromiumRefusal, launchBrowser, loadPlaywright } from '@lingtai/verify/playwright'
 import { Effect, type Scope } from 'effect'
 
 import { chatDir, prepare } from '../discuss.ts'
 import { runtimeModel } from '../verify.ts'
-import { STOPPED, type RunState, type StoppedKind, newLedger, recorded, stop } from './ask.ts'
+import {
+  CAP_USD,
+  STOPPED,
+  SUMMARY_ASIDE_USD,
+  type RunState,
+  type StoppedKind,
+  newLedger,
+  recorded,
+  stop,
+} from './ask.ts'
 import { type Case, type Read, readCases } from './cases.ts'
 import { reportOf } from './report.ts'
 import {
   type CaseFile,
+  type Advice,
   type Earlier,
   type CaseRecord,
   type NotRun,
@@ -166,6 +177,8 @@ export interface RealDeps {
   }
   /** The production model port; built once per command. */
   makeModel: () => Effect.Effect<Model, { message: string }, Scope.Scope>
+  /** The summary's own port (#2016), with a launch of its own; absent, the summary cannot be started. */
+  makeSummaryModel?: () => Effect.Effect<Model, { message: string }, Scope.Scope>
 }
 
 /** One flag of the command: the usage text and the check of the arguments are both made from these rows. */
@@ -819,7 +832,8 @@ function realRun(
         // A record is never half-kept: a Ctrl+C that lands during the write neither loses it nor skips the report.
         Effect.uninterruptible,
       )
-    const ledger = newLedger()
+    // A full run keeps $1 back for its summary before the first case is asked.
+    const ledger = newLedger(full ? CAP_USD - SUMMARY_ASIDE_USD : CAP_USD)
     // The first Ctrl+C ends the run as interrupted, and it is saved; a second kills the process (see the bottom).
     const onCtrlC = () => stop(ledger, { by: 'ctrl-c', why: 'Ctrl+C', caseName: null, kind: null })
     if (deps.signal.aborted) onCtrlC()
@@ -941,8 +955,24 @@ function realRun(
       live: live.tag === 'none' ? null : live.tag === 'live' ? live.live : { unreadable: live.hash },
     })
     const compared = compare(draft, was)
+    // The summary is asked before anything is saved: a result in the repository is never rewritten (#2016).
+    const advice = full
+      ? yield* adviceOf({
+          draft,
+          was,
+          compared,
+          earlier: earlier?.runs ?? [],
+          itemName: (id) => loaded.grader.items[id]?.short ?? id,
+          scrub,
+          write,
+          runDir,
+          callPrefix: `evals-${loaded.name}-${run}-summary`,
+          real,
+          signal: deps.signal,
+        })
+      : null
     const result = sealed(
-      { ...draft, against: compared.tag === 'compared' ? compared.comparison.against : null },
+      { ...draft, against: compared.tag === 'compared' ? compared.comparison.against : null, advice },
       scrub,
     )
     if (full) {
@@ -994,11 +1024,106 @@ function realRun(
   })
 }
 
-/** The claude-code runtime, tool-free, as the eval's model port: what `verify run` builds (`verify.ts`). */
-export const realModel = (): Effect.Effect<Model, { message: string }, Scope.Scope> =>
+/** What a failed summary says in the report where the agent answered nothing usable twice. */
+export const SUMMARY_FAILED = '总结的 agent 两次都没有给出能用的回答'
+
+interface AdviceInput {
+  draft: RunResult
+  was: Was
+  compared: ReturnType<typeof compare>
+  earlier: readonly { run: string; right: number; total: number }[]
+  itemName: (id: string) => string
+  scrub: (text: string) => string
+  write: (path: string, text: string) => Effect.Effect<void>
+  runDir: string
+  callPrefix: string
+  real: RealDeps
+  signal: AbortSignal
+}
+
+/**
+ * The advice of a full run: code's rule where it settles it, and the summary agent's words beside it. The summary has
+ * its own loop, at most two calls, and never goes through `recorded`: that one tries a failure once more, and two
+ * attempts would be four calls against the $1 kept back for them.
+ */
+function adviceOf(i: AdviceInput): Effect.Effect<Advice, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    const decision: Decision = decide(i.draft, i.was, i.compared)
+    if (decision.row === 1) return { reason: decision.rule, recommend: 'unknown', model: null, costUsd: 0 }
+    const failedAdvice = (model: string | null, costUsd: number | null): Advice => ({
+      reason: SUMMARY_FAILED,
+      recommend: decision.recommend === 'keep' ? 'keep' : 'unknown',
+      model,
+      costUsd,
+    })
+    const made = yield* (i.real.makeSummaryModel?.() ?? Effect.fail({ message: 'no summary model' })).pipe(
+      Effect.result,
+    )
+    if (made._tag === 'Failure') return failedAdvice(null, 0)
+    const asked = summaryAsk(decision, factsOf(i.draft, decision, i.compared, i.earlier, i.itemName))
+    const prompt = i.scrub(asked.prompt)
+    let cost: number | null = 0
+    for (const n of [1, 2]) {
+      if (i.signal.aborted) break
+      const got = yield* made.success.ask({
+        prompt,
+        schema: asked.schema,
+        model: SUMMARY_MODEL,
+        signal: i.signal,
+        callId: `${i.callPrefix}-${n}`,
+        misfit: 'end',
+      })
+      cost = cost === null || got.costUsd === null ? null : cost + got.costUsd
+      yield* i.write(
+        join(i.runDir, `summary-${n}.json`),
+        `${JSON.stringify({ answer: got.answer, failure: got.failure, costUsd: got.costUsd, unpriced: got.costUsd === null }, null, 2)}\n`,
+      )
+      const read = got.failure === null ? readSummary(decision, got.answer) : null
+      if (read !== null) return { reason: read.reason, recommend: read.recommend, model: SUMMARY_MODEL, costUsd: cost }
+      // A Ctrl+C during the summary is a failure with no second attempt: the report is still written.
+      if (i.signal.aborted) break
+    }
+    return failedAdvice(SUMMARY_MODEL, cost)
+  })
+}
+
+/** The exam's launch: the claude-code runtime, tool-free, which is production's (#2016 leaves it alone). */
+export const examRuntime = () => createRuntime('claude-code', { tools: 'none' })
+
+/**
+ * The summary's launch (#2016): a tool-free run as `examRuntime` makes it, and also no tools at all, and a one-line
+ * system prompt. Without them Claude Code's own prompt and tools are 14,000 tokens beside about 400 of ours, and a
+ * trial's first call cost $0.058 against $0.037 for the exam.
+ */
+export const summaryRuntime = (
+  binary?: string,
+  spawn?: NonNullable<Parameters<typeof createClaudeCodeRuntime>[0]>['spawn'],
+) =>
+  createClaudeCodeRuntime({
+    ...(binary === undefined ? {} : { binary }),
+    ...(spawn === undefined ? {} : { spawn }),
+    permissionMode: 'default',
+    extraArgs: [
+      '--setting-sources',
+      'project,local',
+      '--strict-mcp-config',
+      '--tools',
+      '',
+      '--system-prompt',
+      'You write the reason at the top of an eval report, from the facts you are given, in the form you are asked for.',
+    ],
+  })
+
+/** Where the summary differs in its environment: no prompt caching, which a one-off call cannot use. */
+export const SUMMARY_ENV = { DISABLE_PROMPT_CACHING: '1' }
+
+const startedModel = (
+  make: () => Runtime,
+  env: Record<string, string>,
+): Effect.Effect<Model, { message: string }, Scope.Scope> =>
   Effect.gen(function* () {
     const fail = (e: unknown) => ({ message: `cannot start the model: ${e instanceof Error ? e.message : String(e)}` })
-    const runtime = yield* Effect.try({ try: () => createRuntime('claude-code', { tools: 'none' }), catch: fail })
+    const runtime = yield* Effect.try({ try: make, catch: fail })
     const chatId = `evals-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     const where = yield* prepare(chatId).pipe(Effect.mapError(fail))
     yield* Effect.addFinalizer(() =>
@@ -1006,8 +1131,14 @@ export const realModel = (): Effect.Effect<Model, { message: string }, Scope.Sco
         Effect.ignore,
       ),
     )
-    return runtimeModel(runtime, where, runnableEnv({}))
+    return runtimeModel(runtime, where, runnableEnv(env))
   })
+
+/** The claude-code runtime, tool-free, as the eval's model port: what `verify run` builds (`verify.ts`). */
+export const realModel = () => startedModel(examRuntime, {})
+
+/** The summary's model port, with its own launch. */
+export const realSummaryModel = () => startedModel(() => summaryRuntime(), SUMMARY_ENV)
 
 /** The files a real run writes, as Effects. */
 export const nodeFs: RealDeps['fs'] = {
@@ -1179,6 +1310,7 @@ if (import.meta.main) {
       userHome: homedir(),
       fs: nodeFs,
       makeModel: realModel,
+      makeSummaryModel: realSummaryModel,
     },
   })
   const exit = await Effect.runPromiseExit(main)
