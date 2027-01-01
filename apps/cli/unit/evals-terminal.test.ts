@@ -2,7 +2,7 @@ import type { Was } from '@lingtai/evals/adopt'
 import { describe, expect, it } from 'vitest'
 
 import type { CaseRecord, RunResult } from '../src/evals/store.ts'
-import { type Facts, after, before, cleanReason } from '../src/evals/terminal.ts'
+import { type After, type Facts, after, before, cleanReason } from '../src/evals/terminal.ts'
 
 const facts = (over: Partial<Facts> = {}): Facts => ({
   target: 'layout',
@@ -129,9 +129,9 @@ describe('the result after a run (#2026)', () => {
       ...over,
     }) as unknown as RunResult
   const scrub = (t: string) => t.split('/home/me').join('~')
-  const json = { at: 'repo', shown: 'evals/layout/results/x.json' } as const
+  const json: NonNullable<After['json']> = { at: 'repo', shown: 'evals/layout/results/x.json' }
   const none = { tag: 'none' } as const
-  const run = (r: RunResult, j: typeof json | null = json) => after(r, { compared: none, json: j, scrub }).join('\n')
+  const run = (r: RunResult, j: After['json'] = json) => after(r, { compared: none, json: j, scrub }).join('\n')
 
   it('gives the counts, the held-out numbers only, both times, and the command', () => {
     const text = run(result())
