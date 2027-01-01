@@ -158,4 +158,23 @@ describe('--adopt on a scratch repository', () => {
     const noneAgain = await adopt('--adopt', 'none')
     expect(noneAgain.out).toContain('Nothing to commit')
   })
+
+  it('says nothing to commit where HEAD has the run but a different live.json is staged', async () => {
+    expect((await adopt('--adopt', RUN)).code).toBe(0)
+    writeFileSync(join(root, 'evals/layout/live.json'), '{"x":1}\n')
+    git('add', 'evals/layout/live.json')
+    writeFileSync(join(root, 'evals/layout/live.json'), '{"x":2}\n')
+    const again = await adopt('--adopt', RUN)
+    expect(again.code).toBe(0)
+    expect(again.out).toContain('Nothing to commit')
+    expect(git('diff', '--cached', '--name-only', 'HEAD', '--', 'evals/layout')).toBe('')
+  })
+
+  it('turns a second --adopt away while the lock is held, and leaves the file alone', async () => {
+    mkdirSync(join(root, '.git/lingtai-adopt.lock'))
+    const held = await adopt('--adopt', RUN)
+    expect(held.code).toBe(1)
+    expect(held.out).toContain('another --adopt is running')
+    expect(existsSync(join(root, 'evals/layout/live.json'))).toBe(false)
+  })
 })
