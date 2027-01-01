@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./adopt": "./adopt.ts",
     "./define": "./define.ts"
   },
   "scripts": {
