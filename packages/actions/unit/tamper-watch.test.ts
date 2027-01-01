@@ -116,7 +116,10 @@ describe("this repository's tamper watch", () => {
       if (seen.has(dir)) return
       seen.add(dir)
       const deps = (await manifest(dir)).dependencies ?? {}
-      for (const name of Object.keys(deps).filter((dep) => deps[dep]!.startsWith('workspace:'))) {
+      // `@lingtai/evals` is in `apps/cli`'s package.json for `pnpm evals` alone: nothing the `lingtai` command loads
+      // reaches it (`apps/cli/unit/evals-not-in-cli.test.ts`), and it is not under `packages/`.
+      const loaded = (dep: string) => deps[dep]!.startsWith('workspace:') && dep !== '@lingtai/evals'
+      for (const name of Object.keys(deps).filter(loaded)) {
         await visit(`packages/${name.replace('@lingtai/', '')}`)
       }
     }

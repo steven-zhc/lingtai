@@ -1,0 +1,13 @@
+{
+  "input": {
+    "step": "check: same space left and right of the spend meter in the region \"Footer\""
+  },
+  "expected": {
+    "result": "fail",
+    "a": "meter \"today's spend against the daily ceiling\"",
+    "b": "region \"Footer\""
+  },
+  "why": "the meter has 4 px more space on its left than on its right inside the footer",
+  "heldOut": true,
+  "from": "apps/board/src/app/footer.tsx"
+}

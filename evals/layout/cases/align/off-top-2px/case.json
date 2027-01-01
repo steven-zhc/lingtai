@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align top of the heading \"Totals\" and the button \"Close\""
+  },
+  "expected": {
+    "result": "fail",
+    "a": "heading \"Totals\"",
+    "b": "button \"Close\""
+  },
+  "why": "the button starts 2 px below the top of the heading",
+  "heldOut": false
+}

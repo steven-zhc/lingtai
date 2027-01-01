@@ -3,10 +3,9 @@
  * the money the runner holds itself, and the summary as markdown. Nothing here does IO: every write is a function
  * handed in, so the unit half proves it with plain values and never starts a browser.
  */
+import type { Item } from '@lingtai/evals/define'
 import type { Model, ModelAnswer } from '@lingtai/verify'
 import { Effect } from 'effect'
-
-import type { Grade, Graded } from './layout.ts'
 
 /** Each case's step is asked this many times. */
 export const RUNS = 3
@@ -19,27 +18,28 @@ export const ONE_CALL_USD = 0.3
 /** What a call with no price counts as, towards the cap. */
 export const UNPRICED_USD = 0.1
 
-/** Worst first: the order `gradeCalls` applies the table of ADR 0133 §3. */
-const WRONG_ORDER: readonly Grade[] = ['no answer', 'not found', 'miss', 'wrong element']
-
-/** A case is right when all its runs are; a false alarm case when every wrong run was one; else the first listed. */
-export function caseGrade(runs: readonly Grade[]): Grade {
-  const wrong = runs.filter((g) => g !== 'right')
-  if (wrong.length === 0) return 'right'
-  if (wrong.every((g) => g === 'false alarm')) return 'false alarm'
-  return WRONG_ORDER.find((g) => (wrong as readonly Grade[]).includes(g)) ?? wrong[0]!
+/** What one run of a case came to: the grader's items for its first answer, and whether a second one recovered. */
+export interface Graded {
+  items: readonly Item[]
+  /** Where there was a second answer: whether every item passed on it. Null: there was one call. */
+  recovered: boolean | null
 }
+
+/** A run is right when every item passes. */
+export const runRight = (g: Graded): boolean => g.items.every((i) => i.result === 'pass')
+
+/** A case is right when all its runs are. */
+export const caseRight = (runs: readonly Graded[]): boolean => runs.every(runRight)
 
 export type Verdict = 'passes' | 'fails' | 'incomplete'
 
 /**
- * *incomplete* where the run was halted or an artifact (answer, grade, snapshot) could not be written; *fails* on any grade but right or false alarm, or on more false alarm cases
- * than the list's limit (`null`, undecided, allows none); else *passes*.
+ * *incomplete* where the run was halted or an artifact (answer, grade, snapshot) could not be written; *fails* where
+ * any case is not right (ADR 0134 §7: no wrong answer is allowed); else *passes*.
  */
-export function verdictOf(grades: readonly Grade[], halted: boolean, limit: number | null, writeFailures = 0): Verdict {
+export function verdictOf(right: readonly boolean[], halted: boolean, writeFailures = 0): Verdict {
   if (halted || writeFailures > 0) return 'incomplete'
-  if (grades.some((g) => g !== 'right' && g !== 'false alarm')) return 'fails'
-  return grades.filter((g) => g === 'false alarm').length > (limit ?? 0) ? 'fails' : 'passes'
+  return right.every((r) => r) ? 'passes' : 'fails'
 }
 
 /** The money a run has spent and the run's reason for stopping, if it has one. */
@@ -65,7 +65,7 @@ export interface BudgetOptions {
   /** Stops the run without being Ctrl+C: a signal of the eval's own. */
   abort: () => void
   caseName: string
-  /** Where this run's answers go: `<home>/evals/layout/<run>/<case>/<n>`. */
+  /** Where this run's answers go: `<home>/evals/<eval>/<run>/<scenario>/<case>/<n>`. */
   dir: string
   write: (path: string, text: string) => Effect.Effect<void>
   /** Called with the prompt of the first call that reaches the inner model. */
@@ -127,6 +127,9 @@ export interface Scored {
 }
 
 export interface SummaryInput {
+  eval: string
+  /** The grader's items: each one's name and what a person calls it. */
+  items: Readonly<Record<string, string>>
   run: string
   commit: string
   model: string
@@ -139,7 +142,6 @@ export interface SummaryInput {
   unfinished: readonly string[]
   heldOutRun: boolean
   leftOut: number
-  falseAlarms: number | null
   priced: number
   unpriced: number
   halt: string | null
@@ -147,22 +149,23 @@ export interface SummaryInput {
   writeFailures: readonly string[]
 }
 
-const GRADES: readonly Grade[] = ['right', 'false alarm', 'no answer', 'not found', 'miss', 'wrong element']
-
 export function summaryOf(i: SummaryInput): { text: string; verdict: Verdict } {
-  const graded = i.scored.map((s) => ({ ...s, grade: caseGrade(s.runs.map((r) => r.grade)) }))
-  const verdict = verdictOf(
-    graded.map((g) => g.grade),
-    i.halt !== null,
-    i.falseAlarms,
-    i.writeFailures.length,
-  )
-  const count = (g: Grade) => graded.filter((s) => s.grade === g).length
-  const differ = graded.filter((s) => new Set(s.runs.map((r) => r.grade)).size > 1).length
-  const second = graded.flatMap((s) => s.runs).filter((r) => r.recovered !== null)
+  const right = i.scored.map((s) => caseRight(s.runs))
+  const verdict = verdictOf(right, i.halt !== null, i.writeFailures.length)
+  const differ = i.scored.filter((s) => new Set(s.runs.map(runRight)).size > 1).length
+  const second = i.scored.flatMap((s) => s.runs).filter((r) => r.recovered !== null)
   const recovered = second.filter((r) => r.recovered === true).length
+  const failed = (item: string) =>
+    i.scored.filter((s) => s.runs.some((r) => r.items.some((x) => x.item === item && x.result === 'fail'))).length
+  const reasons = (runs: readonly Graded[]) =>
+    runs
+      .map((r, n) => {
+        const bad = r.items.filter((x) => x.result === 'fail').map((x) => `${i.items[x.item] ?? x.item}: ${x.reason}`)
+        return `run ${n + 1}: ${bad.length === 0 ? 'right' : bad.join('; ')}`
+      })
+      .join(' | ')
   const lines = [
-    `# layout eval ${i.run}`,
+    `# ${i.eval} eval ${i.run}`,
     '',
     `- date: ${i.run.slice(0, 10)} ${i.run.slice(11, 13)}:${i.run.slice(13)} UTC`,
     `- commit: ${i.commit}`,
@@ -180,19 +183,17 @@ export function summaryOf(i: SummaryInput): { text: string; verdict: Verdict } {
       : [`- artifacts not written (${i.writeFailures.length}): ${i.writeFailures.join('; ')}`]),
     ...(i.unfinished.length === 0 ? [] : [`- not scored, its runs did not finish: ${i.unfinished.join(', ')}`]),
     '',
-    '## Cases by grade',
+    '## Cases by item failed',
     '',
-    ...GRADES.map((g) => `- ${g}: ${count(g)}`),
+    `- right: ${right.filter((r) => r).length}`,
+    ...Object.keys(i.items).map((k) => `- ${k} (${i.items[k]}) failed: ${failed(k)}`),
     `- runs differ: ${differ}`,
     `- second call recovered: ${recovered} of ${second.length} runs that had one`,
-    `- false alarm limit: ${i.falseAlarms ?? 'undecided (0)'}`,
     '',
     '## Not right',
     '',
-    ...(graded.some((g) => g.grade !== 'right')
-      ? graded
-          .filter((g) => g.grade !== 'right')
-          .map((g) => `- ${g.name}: ${g.grade} (runs: ${g.runs.map((r) => r.grade).join(', ')})`)
+    ...(right.some((r) => !r)
+      ? i.scored.filter((s) => !caseRight(s.runs)).map((s) => `- ${s.name}: ${reasons(s.runs)}`)
       : ['none']),
     '',
     '## Cost',
