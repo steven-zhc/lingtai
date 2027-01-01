@@ -176,10 +176,17 @@ export interface RealDeps {
    */
   liveEverNamed: (cwd: string, evalName: string, run: string) => Effect.Effect<boolean, Error>
   /**
-   * Commits what `--adopt` wrote: this eval's `live.json` and `results/` and no other path. `nothing` where they hold
-   * no change against HEAD. A failure carries git's own reason, and the files stay where they are.
+   * Makes `--adopt`'s commit: runs `apply` (which writes or removes this eval's `live.json`) and commits this eval's
+   * `live.json` and `results/` and no other path, all under one lock so that another `--adopt` cannot change the file
+   * between the write and the commit. `nothing` where they hold no change against HEAD. A failure carries git's own
+   * reason, and the files stay where they are.
    */
-  commitAdoption: (cwd: string, evalName: string, subject: string) => Effect.Effect<'committed' | 'nothing', Error>
+  commitAdoption: (
+    cwd: string,
+    evalName: string,
+    subject: string,
+    apply: Effect.Effect<void, Error>,
+  ) => Effect.Effect<'committed' | 'nothing', Error>
   fs: {
     /** `mkdir -p`. */
     mkdirp: (path: string) => Effect.Effect<void, Error>
@@ -795,9 +802,9 @@ function adoptRun(evalName: string, which: string | true, real: RealDeps, deps: 
       for (const l of dirty.success) deps.out(`  ${l}`)
       return 1
     }
-    const commitWith = (subject: string) =>
+    const commitWith = (subject: string, apply: Effect.Effect<void, Error>) =>
       Effect.gen(function* () {
-        const done = yield* real.commitAdoption(cwd, evalName, subject).pipe(Effect.result)
+        const done = yield* real.commitAdoption(cwd, evalName, subject, apply).pipe(Effect.result)
         if (done._tag === 'Failure') {
           deps.out(`提交没有成功，文件还在原处；再跑一次同样的命令就会再提交。git 说：${done.failure.message}`)
           return 1
@@ -806,12 +813,10 @@ function adoptRun(evalName: string, which: string | true, real: RealDeps, deps: 
         return 0
       })
     if (which === 'none') {
-      const removed = yield* real.fs.remove(liveFile).pipe(Effect.result)
-      if (removed._tag === 'Failure') {
-        deps.out(`删不掉 ${liveFile}：${removed.failure.message}`)
-        return 1
-      }
-      return yield* commitWith(`evals(${evalName}): adopt none`)
+      return yield* commitWith(
+        `evals(${evalName}): adopt none`,
+        real.fs.remove(liveFile).pipe(Effect.mapError((e) => new Error(`删不掉 ${liveFile}：${e.message}`))),
+      )
     }
 
     // What is in use is HEAD's `live.json`, never the working tree's.
@@ -883,23 +888,22 @@ function adoptRun(evalName: string, which: string | true, real: RealDeps, deps: 
       const why = adoptRefusal(result!, present, today, ever.success)
       if (why !== null) return refused(why)
     }
-    const advice = result!.advice
+    // A result saved before there was advice has no such property at all.
+    const advice = result!.advice ?? null
     deps.out(
       advice === null
         ? `${result!.run} has no advice`
         : `${result!.run}：${ADVICE_WORD[advice.recommend]}。${advice.reason}`,
     )
-    const written = yield* real.fs
-      .write(
-        liveFile,
-        `${JSON.stringify({ commit: result!.commit, model: result!.model, run: result!.run }, null, 2)}\n`,
-      )
-      .pipe(Effect.result)
-    if (written._tag === 'Failure') {
-      deps.out(`写不了 ${liveFile}：${written.failure.message}`)
-      return 1
-    }
-    return yield* commitWith(`evals(${evalName}): adopt ${result!.run}`)
+    return yield* commitWith(
+      `evals(${evalName}): adopt ${result!.run}`,
+      real.fs
+        .write(
+          liveFile,
+          `${JSON.stringify({ commit: result!.commit, model: result!.model, run: result!.run }, null, 2)}\n`,
+        )
+        .pipe(Effect.mapError((e) => new Error(`写不了 ${liveFile}：${e.message}`))),
+    )
   })
 }
 
@@ -1434,29 +1438,60 @@ export const gitLiveEverNamed = (cwd: string, evalName: string, run: string): Ef
 }
 
 /**
- * What `--adopt` commits: the paths git says changed under this eval's `live.json` and `results/`, and only those,
- * so another eval's staged result stays staged (an explicit pathspec is `--only`).
+ * What `--adopt` commits: this eval's `live.json` and `results/` and no other path, so another eval's staged result
+ * stays staged (an explicit pathspec is `--only`). The write, the staging and the commit happen under one lock, a
+ * directory in the git dir, so a second `--adopt` is turned away rather than overwriting the file before this one
+ * commits it. What differs is worked out against HEAD and never against the index, and the index of these paths is
+ * brought to the working tree first, so a retry after a refused commit finds nothing staged that it cannot stage again.
  */
 export const gitCommitAdoption = (
   cwd: string,
   evalName: string,
   subject: string,
+  apply: Effect.Effect<void, Error>,
 ): Effect.Effect<'committed' | 'nothing', Error> =>
   Effect.gen(function* () {
     const where = [`evals/${evalName}/live.json`, `evals/${evalName}/results`]
-    const status = yield* git(cwd, ['status', '--porcelain', '-z', '--untracked-files=all', '--', ...where])
-    const entries = status.split('\0').filter((l) => l !== '')
-    const paths: string[] = []
-    for (let i = 0; i < entries.length; i++) {
-      const e = entries[i]!
-      paths.push(e.slice(3))
-      // A rename or copy is followed by the path it came from.
-      if (e[0] === 'R' || e[0] === 'C' || e[1] === 'R' || e[1] === 'C') i += 1
-    }
-    if (paths.length === 0) return 'nothing' as const
-    yield* git(cwd, ['add', '--', ...paths])
-    yield* git(cwd, ['commit', '-m', subject, '--', ...paths])
-    return 'committed' as const
+    const names = (out: string) => out.split('\0').filter((l) => l !== '')
+    const lockPath = resolve(cwd, (yield* git(cwd, ['rev-parse', '--git-path', 'lingtai-adopt.lock'])).trim())
+    const lock = Effect.tryPromise({
+      try: () => mkdir(lockPath),
+      catch: (e) =>
+        (e as NodeJS.ErrnoException).code === 'EEXIST'
+          ? new Error(`another --adopt is running (or died); remove ${lockPath} if none is, then run this again`)
+          : (e as Error),
+    })
+    const unlock = Effect.tryPromise({
+      try: () => rm(lockPath, { recursive: true, force: true }),
+      catch: (e) => e as Error,
+    })
+    yield* lock
+    return yield* Effect.gen(function* () {
+      yield* apply
+      // Candidates: the working tree against HEAD, what is untracked, and what the index holds differently from HEAD.
+      const candidates = new Set([
+        ...names(yield* git(cwd, ['diff', '-z', '--name-only', '--no-renames', 'HEAD', '--', ...where])),
+        ...names(yield* git(cwd, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...where])),
+        ...names(yield* git(cwd, ['diff', '-z', '--cached', '--name-only', '--no-renames', 'HEAD', '--', ...where])),
+      ])
+      const present: string[] = []
+      const gone: string[] = []
+      for (const p of candidates) {
+        const there = yield* Effect.tryPromise({
+          try: () => stat(join(cwd, p)).then(() => true),
+          catch: (e) => e as NodeJS.ErrnoException,
+        }).pipe(Effect.catch((e) => (e.code === 'ENOENT' ? Effect.succeed(false) : Effect.fail(e))))
+        ;(there ? present : gone).push(p)
+      }
+      if (present.length > 0) yield* git(cwd, ['add', '-A', '--', ...present])
+      if (gone.length > 0) yield* git(cwd, ['rm', '-q', '--cached', '--ignore-unmatch', '--', ...gone])
+      const paths = names(
+        yield* git(cwd, ['diff', '-z', '--cached', '--name-only', '--no-renames', 'HEAD', '--', ...where]),
+      )
+      if (paths.length === 0) return 'nothing' as const
+      yield* git(cwd, ['commit', '-m', subject, '--', ...paths])
+      return 'committed' as const
+    }).pipe(Effect.ensuring(unlock.pipe(Effect.ignore)))
   })
 
 /** The pathspec that leaves a result and a live file out: they are what a run writes, never the code it measured. */

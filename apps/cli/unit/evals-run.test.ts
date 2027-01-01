@@ -181,12 +181,14 @@ function setup(o: Setup = {}) {
       liveAtHead: () =>
         o.liveFails === undefined ? Effect.succeed(o.live ?? null) : Effect.fail(new Error(o.liveFails)),
       liveEverNamed: () => Effect.succeed(o.everNamed ?? false),
-      commitAdoption: (_cwd, evalName, subject) => {
-        s.commits.push({ evalName, subject })
-        return o.commitFails === undefined
-          ? Effect.succeed(o.commitNothing === true ? ('nothing' as const) : ('committed' as const))
-          : Effect.fail(new Error(o.commitFails))
-      },
+      // The write or the removal is the commit's own step, as in the real one, which does it under its lock.
+      commitAdoption: (_cwd, evalName, subject, apply) =>
+        Effect.gen(function* () {
+          yield* apply
+          s.commits.push({ evalName, subject })
+          if (o.commitFails !== undefined) return yield* Effect.fail(new Error(o.commitFails))
+          return o.commitNothing === true ? ('nothing' as const) : ('committed' as const)
+        }),
       evalsDir: '/e',
       home: '/h',
       userHome: '/u',
@@ -1238,6 +1240,13 @@ describe('--adopt (#2017)', () => {
     const s = setup({ results: [saved({ advice: null })] })
     expect(await main(['layout', '--adopt'], s.d)).toBe(0)
     expect(s.out.join('\n')).toContain('has no advice')
+  })
+
+  it('adopts a result that has no advice property at all, and says so', async () => {
+    const s = setup({ results: [saved({ advice: undefined })] })
+    expect(await main(['layout', '--adopt'], s.d)).toBe(0)
+    expect(s.out.join('\n')).toContain('has no advice')
+    expect(s.files.has('/e/layout/live.json')).toBe(true)
   })
 
   it('refuses uncommitted changes before anything is read or written', async () => {
