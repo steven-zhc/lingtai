@@ -306,6 +306,13 @@ describe('what code says of a full run: the six rows of ADR 0133 §7 (#2016)', (
     expect(rowOf(run(many(8, T, 's')), had(big)).row).toBe(1)
   })
 
+  it('row 1 with no shared case at all still says to run the version in use again', () => {
+    const was = run(many(3, T, 'w'))
+    const got = rowOf(run(many(3, T, 'n')), had(was))
+    expect(got).toMatchObject({ row: 1, recommend: 'unknown' })
+    expect(got.rule).toContain('把在用的那一版再考一次')
+  })
+
   it('row 2: nothing in use, and any case wrong; row 5: nothing in use, none wrong', () => {
     expect(rowOf(run([kase('a', T), kase('b', [false, false, true])], { live: null }), { tag: 'none' })).toMatchObject({
       row: 2,

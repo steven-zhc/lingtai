@@ -972,7 +972,13 @@ function realRun(
         })
       : null
     const result = sealed(
-      { ...draft, against: compared.tag === 'compared' ? compared.comparison.against : null, advice },
+      {
+        ...draft,
+        against: compared.tag === 'compared' ? compared.comparison.against : null,
+        advice,
+        // The summary's own records are written after `draft` copied the list: read it again.
+        recordsLost: [...recordsLost],
+      },
       scrub,
     )
     if (full) {

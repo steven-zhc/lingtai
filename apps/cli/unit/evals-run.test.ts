@@ -1162,6 +1162,13 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     expect(jsonOf(s.files).advice).toMatchObject({ recommend: 'unknown', model: null, reason: 'live.json 读不了' })
   })
 
+  it('keeps a summary record that could not be written in the saved recordsLost and the report', async () => {
+    const s = setup({ cases: right, writeFails: (p) => (p.endsWith('summary-1.json') ? 'ENOSPC' : null) })
+    expect(await main(['layout', '--full'], s.d)).toBe(0)
+    expect(jsonOf(s.files).recordsLost).toEqual([expect.stringContaining('summary-1.json')])
+    expect(s.files.get(`${REPO}.md`)).toContain('份记录没写下来')
+  })
+
   it('a part has no advice and sets no money aside', async () => {
     const s = setup({ cases: right })
     await main(['layout'], s.d)

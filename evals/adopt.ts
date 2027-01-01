@@ -16,6 +16,9 @@ export const RULES = {
   fewerShareAtLeast: 5,
 } as const
 
+/** Where no case was asked on both sides. */
+export const NO_SHARED_CASE = '没有一道题两边都考了'
+
 const wrongIn = (runs: readonly boolean[]) => runs.filter((r) => !r).length
 
 /** Whether a case's first three runs ask for three more: one of them is wrong, and no more than one. */
@@ -159,7 +162,7 @@ export function incomparable(now: RunLike, was: Was): string | null {
     return `评分不一样：${w.run} 是 ${w.grader.kind} 第 ${w.grader.version} 版，这次是 ${now.grader.kind} 第 ${now.grader.version} 版`
   }
   const hashes = new Set(w.cases.map((c) => c.hash))
-  if (!now.cases.some((c) => hashes.has(c.hash))) return '没有一道题两边都考了'
+  if (!now.cases.some((c) => hashes.has(c.hash))) return NO_SHARED_CASE
   return null
 }
 
@@ -256,6 +259,9 @@ export function decide(now: RunLike, was: Was, compared: Compared): Decision {
     )
   }
   if (compared.tag === 'cannot' || was.tag !== 'run') {
+    if (compared.tag === 'cannot' && compared.reason === NO_SHARED_CASE) {
+      return unknown(`${NO_SHARED_CASE}，共同的题不到八成；把在用的那一版再考一次`)
+    }
     return unknown(compared.tag === 'cannot' ? compared.reason : '没法比')
   }
   const c = compared.comparison
