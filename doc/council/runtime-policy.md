@@ -233,7 +233,7 @@ claim the latter has been tested on the basis of the former.
 The owner authorized automatic cleanup of future Council-owned disposable
 workspaces on 2026-12-30. This is a Chair-scoped permission, not a global
 Orca auto-delete setting. The canonical meeting archive is on the control
-room in `doc/council/YYYY-MM-DD-short-slug/`, independent of any worker
+room in `doc/council/<topic>/archive/YYYY-MM-DD/`, outside Git and independent of any worker
 worktree. Verify the archive is not located inside any cleanup candidate
 (including symlink-resolved paths). It must remain accessible after cleanup.
 
@@ -314,7 +314,7 @@ publishing. A dry run is still open if stopped at an unapproved gate.
    `council.md` and report archive path and cleanup outcome to the owner.
    No extra approval is needed for these safe enrolled removals; ask only
    if new authority is required, otherwise keep the questionable workspace.
-5. After recording those outcomes, make and verify the local meeting-directory
+5. After recording those outcomes, make and verify the local topic-record
    commit required by workflow section 8. Report its hash and any archive
    omissions. Obtain separate owner approval before pushing or publishing.
 

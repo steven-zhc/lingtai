@@ -15,7 +15,7 @@ The owner separately authorizes automatic removal of disposable, explicitly
 meeting-owned workspaces after verified closure and archival, subject to
 the runtime policy. This does not authorize source, commit, branch, or
 persistent workspace deletion.
-The owner also authorizes the Chair to commit the meeting directory locally
+The owner also authorizes the Chair to commit the topic's record locally
 after confirmed closure, as described in section 8. A push or publication
 requires separate owner approval.
 
@@ -73,40 +73,54 @@ Chair may produce a concise proposed solution and rationale without an
 expert meeting. Obtain design approval before the ticket planning/audit
 stage, and separate publication approval of the exact audited plan before
 writing to GitHub. No design committee meeting is required. If a Council
-is convened, create a meeting directory.
+is convened, open or continue the topic's record (section 2).
 
 ## 2. Open the meeting record
 
-Use `doc/council/YYYY-MM-DD-short-slug/` (repository convention is `doc/`).
-The date is the meeting date; use a short lowercase hyphenated slug.
-If the directory exists and is not the meeting being resumed, use a
-deterministic suffix, such as `-02`; do not overwrite it.
+One topic has one record: `doc/council/<topic>/`. A topic is a feature, such as
+`evals` or `acceptance`; the name is short, lowercase, hyphenated and has no
+date. Do not name it after an epic: an epic is opened only after a design is
+approved, and a topic may have none or several. Epic and ticket numbers go at
+the top of `log.md`.
 
-Create only files needed for the chosen route:
+Before opening a record, look through the topics already there. A new meeting
+on an existing topic continues its record. Open another topic only when it can
+be approved and delivered on its own.
 
 ```text
-YYYY-MM-DD-short-slug/
-  brief.md
-  context.md
-  council.md
-  grilling.md
-  workspaces.md
-  discussion/
-  proposals/
-    proposal-a.md
-    proposal-b.md
-  reviews/
-    review-01.md
-    review-02.md
-  solution.md
-  approvals.md
-  tickets/
-    plan.md
-    ticket-01.md
-    audit.md
-    published.md
-  cleanup.md
+<topic>/
+  solution.md            what is decided now, and nothing else
+  log.md                 one entry per discussion, newest first
+  archive/               working files, kept on this machine, not in Git
+    YYYY-MM-DD/          one meeting: the meeting directory
+      brief.md
+      context.md
+      council.md
+      grilling.md
+      workspaces.md
+      discussion/
+      proposals/
+        proposal-a.md
+      reviews/
+        review-01.md
+      solution-v1.md     drafts and earlier versions
+      approvals.md
+      tickets/
+        plan.md
+        ticket-01.md
+        audit.md
+        published.md
+      cleanup.md
 ```
+
+In these documents "the meeting directory" is `archive/YYYY-MM-DD/`; a second
+meeting on the same day adds `-02`. Create only the files the route needs.
+
+Drafts stay in the meeting directory. After approval the Chair writes the
+approved text to the topic's `solution.md`, replacing what it changes. An entry
+in `log.md` gives the date, what was decided and by whom, the tickets, and what
+is left. It is short, and holds no chat transcript, machine name or local path:
+the repository is public. `doc/council/.gitignore` keeps `archive/` out of Git.
 
 A Mini Council can have one proposal and one review. Do not create empty
 placeholders or add a fake historical meeting. Preserve a durable, complete
@@ -344,7 +358,8 @@ housekeeping; do not reopen design solely for housekeeping. Never sweep
 previous meetings that were not enrolled in this lifecycle.
 
 After recording the archive and cleanup outcome, make one local Git commit
-containing only the closed meeting's directory. Review the staged files for
+containing only the topic's `solution.md`, `log.md` and files they link to,
+never `archive/`. Review the staged files for
 credentials, private data and unrelated changes. Document missing archive
 material and preserve the corresponding sessions and workspaces. Verify the
 commit's paths and report its hash to the owner. A later push or publication

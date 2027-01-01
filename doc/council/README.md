@@ -120,7 +120,7 @@ Perform a **dry run** with a fictional, low-risk example (do not create a
 real GitHub issue). Do not spawn unnecessary experts for the test.
 
 - Chair receives the story and reads the project instructions.
-- Chair records its routing decision and creates a dated meeting folder.
+- Chair records its routing decision and opens or continues the topic's record.
 - A Mini Council uses one proposer and a fresh cold reviewer; a Focused
   Council can launch two independent proposals when justified.
 - Experts write separate output files. The Chair gathers them and produces
@@ -150,7 +150,8 @@ The authoritative workflow is [workflow.md](workflow.md). The established
 issue-writing rules are [CLAUDE.md](../../CLAUDE.md) and
 [write-ticket](../skills/write-ticket/SKILL.md).
 
-Each Council's record lives below this directory, without changing the
+Each topic has one record below this directory, `<topic>/solution.md` and
+`<topic>/log.md`, however many meetings it takes, without changing the
 current ADR merely because a new meeting was convened. A meeting's solution
 is a proposal until approved, and an accepted Council decision does not by
 itself modify an ADR or the implementation.

@@ -48,7 +48,10 @@ Do not invent telemetry or silently change the user's global Claude Code
 settings. Use a fresh context for each independent review even if the
 same role or host is reused.
 
-Create and maintain this meeting's dated directory under doc/council/.
+Keep one record per topic, `doc/council/<topic>/`, named after the feature, with
+no date: `solution.md` (what is decided now) and `log.md` (one short entry per
+discussion). Look for an existing topic before opening one. Working files go in
+`<topic>/archive/YYYY-MM-DD/`, the meeting directory, which is not in Git.
 Preserve proposals and reviews, anonymize submissions for reviewers,
 exclude self-review, hide author identities and earlier scores where
 possible, and record actual isolation limits. Apply the common rubric and
@@ -89,11 +92,11 @@ with independent proposers. This is real owner input, not an internal
 message confirmation; continue automatically through bot stages afterwards.
 
 After confirmed closure and after recording the archive and cleanup outcome,
-the Chair makes one local Git commit for the meeting directory under
-`doc/council/`. Check the staged paths and content for secrets, private data,
+the Chair makes one local Git commit for the topic's record under
+`doc/council/`, never its `archive/`. Check the staged paths and content for secrets, private data,
 and unrelated files. Record any missing archive material in the meeting
 record, preserve the original sessions, and report the commit hash and any
-archive limits. This authorization covers only the meeting directory and a
+archive limits. This authorization covers only the topic's record and a
 local commit. Pushing or publishing requires separate owner authorization.
 
 The owner authorizes automatic cleanup of disposable meeting workspaces on
