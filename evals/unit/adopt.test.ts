@@ -152,6 +152,25 @@ describe('comparing two runs (ADR 0133 §7, #2015)', () => {
     expect(c.comparison.shared[0]!.heldOut).toBe(true)
   })
 
+  it('counts a case held out since the other run as held out on both sides of the summary', () => {
+    const c = compare(run([kase('a', [true, true, true], { heldOut: true })]), {
+      tag: 'run',
+      result: run([kase('a', [true, true, true])]),
+    })
+    if (c.tag !== 'compared') throw new Error('not compared')
+    expect(c.comparison.was.heldOut).toBe(1)
+    expect(c.comparison.now.heldOut).toBe(1)
+  })
+
+  it('does not say the form changed where the other result is format 1, whose prompt hash is unknown', () => {
+    const c = compare(run([kase('a', [true, true, true], { promptHash: 'q' })]), {
+      tag: 'run',
+      result: run([kase('a', [true, true, true], { promptHash: null })]),
+    })
+    if (c.tag !== 'compared') throw new Error('not compared')
+    expect(c.comparison.shared[0]!.formChanged).toBe(false)
+  })
+
   it('does not compare a cost where a call has no price, and a different model is no reason', () => {
     const priceless = kase('a', [true, true, true], {
       runs: [{ right: true, costUsd: null, seconds: 1, secondCall: null }, ...runOf(true, true)],

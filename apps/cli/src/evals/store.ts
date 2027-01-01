@@ -35,7 +35,8 @@ export interface CaseRecord {
   name: string
   heldOut: boolean
   hash: string
-  promptHash: string
+  /** The hash of the prompt that was sent; null in a format 1 result, which kept the samples' hash here. */
+  promptHash: string | null
   input: unknown
   expected: unknown
   right: boolean
@@ -368,7 +369,12 @@ export function readResult(text: string): { result: RunResult } | { refused: str
     return { refused: '缺了 run、model、ended 或 cases' }
   }
   if (r.grader === undefined || typeof r.prompt?.hash !== 'string') return { refused: '缺了 grader 或 prompt.hash' }
-  return { result: r as RunResult }
+  const result = r as RunResult
+  // Format 1 stored the samples' hash as each case's `promptHash`, which is not what format 2 stores (the prompt that was
+  // sent): read as unknown, so that the two are never compared.
+  if ((r.format as number) === 1)
+    return { result: { ...result, cases: result.cases.map((c) => ({ ...c, promptHash: null })) } }
+  return { result }
 }
 
 export const parsedResult = (text: string): RunResult | null => {

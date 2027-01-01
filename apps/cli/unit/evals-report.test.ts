@@ -374,6 +374,19 @@ describe('the comparison with the run in use (#2015)', () => {
     expect(t).not.toContain('## 和在用的比')
   })
 
+  it('says 没法比, the reason and the named run in a full run too, and where live.json is missing', () => {
+    const full = now({ kind: 'full' })
+    const t = reportOf(full, {
+      was: { tag: 'run', result: was({ grader: { kind: 'code', version: 2 } }) },
+      against: '2027-01-05-0930',
+    })
+    expect(t).toContain('没法比')
+    expect(t).toContain('评分不一样')
+    expect(t).toContain('2027-01-05-0930')
+    expect(reportOf(full, { was: { tag: 'none' } })).toContain('没有 live.json')
+    expect(reportOf(full, { was: { tag: 'missing', run: '2020-01-01-0000' } })).toContain('2020-01-01-0000')
+  })
+
   it('names both models where they differ', () => {
     const t = text(now({ model: 'claude-other-1' }))
     expect(t).toContain('模型不一样')

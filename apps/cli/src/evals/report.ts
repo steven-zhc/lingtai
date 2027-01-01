@@ -244,6 +244,15 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
     '',
   )
 
+  // A full run's heading is its own (until #2016), so what could not be compared is said here, with the baseline named.
+  if (full && ctx.was !== undefined && compared.tag !== 'compared') {
+    const baseline = ctx.against === undefined ? '' : `和 ${ctx.against} `
+    lines.push(
+      `**${baseline}没法比：** ${compared.tag === 'cannot' ? compared.reason : '提交里没有 live.json，没有什么可比的'}。`,
+      '',
+    )
+  }
+
   lines.push('## 考的是什么', '')
   lines.push(
     `- 提交：\`${r.commit}\`${r.uncommittedChanges.length === 0 ? '' : `（另有 ${r.uncommittedChanges.length} 处没提交的改动：${r.uncommittedChanges.join('、')}）`}`,

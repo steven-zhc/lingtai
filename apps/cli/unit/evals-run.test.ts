@@ -113,6 +113,7 @@ interface Setup {
   liveFails?: string
   /** The results of the runs under `LINGTAI_HOME`, as `<run>.json`. */
   homeRuns?: { name: string; text: string }[]
+  homeRunsFail?: string
 }
 
 const fakeBrowser: Browser = { useCase: () => Effect.die('no page is opened by this eval') }
@@ -165,7 +166,8 @@ function setup(o: Setup = {}) {
       home: '/h',
       userHome: '/u',
       fs: {
-        runs: () => Effect.succeed(o.homeRuns ?? []),
+        runs: () =>
+          o.homeRunsFail === undefined ? Effect.succeed(o.homeRuns ?? []) : Effect.fail(new Error(o.homeRunsFail)),
         mkdirp: () => Effect.void,
         mkdirNew: o.mkdirNew ?? (() => Effect.void),
         files: () => Effect.succeed([{ name: 'page.html', text: '<p>x</p>' }]),
@@ -972,6 +974,29 @@ describe('comparing with the run in use, and --against (#2015)', () => {
       expect(s.out.join('\n')).toContain('format 9')
     })
 
+    it('names a latest result that is refused, and does not compare an older one', async () => {
+      const a = await saved('2026-12-29T09:05')
+      const b = await saved('2026-12-30T09:05')
+      const c = await saved('2026-12-31T09:05')
+      const s = setup({
+        results: [
+          ...asFiles(a, b),
+          { name: `${c.run}.json`, text: JSON.stringify({ ...JSON.parse(c.text), format: 9 }) },
+        ],
+      })
+      expect(await main(['layout', '--against', a.run], s.d)).toBe(1)
+      expect(s.out.join('\n')).toContain(`${c.run}.json`)
+      expect(s.out.join('\n')).toContain('format 9')
+    })
+
+    it('says so and exits 1 where the runs under the home cannot be read, rather than comparing the older ones', async () => {
+      const a = await saved('2026-12-29T09:05')
+      const b = await saved('2026-12-30T09:05')
+      const s = setup({ results: asFiles(a, b), homeRunsFail: 'EACCES' })
+      expect(await main(['layout', '--against', a.run], s.d)).toBe(1)
+      expect(s.out.join('\n')).toContain('EACCES')
+    })
+
     it.each([
       [['layout', '--against', 'x', '--full']],
       [['layout', '--against', 'x', '--dry']],
@@ -983,5 +1008,18 @@ describe('comparing with the run in use, and --against (#2015)', () => {
       expect(await main(args, s.d)).toBe(2)
       expect(s.asked).toHaveLength(0)
     })
+  })
+})
+
+describe('a format 1 result is read with its prompt hash unknown (#2015)', () => {
+  it('sets each case’s promptHash to null, so the two meanings are never compared', async () => {
+    const { readResult } = await import('../src/evals/store.ts')
+    const s = setup({ now: () => new Date('2026-12-29T09:05:00Z') })
+    await main(['layout'], s.d)
+    const r = resultOf2(s.files)
+    const old = { ...r, format: 1, cases: r.cases.map((c) => ({ ...c, promptHash: r.prompt.hash })) }
+    const got = readResult(JSON.stringify(old))
+    if ('refused' in got) throw new Error(got.refused)
+    expect(got.result.cases.every((c) => c.promptHash === null)).toBe(true)
   })
 })

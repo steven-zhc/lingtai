@@ -36,6 +36,7 @@ import {
   type CaseRecord,
   type NotRun,
   type RunRecord,
+  type RunResult,
   caseHashOf,
   earlierOf,
   findRun,
@@ -44,7 +45,6 @@ import {
   readLive,
   readResult,
   resultOf,
-  resultsOf,
   runIdOf,
   save,
   saveFull,
@@ -670,14 +670,20 @@ type RunOneFn = (
 function againstRun(evalName: string, named: string, real: RealDeps, deps: EvalsDeps): Effect.Effect<number> {
   return Effect.gen(function* () {
     const repoDir = join(real.evalsDir, evalName, 'results')
+    // A folder that cannot be read is not an empty one: the newest run may be in it.
     const repo = yield* real.fs.results(repoDir).pipe(Effect.result)
-    const home = yield* real.fs.runs(join(real.home, 'evals', evalName)).pipe(Effect.result)
-    if (repo._tag === 'Failure' && home._tag === 'Failure') {
-      deps.out(`读不到已经存下来的结果：${repo.failure.message}`)
+    if (repo._tag === 'Failure') {
+      deps.out(`读不到 ${repoDir}：${repo.failure.message}`)
       return 1
     }
-    const repoFiles = repo._tag === 'Success' ? repo.success : []
-    const homeFiles = home._tag === 'Success' ? home.success : []
+    const homeDir = join(real.home, 'evals', evalName)
+    const home = yield* real.fs.runs(homeDir).pipe(Effect.result)
+    if (home._tag === 'Failure') {
+      deps.out(`读不到 ${homeDir}：${home.failure.message}`)
+      return 1
+    }
+    const repoFiles = repo.success
+    const homeFiles = home.success
     const file = [...repoFiles, ...homeFiles].find((f) => f.name === `${named}.json`)
     if (file === undefined) {
       deps.out(`${evalName} 没有 ${named} 这一次的结果`)
@@ -689,11 +695,16 @@ function againstRun(evalName: string, named: string, real: RealDeps, deps: Evals
       return 1
     }
     // Latest by name: `YYYY-MM-DD-HHMM` sorts as it happened. The same run saved in two places is one run.
-    const others = new Map(
-      resultsOf([...repoFiles, ...homeFiles])
-        .filter((r) => r.run !== named)
-        .map((r) => [r.run, r]),
-    )
+    // A result that is refused is named, and nothing is compared: it may be the latest.
+    const others = new Map<string, RunResult>()
+    for (const f of [...repoFiles, ...homeFiles]) {
+      const got = readResult(f.text)
+      if ('refused' in got) {
+        deps.out(`${f.name} 读不了：${got.refused}`)
+        return 1
+      }
+      if (got.result.run !== named) others.set(got.result.run, got.result)
+    }
     const latest = [...others.keys()].sort().at(-1)
     if (latest === undefined) {
       deps.out(`${evalName} 除了 ${named} 没有别的结果，没有什么可比的`)

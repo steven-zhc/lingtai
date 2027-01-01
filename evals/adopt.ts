@@ -182,8 +182,10 @@ export function compare(now: RunLike, was: Was): Compared {
   }))
   const better = shared.some((s) => s.list === 'better')
   const worse = shared.some((s) => s.list === 'worse')
-  const was2 = sideOf(pairs.map((p) => p.was))
-  const now2 = sideOf(pairs.map((p) => p.now))
+  // Held out since the other run is held out on both sides, in the summaries as in the list.
+  const held = pairs.map((p) => p.was.heldOut || p.now.heldOut)
+  const was2 = sideOf(pairs.map((p, i) => ({ ...p.was, heldOut: held[i]! })))
+  const now2 = sideOf(pairs.map((p, i) => ({ ...p.now, heldOut: held[i]! })))
   return {
     tag: 'compared',
     comparison: {
