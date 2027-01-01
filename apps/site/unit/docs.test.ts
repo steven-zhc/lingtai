@@ -505,12 +505,22 @@ describe('what a document says it is', () => {
     const files = (await filesOf(decisions)).filter((file) => /^decisions\/\d{4}-/.test(file))
     const index = await readFile(path.join(docRoot, 'README.md'), 'utf8')
     const rows = [...index.matchAll(/^\| \[(\d{4})\]\((decisions\/[^)]+)\) \| ([^|]+) \| ([^|]+) \|$/gm)]
-    expect(rows.map((row) => row[2])).toEqual(files)
-    for (const [, number, file, title, cell] of rows) {
+    const listed = rows.map((row) => row[2]!)
+    const different =
+      files.find((file) => !listed.includes(file)) ?? listed.find((file) => !files.includes(file)) ?? 'unknown ADR'
+    const tableLine = index.slice(0, index.indexOf('| ADR |')).split('\n').length
+    expect(listed, `doc/README.md:${tableLine}: ADR ${different} is missing or extra; update the ADR table`).toEqual(
+      files,
+    )
+    for (const row of rows) {
+      const [, number, file, title, cell] = row
       const adr = await readFile(path.join(docRoot, file!), 'utf8')
       expect(adr.startsWith(`# ${number} `)).toBe(true)
       expect(title!.trim()).not.toBe('')
-      expect(cell).toBe(/^\*\*Status\*\* (\w+)/m.exec(adr)?.[1])
+      const line = index.slice(0, row.index).split('\n').length
+      expect(cell, `doc/README.md:${line}: ADR ${number} status disagrees with ${file}; update the table status`).toBe(
+        /^\*\*Status\*\* (\w+)/m.exec(adr)?.[1],
+      )
       expect(status.get(slugOf(file!))).toBe(cell)
     }
   })
