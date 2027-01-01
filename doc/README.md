@@ -5,7 +5,7 @@ This repository also holds the operating guide, decisions and research.
 
 - **Start here** · [Requirements](requirements.md) · [Install](install.md) · [Tutorial](tutorial/index.md) · [Safety](safety.md) · [Agent setup](agents.md)
 - **Follow a ticket** · [Concepts](concepts.md) · [Board](board.md) · [Teams](team.md) · [Writing tickets](tickets.md) · [One ticket](one-ticket.md)
-- **Configure checks** · [Recipe](recipe.md) · [Plugins](plugins/) · [Checks and spend](checks-and-spend.md) · [Acceptance](acceptance.md) · [Seeds](seeds.md)
+- **Configure checks** · [Recipe](recipe.md) · [Plugins](plugins/index.md) · [Checks and spend](checks-and-spend.md) · [Acceptance](acceptance.md) · [Seeds](seeds.md)
 - **Operate** · [CLI](cli.md) · [Operating guide](operating.md) · [When it fails](when-it-fails.md) · [Upgrade to 0.16](upgrading-to-0.16.md) · [Upgrade to 0.17](upgrading-to-0.17.md)
 - **Contribute** · [Getting started](../CONTRIBUTING.md) · [Reference](reference.md) · [Events](events.json) · [Translation guide](zh/README.md)
 
