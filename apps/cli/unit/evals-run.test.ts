@@ -102,6 +102,12 @@ interface Setup {
   writeFails?: (path: string) => string | null
   signal?: AbortSignal
   uncommitted?: string[]
+  headFails?: string
+  /** Paths that already exist, for the repository's `results/`. */
+  exists?: string[]
+  /** What `results/` holds. */
+  results?: { name: string; text: string }[]
+  resultsFails?: string
 }
 
 const fakeBrowser: Browser = { useCase: () => Effect.die('no page is opened by this eval') }
@@ -112,6 +118,7 @@ function setup(o: Setup = {}) {
   const asked: Ask[] = []
   const counts = new Map<string, number>()
   const launched = { n: 0 }
+  const s = { cwds: [] as string[] }
   const model: Model = {
     ask: (q) => {
       const id = q.prompt.slice(2)
@@ -139,8 +146,14 @@ function setup(o: Setup = {}) {
     signal: o.signal ?? controller.signal,
     real: {
       now: o.now ?? (() => new Date('2026-12-29T09:05:00Z')),
-      commit: () => Effect.succeed('abc1234'),
-      uncommitted: () => Effect.succeed(o.uncommitted ?? []),
+      head: (cwd) => {
+        s.cwds.push(cwd)
+        return o.headFails === undefined ? Effect.succeed('abc123456') : Effect.fail(new Error(o.headFails))
+      },
+      dirty: (cwd) => {
+        s.cwds.push(cwd)
+        return Effect.succeed(o.uncommitted ?? [])
+      },
       evalsDir: '/e',
       home: '/h',
       userHome: '/u',
@@ -152,11 +165,20 @@ function setup(o: Setup = {}) {
           const why = o.writeFails?.(p) ?? null
           return why === null ? Effect.sync(() => void files.set(p, t)) : Effect.fail(new Error(why))
         },
+        writeNew: (p, t) => {
+          const why = o.writeFails?.(p) ?? null
+          if (why !== null) return Effect.fail(new Error(why))
+          if (files.has(p) || (o.exists ?? []).includes(p)) return Effect.fail(new Error('EEXIST'))
+          return Effect.sync(() => void files.set(p, t))
+        },
+        exists: (p) => Effect.succeed((o.exists ?? []).includes(p) || files.has(p)),
+        results: () =>
+          o.resultsFails === undefined ? Effect.succeed(o.results ?? []) : Effect.fail(new Error(o.resultsFails)),
       },
       makeModel: () => Effect.succeed(model),
     },
   }
-  return { d, out, files, asked, launched, controller }
+  return { d, out, files, asked, launched, controller, cwds: s.cwds }
 }
 
 const main = (args: string[], d: EvalsDeps) => Effect.runPromise(evalsMain(args, d))
@@ -325,7 +347,7 @@ describe('what is written', () => {
       live: null,
       against: null,
       advice: null,
-      commit: 'abc1234',
+      commit: 'abc123456',
       uncommittedChanges: [' M evals/layout/entry.ts'],
       grader: { kind: 'code', version: 1 },
       prompt: {

@@ -45,6 +45,7 @@ const result = (over: Partial<RunResult> = {}): RunResult => ({
   },
   agent: 'claude-code',
   model: 'claude-prod-1',
+  productionModel: 'claude-prod-1',
   cases: [kase('align/a', [run(), run(), run()], true), kase('align/b', [run(), wrongRun(), wrongRun()], false)],
   notRun: [],
   ended: 'finished',

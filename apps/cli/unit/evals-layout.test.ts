@@ -196,13 +196,16 @@ const setup = (over: Setup = {}) => {
     signal: controller.signal,
     real: {
       now: () => new Date('2026-12-29T09:05:00Z'),
-      commit: () => Effect.succeed('abc1234'),
+      head: () => Effect.succeed('abc123456'),
       evalsDir: '/e',
       home: '/h',
       userHome: '/u',
-      uncommitted: () => Effect.succeed([]),
+      dirty: () => Effect.succeed([]),
       fs: {
         files: () => Effect.succeed([]),
+        writeNew: (p: string, t: string): Effect.Effect<void, Error> => Effect.sync(() => void files.set(p, t)),
+        exists: () => Effect.succeed(false),
+        results: () => Effect.succeed([]),
         mkdirp: () => Effect.void,
         mkdirNew: over.mkdirNew ?? (() => Effect.void),
         write: (p: string, t: string): Effect.Effect<void, Error> => Effect.sync(() => void files.set(p, t)),
