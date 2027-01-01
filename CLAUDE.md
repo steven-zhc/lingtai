@@ -442,6 +442,8 @@ hid every package after it (#222). `HOME=/nonexistent pnpm test` is green, and
 that is the claim rather than a habit — run it that way when you have touched
 what a test reaches for.
 
+**An agent whose change turns `evals/unit/live.test.ts` red runs `pnpm evals <eval> --adopt none`, which is free, and says so in its PR** (ADR 0133 §7); adopting a run is a person's decision.
+
 **Since #365, `.github/workflows/check.yml` is the second witness for a PR the
 conductor's own `build:` gate never covers** — one a person or a Claude session
 opens directly, as #364 was. It runs `pnpm typecheck` and

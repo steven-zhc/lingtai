@@ -6,7 +6,7 @@ import { type Comparison, type Listed, type Overall, type Was, compare, decide }
 
 import type { CaseRecord, Earlier, RunResult } from './store.ts'
 
-const ADVICE_WORD = { adopt: '建议采用', keep: '不建议采用', unknown: '没法判断' } as const
+export const ADVICE_WORD = { adopt: '建议采用', keep: '不建议采用', unknown: '没法判断' } as const
 const sum = (ns: readonly number[]) => ns.reduce((a, b) => a + b, 0)
 const unique = (xs: readonly string[]) => [...new Set(xs)]
 const usd = (n: number) => `$${n.toFixed(4)}`
@@ -254,7 +254,7 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
     // The rule is code's and is worked out again from the result; the agent's words follow it.
     const decision = decide(r, ctx.was ?? { tag: 'none' }, compared)
     if (decision.recommend === 'keep') lines.push(`**规则：** ${decision.rule}。`, '')
-    lines.push(advice.reason, '')
+    lines.push(advice.reason, '', `\`pnpm evals ${r.eval} --adopt ${r.run}\``, '')
   }
 
   // A full run's heading is its own (until #2016), so what could not be compared is said here, with the baseline named.

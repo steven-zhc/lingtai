@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Case, Read } from '../src/evals/cases.ts'
 import { type EvalsDeps, type Loaded, evalsMain } from '../src/evals/run.ts'
-import { type RunResult, hashOf } from '../src/evals/store.ts'
+import { type RunResult, hashOf, promptHashOf } from '../src/evals/store.ts'
 
 type AnyCase = Case<unknown, unknown>
 type Input = { id: string; twice?: boolean }
@@ -114,6 +114,10 @@ interface Setup {
   /** The results of the runs under `LINGTAI_HOME`, as `<run>.json`. */
   homeRuns?: { name: string; text: string }[]
   homeRunsFail?: string
+  /** Whether the history of `live.json` once named the run asked about. */
+  everNamed?: boolean
+  commitFails?: string
+  commitNothing?: boolean
   /** What the summary agent answers to its nth call; absent, it advises adopting. */
   summary?: (n: number) => ModelAnswer
   /** The summary's model cannot be started. */
@@ -138,7 +142,7 @@ function setup(o: Setup = {}) {
   const summaryAsked: SummaryAsk[] = []
   const counts = new Map<string, number>()
   const launched = { n: 0 }
-  const s = { cwds: [] as string[] }
+  const s = { cwds: [] as string[], commits: [] as { evalName: string; subject: string }[] }
   const model: Model = {
     ask: (q) => {
       const id = q.prompt.slice(2)
@@ -176,10 +180,20 @@ function setup(o: Setup = {}) {
       },
       liveAtHead: () =>
         o.liveFails === undefined ? Effect.succeed(o.live ?? null) : Effect.fail(new Error(o.liveFails)),
+      liveEverNamed: () => Effect.succeed(o.everNamed ?? false),
+      // The write or the removal is the commit's own step, as in the real one, which does it under its lock.
+      commitAdoption: (_cwd, evalName, subject, apply) =>
+        Effect.gen(function* () {
+          yield* apply
+          s.commits.push({ evalName, subject })
+          if (o.commitFails !== undefined) return yield* Effect.fail(new Error(o.commitFails))
+          return o.commitNothing === true ? ('nothing' as const) : ('committed' as const)
+        }),
       evalsDir: '/e',
       home: '/h',
       userHome: '/u',
       fs: {
+        remove: (p) => Effect.sync(() => void files.delete(p)),
         runs: () =>
           o.homeRunsFail === undefined ? Effect.succeed(o.homeRuns ?? []) : Effect.fail(new Error(o.homeRunsFail)),
         mkdirp: () => Effect.void,
@@ -218,7 +232,7 @@ function setup(o: Setup = {}) {
             }),
     },
   }
-  return { d, out, files, asked, summaryAsked, launched, controller, cwds: s.cwds }
+  return { d, out, files, asked, summaryAsked, launched, controller, cwds: s.cwds, commits: s.commits }
 }
 
 const main = (args: string[], d: EvalsDeps) => Effect.runPromise(evalsMain(args, d))
@@ -1175,5 +1189,172 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     expect(s.summaryAsked).toHaveLength(0)
     const saved = JSON.parse(s.files.get(`${RUN}/result.json`)!) as RunResult
     expect(saved.advice).toBeNull()
+  })
+})
+
+describe('--adopt (#2017)', () => {
+  const RUN_A = '2027-01-05-0930'
+  const present = { promptHash: promptHashOf(ev.prompt), model: 'claude-prod-1' }
+  const saved = (over: Record<string, unknown> = {}) => ({
+    name: `${(over.run as string | undefined) ?? RUN_A}.json`,
+    text: JSON.stringify({
+      format: 2,
+      run: RUN_A,
+      eval: 'layout',
+      kind: 'full',
+      ended: 'finished',
+      model: present.model,
+      prompt: { hash: present.promptHash },
+      grader: { kind: 'code', version: 1 },
+      cases: [],
+      commit: 'abc123456',
+      live: null,
+      advice: { reason: 'all right', recommend: 'adopt', model: null, costUsd: 0 },
+      ...over,
+    }),
+  })
+  const liveText = JSON.stringify({ commit: 'c1', model: present.model, run: '2027-01-01-0900' })
+
+  it('writes live.json from the result and commits it, naming no path', async () => {
+    const s = setup({ results: [saved()] })
+    expect(await main(['layout', '--adopt', RUN_A], s.d)).toBe(0)
+    expect(JSON.parse(s.files.get('/e/layout/live.json')!)).toEqual({
+      commit: 'abc123456',
+      model: 'claude-prod-1',
+      run: RUN_A,
+    })
+    expect(Object.keys(JSON.parse(s.files.get('/e/layout/live.json')!) as object)).toEqual(['commit', 'model', 'run'])
+    expect(s.commits).toEqual([{ evalName: 'layout', subject: `evals(layout): adopt ${RUN_A}` }])
+    expect(s.out.join('\n')).toContain('建议采用')
+  })
+
+  it('takes the latest finished full run where none is named, and a bare --adopt before a name works', async () => {
+    const s = setup({
+      results: [saved({ run: '2027-01-04-0900' }), saved(), saved({ run: '2027-01-06-0900', ended: 'interrupted' })],
+    })
+    expect(await main(['--adopt', 'layout'], s.d)).toBe(0)
+    expect(s.commits[0]!.subject).toBe(`evals(layout): adopt ${RUN_A}`)
+  })
+
+  it('says the run has no advice where it was saved before there was one', async () => {
+    const s = setup({ results: [saved({ advice: null })] })
+    expect(await main(['layout', '--adopt'], s.d)).toBe(0)
+    expect(s.out.join('\n')).toContain('has no advice')
+  })
+
+  it('adopts a result that has no advice property at all, and says so', async () => {
+    const s = setup({ results: [saved({ advice: undefined })] })
+    expect(await main(['layout', '--adopt'], s.d)).toBe(0)
+    expect(s.out.join('\n')).toContain('has no advice')
+    expect(s.files.has('/e/layout/live.json')).toBe(true)
+  })
+
+  it('refuses uncommitted changes before anything is read or written', async () => {
+    const s = setup({ results: [saved()], uncommitted: [' M code.ts'] })
+    expect(await main(['layout', '--adopt'], s.d)).toBe(1)
+    expect(s.out.join('\n')).toContain('code.ts')
+    expect(s.files.size).toBe(0)
+    expect(s.commits).toEqual([])
+    const n = setup({ uncommitted: [' M code.ts'] })
+    expect(await main(['layout', '--adopt', 'none'], n.d)).toBe(1)
+    expect(n.commits).toEqual([])
+  })
+
+  it('refuses a scenario, a part, an unfinished run, a result only on this machine and one that is not there', async () => {
+    const s = setup({ results: [saved({ kind: 'part' })] })
+    expect(await main(['layout/align', '--adopt'], s.d)).toBe(2)
+    expect(await main(['layout', '--adopt', RUN_A], s.d)).toBe(1)
+    expect(s.out.join('\n')).toContain('part run')
+    const u = setup({ results: [saved({ ended: 'interrupted' })] })
+    expect(await main(['layout', '--adopt', RUN_A], u.d)).toBe(1)
+    expect(u.out.join('\n')).toContain('did not finish')
+    const h = setup({ homeRuns: [saved()] })
+    expect(await main(['layout', '--adopt', RUN_A], h.d)).toBe(1)
+    expect(h.out.join('\n')).toContain('这台机器上')
+    const m = setup()
+    expect(await main(['layout', '--adopt', RUN_A], m.d)).toBe(1)
+    expect(m.out.join('\n')).toContain('没有')
+    expect(await main(['layout', '--adopt'], m.d)).toBe(1)
+    expect(m.out.join('\n')).toContain('--full')
+  })
+
+  it('refuses a result that will not read, naming it', async () => {
+    const s = setup({ results: [saved(), { name: '2027-01-09-0900.json', text: '{' }] })
+    expect(await main(['layout', '--adopt'], s.d)).toBe(1)
+    expect(s.out.join('\n')).toContain('2027-01-09-0900.json')
+  })
+
+  it('refuses a changed prompt and a model changed and not committed', async () => {
+    const p = setup({ results: [saved({ prompt: { hash: 'old' } })] })
+    expect(await main(['layout', '--adopt'], p.d)).toBe(1)
+    expect(p.out.join('\n')).toContain('prompt')
+    const m = setup({ results: [saved({ model: 'claude-other' })] })
+    expect(await main(['layout', '--adopt'], m.d)).toBe(1)
+    expect(m.out.join('\n')).toContain('change production first')
+    expect(m.files.size).toBe(0)
+  })
+
+  it('goes back to a run adopted before only where the history names it', async () => {
+    const results = [saved({ live: { commit: 'z', model: 'claude-prod-1', run: '2026-12-01-0900' } })]
+    const no = setup({ results, live: liveText, everNamed: false })
+    expect(await main(['layout', '--adopt', RUN_A], no.d)).toBe(1)
+    expect(no.files.size).toBe(0)
+    const yes = setup({ results, live: liveText, everNamed: true })
+    expect(await main(['layout', '--adopt', RUN_A], yes.d)).toBe(0)
+  })
+
+  it('checks HEAD again inside the lock: a run validated against no live.json is refused once another names A', async () => {
+    const RUN_B = '2027-01-06-0900'
+    const s = setup({ results: [saved(), saved({ run: RUN_B })] })
+    let reads = 0
+    // The first read (before the lock) sees no live.json; by the time the lock is held, A has been adopted.
+    s.d.real!.liveAtHead = () =>
+      Effect.sync(() =>
+        reads++ === 0 ? null : JSON.stringify({ commit: 'abc123456', model: present.model, run: RUN_A }),
+      )
+    expect(await main(['layout', '--adopt', RUN_B], s.d)).toBe(1)
+    expect(s.files.has('/e/layout/live.json')).toBe(false)
+    expect(s.out.join('\n')).toContain('another live.json')
+  })
+
+  it('adopts the run in use again, and exits 0 on nothing to commit', async () => {
+    const s = setup({
+      results: [saved()],
+      live: JSON.stringify({ commit: 'abc123456', model: present.model, run: RUN_A }),
+      commitNothing: true,
+    })
+    expect(await main(['layout', '--adopt', RUN_A], s.d)).toBe(0)
+    expect(s.out.join('\n')).toContain('Nothing to commit')
+  })
+
+  it('replaces an unreadable live.json only for a run made beside that same file', async () => {
+    const text = '{not json'
+    const h = hashOf(text)
+    const same = setup({ results: [saved({ live: { unreadable: h } })], live: text })
+    expect(await main(['layout', '--adopt', RUN_A], same.d)).toBe(0)
+    const other = setup({ results: [saved({ live: null })], live: text })
+    expect(await main(['layout', '--adopt', RUN_A], other.d)).toBe(1)
+    expect(other.out.join('\n')).toContain('cannot be read')
+    const failed = setup({ results: [saved({ live: { unreadable: null } })], liveFails: 'git broke' })
+    expect(await main(['layout', '--adopt', RUN_A], failed.d)).toBe(1)
+  })
+
+  it('leaves the written file where it is when the commit fails, prints git, and a rerun commits again', async () => {
+    const s = setup({ results: [saved()], commitFails: 'hook said no' })
+    expect(await main(['layout', '--adopt'], s.d)).toBe(1)
+    expect(s.out.join('\n')).toContain('hook said no')
+    expect(s.files.has('/e/layout/live.json')).toBe(true)
+    expect(await main(['layout', '--adopt'], s.d)).toBe(1)
+    expect(s.commits).toHaveLength(2)
+    expect(s.commits[1]).toEqual(s.commits[0])
+  })
+
+  it('--adopt none removes live.json and commits that, refusing --full with it', async () => {
+    const s = setup()
+    s.files.set('/e/layout/live.json', liveText)
+    expect(await main(['layout', '--adopt', 'none'], s.d)).toBe(0)
+    expect(s.files.has('/e/layout/live.json')).toBe(false)
+    expect(s.commits).toEqual([{ evalName: 'layout', subject: 'evals(layout): adopt none' }])
+    expect(await main(['layout', '--adopt', '--full'], s.d)).toBe(2)
   })
 })

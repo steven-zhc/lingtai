@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  type AdoptResult,
   type CaseLike,
+  type LiveRead,
   RULES,
   type RunLike,
   type Was,
+  adoptRefusal,
   caseRight,
   compare,
   decide,
   incomparable,
   listOf,
+  liveMismatch,
   needsConfirming,
+  needsHistory,
 } from '../adopt.ts'
 
 describe('the rule of three runs and three more (ADR 0133 §7)', () => {
@@ -383,5 +388,87 @@ describe('what code says of a full run: the six rows of ADR 0133 §7 (#2016)', (
 
   it('has its numbers in RULES', () => {
     expect(RULES).toMatchObject({ sharedAtLeast: 80, fewerRunsAtLeast: 3, fewerShareAtLeast: 5 })
+  })
+})
+
+describe('what --adopt refuses, and what the live.json test says (#2017)', () => {
+  const present = { promptHash: 'p1', model: 'm1' }
+  const result = (over: Partial<AdoptResult> = {}): AdoptResult => ({
+    run: '2027-01-05-0930',
+    kind: 'full',
+    ended: 'finished',
+    model: 'm1',
+    prompt: { hash: 'p1' },
+    live: null,
+    ...over,
+  })
+  const none: LiveRead = { tag: 'none' }
+  const liveOf = (run: string): LiveRead => ({ tag: 'live', live: { commit: 'c1', model: 'm1', run } })
+
+  it('adopts the first run, made beside no live.json', () => {
+    expect(adoptRefusal(result(), present, none, false)).toBeNull()
+  })
+
+  it('refuses a part, an unfinished run, a changed prompt and another model', () => {
+    expect(adoptRefusal(result({ kind: 'part' }), present, none, false)).toMatch(/part/)
+    expect(adoptRefusal(result({ ended: 'interrupted' }), present, none, false)).toMatch(/did not finish/)
+    expect(adoptRefusal(result({ prompt: { hash: 'p0' } }), present, none, false)).toMatch(/prompt/)
+    expect(adoptRefusal(result({ model: 'm0' }), present, none, false)).toMatch(/change production first/)
+  })
+
+  it('refuses a run made beside none where there is a live.json, unless it was adopted before', () => {
+    const today = liveOf('2027-01-01-0900')
+    expect(adoptRefusal(result(), present, today, false)).toMatch(/another live.json/)
+    expect(adoptRefusal(result(), present, today, true)).toBeNull()
+  })
+
+  it('takes a run made beside the same live.json', () => {
+    const today = liveOf('2027-01-01-0900')
+    expect(adoptRefusal(result({ live: today.tag === 'live' ? today.live : null }), present, today, false)).toBeNull()
+    expect(needsHistory(result({ live: { commit: 'c2', model: 'm1', run: '2027-01-01-0900' } }), today)).toBe(true)
+  })
+
+  it('takes the run in use again without asking the history', () => {
+    expect(needsHistory(result(), liveOf('2027-01-05-0930'))).toBe(false)
+  })
+
+  it('does not call a run made beside a live.json the same as none', () => {
+    expect(adoptRefusal(result({ live: { commit: 'c1', model: 'm1', run: 'x' } }), present, none, false)).toMatch(
+      /another live.json/,
+    )
+  })
+
+  it('knows an unreadable file only by its hash, and never by a null one', () => {
+    const today: LiveRead = { tag: 'unreadable', hash: 'h1' }
+    expect(adoptRefusal(result({ live: { unreadable: 'h1' } }), present, today, false)).toBeNull()
+    expect(adoptRefusal(result({ live: { unreadable: 'h2' } }), present, today, false)).toMatch(/cannot be read/)
+    expect(adoptRefusal(result({ live: { unreadable: null } }), present, today, false)).toMatch(/cannot be read/)
+    expect(adoptRefusal(result({ live: { unreadable: null } }), present, today, true)).toBeNull()
+  })
+
+  describe('liveMismatch', () => {
+    const live = JSON.stringify({ commit: 'c1', model: 'm1', run: '2027-01-05-0930' })
+    const good = JSON.stringify({ kind: 'full', ended: 'finished', model: 'm1', prompt: { hash: 'p1' } })
+    const says = (msg: string | null) => {
+      expect(msg).not.toBeNull()
+      expect(msg).toContain('pnpm evals layout --adopt')
+      expect(msg).toContain('pnpm evals layout --adopt none')
+    }
+
+    it('passes with no live.json, and where all agree', () => {
+      expect(liveMismatch('layout', null, null, present)).toBeNull()
+      expect(liveMismatch('layout', live, good, present)).toBeNull()
+    })
+
+    it('fails on a changed prompt or form (one hash), a changed model, a missing or unfinished result', () => {
+      says(liveMismatch('layout', live, good, { ...present, promptHash: 'p2' }))
+      says(liveMismatch('layout', live, good, { ...present, model: 'm2' }))
+      says(liveMismatch('layout', live, null, present))
+      says(liveMismatch('layout', live, '{', present))
+      says(liveMismatch('layout', live, JSON.stringify({ ...JSON.parse(good), ended: 'interrupted' }), present))
+      says(liveMismatch('layout', live, JSON.stringify({ ...JSON.parse(good), kind: 'part' }), present))
+      says(liveMismatch('layout', live, JSON.stringify({ ...JSON.parse(good), model: 'm2' }), present))
+      says(liveMismatch('layout', '{"run":1}', good, present))
+    })
   })
 })

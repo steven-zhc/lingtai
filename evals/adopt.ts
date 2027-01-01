@@ -3,6 +3,10 @@
  * here is pure. Comparing two saved runs (#2015) is at the bottom.
  */
 
+import { createHash } from 'node:crypto'
+
+import type { JsonSchema } from '@lingtai/verify'
+
 export const RULES = {
   /** Each case runs three times. */
   runsPerCase: 3,
@@ -286,4 +290,149 @@ export function decide(now: RunLike, was: Was, compared: Compared): Decision {
     return { row: 4, recommend: 'keep', rule: '在共同的题上，有题变差，没有题变好' }
   }
   return { row: 6, recommend: null, rule: '代码没有发现一定不能采用的理由' }
+}
+
+/*
+ * What `--adopt` records and refuses (ADR 0133 §7, #2017), and what the unit test over every `live.json` checks. It is
+ * here because the test lives in this package and cannot import `apps/cli`; the runner imports these, so that both
+ * hash a prompt the same way.
+ */
+
+/** The first 12 hex digits of a SHA-256 over the JSON of `value`. */
+export const hashOf = (value: unknown): string =>
+  createHash('sha256')
+    .update(JSON.stringify(value) ?? 'null')
+    .digest('hex')
+    .slice(0, 12)
+
+/** The hash of a prompt: its samples' texts and its answer form. */
+export const promptHashOf = (prompt: { samples: readonly { text: string }[]; answerForm: JsonSchema }): string =>
+  hashOf([prompt.samples.map((s) => s.text), prompt.answerForm])
+
+/** `evals/<eval>/live.json`: the run in use. */
+export interface LiveRecord {
+  commit: string
+  model: string
+  run: string
+}
+
+export type LiveRead = { tag: 'none' } | { tag: 'live'; live: LiveRecord } | { tag: 'unreadable'; hash: string }
+
+/**
+ * `live.json` as a text: `text` is null where there is no such file, and a file that is not JSON or lacks a string
+ * `commit`, `model` or `run` is unreadable, with the hash of its text for a result to keep.
+ */
+export function readLive(text: string | null): LiveRead {
+  if (text === null) return { tag: 'none' }
+  try {
+    const v = JSON.parse(text) as Record<string, unknown> | null
+    if (
+      v !== null &&
+      typeof v === 'object' &&
+      [v.commit, v.model, v.run].every((x) => typeof x === 'string' && x !== '')
+    ) {
+      return { tag: 'live', live: { commit: v.commit as string, model: v.model as string, run: v.run as string } }
+    }
+  } catch {
+    // unreadable, below
+  }
+  return { tag: 'unreadable', hash: hashOf(text) }
+}
+
+/** What a person does about a `live.json` that does not match the code. */
+export const adoptWays = (name: string): string =>
+  `pnpm evals ${name} --full, then pnpm evals ${name} --adopt to adopt that run; or pnpm evals ${name} --adopt none to put the version in use unmeasured. Adopting a run is a person's decision`
+
+/** What the code has now: the hash of the loaded entry's prompt (its form is in it) and its model. */
+export interface Present {
+  promptHash: string
+  model: string
+}
+
+/** What `--adopt` reads of a result. */
+export interface AdoptResult {
+  run: string
+  kind: string
+  ended: string
+  model: string
+  prompt: { hash: string }
+  live?: { commit?: string; model: string; run: string } | { unreadable: string | null } | null
+}
+
+/** Whether a result was run beside the `live.json` there is today: the same file, or none where there is none. */
+export function ranBeside(result: AdoptResult, today: LiveRead): boolean {
+  const live = result.live ?? null
+  if (today.tag === 'none') return live === null
+  if (live === null) return false
+  if (today.tag === 'unreadable')
+    return 'unreadable' in live && live.unreadable !== null && live.unreadable === today.hash
+  return (
+    'run' in live && live.run === today.live.run && live.model === today.live.model && live.commit === today.live.commit
+  )
+}
+
+/** Whether `--adopt` must ask the history of `live.json` before it may go on: not the run in use, not run beside it. */
+export const needsHistory = (result: AdoptResult, today: LiveRead): boolean =>
+  !(today.tag === 'live' && today.live.run === result.run) && !ranBeside(result, today)
+
+/**
+ * Why a result may not be adopted, or null where it may. `adoptedBefore` is whether the history of `live.json` once
+ * named the run; it only matters where the result was not run beside today's file.
+ */
+export function adoptRefusal(
+  result: AdoptResult,
+  present: Present,
+  today: LiveRead,
+  adoptedBefore: boolean,
+): string | null {
+  if (result.kind !== 'full') return `${result.run} is a part run; only a full run is adopted`
+  if (result.ended !== 'finished') return `${result.run} did not finish; only a finished run is adopted`
+  if (result.prompt.hash !== present.promptHash) {
+    return `the prompt or its answer form has changed since ${result.run}, so that run is not what the code has`
+  }
+  if (result.model !== present.model) {
+    return `${result.run} ran on ${result.model} and production uses ${present.model}; change production first, and commit it`
+  }
+  if (needsHistory(result, today) && !adoptedBefore) {
+    return today.tag === 'unreadable'
+      ? `evals/*/live.json cannot be read, and ${result.run} was not run beside that same file nor adopted before; it is replaced only for a run that was`
+      : `${result.run} was run beside another live.json than the one in use, and was never adopted before`
+  }
+  return null
+}
+
+/**
+ * What the unit test says of one eval's `live.json` (ADR 0133 §7): null where the file and the code agree, and a
+ * message that ends in the two commands where they do not. No file is a pass.
+ */
+export function liveMismatch(
+  name: string,
+  liveText: string | null,
+  resultText: string | null,
+  present: Present,
+): string | null {
+  const read = readLive(liveText)
+  if (read.tag === 'none') return null
+  const fail = (why: string) => `evals/${name}/live.json: ${why}. Run ${adoptWays(name)}`
+  if (read.tag === 'unreadable') return fail('it cannot be read')
+  const live = read.live
+  if (live.model !== present.model) {
+    return fail(`it names ${live.model} and the entry's model is ${present.model}`)
+  }
+  if (resultText === null) return fail(`the result of ${live.run} is missing`)
+  let r: Partial<AdoptResult> | null
+  try {
+    r = JSON.parse(resultText) as Partial<AdoptResult> | null
+  } catch {
+    return fail(`the result of ${live.run} cannot be read`)
+  }
+  if (r === null || typeof r !== 'object') return fail(`the result of ${live.run} cannot be read`)
+  if (r.kind !== 'full') return fail(`${live.run} is not a full run`)
+  if (r.ended !== 'finished') return fail(`${live.run} did not finish`)
+  if (typeof r.prompt?.hash !== 'string' || r.prompt.hash !== present.promptHash) {
+    return fail(`the prompt or its answer form has changed since ${live.run}`)
+  }
+  if (r.model !== present.model)
+    return fail(`${live.run} ran on ${String(r.model)} and the entry's model is ${present.model}`)
+  return null
 }
