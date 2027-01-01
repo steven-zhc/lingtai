@@ -28,12 +28,14 @@ database:
   store: postgres
   # Prefer a direct or session URL. LISTEN/NOTIFY and migrations need one;
   # a transaction pooler alone does not work. If this URL is pooled, export
-  # LINGTAI_DIRECT_DATABASE_URL for the same database.
+  # LINGTAI_DIRECT_DATABASE_URL with the same hostname and database path;
+  # otherwise the waker falls back to the pooled URL.
   #
   # A LINGTAI_DATABASE_URL exported into a process wins, and decides postgres
   # for that process — which is what makes CI, launchd and a container work with
   # no file at all. Where that one is a pooler, export
-  # LINGTAI_DIRECT_DATABASE_URL beside it, on the same database; there is no key
+  # LINGTAI_DIRECT_DATABASE_URL beside it, with matching hostname and database
+  # path; there is no key
   # for it here.
   #
   # With `store: sqlite` there is no url: the log is ~/.lingtai/lingtai.db, and
@@ -152,8 +154,9 @@ limits:
 # Nothing here, on purpose. A test never reads this file: it is exactly the
 # operator's log and App. The integration half runs on a SQLite file of its own;
 # the few files on `@lingtai/event-store/test/postgres`'s ON_POSTGRES list need
-# LINGTAI_TEST_DATABASE_URL (and, behind a pooler, LINGTAI_TEST_DIRECT_DATABASE_URL)
-# exported into the shell that runs them — its own database, never this one's,
-# with a direct or session connection for migrations and LISTEN/NOTIFY — and
-# are skipped where it is not. A pooled test URL works only when paired with
-# LINGTAI_TEST_DIRECT_DATABASE_URL for the same database.
+# LINGTAI_TEST_DATABASE_URL exported into the shell that runs them — its own
+# database, never this one's — and are skipped where it is not. ADR 0115
+# requires a direct or session test URL. Current code accepts a pooled test URL
+# and can use LINGTAI_TEST_DIRECT_DATABASE_URL for session work only when its
+# hostname and database path match the main test URL; otherwise the waker
+# falls back to the pooled URL.

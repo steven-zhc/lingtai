@@ -45,10 +45,13 @@ in the source.
    acceptance script runs in, is [0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md)'s.
    Any other key is refused by name, and so is any
    `version` other than 2. `extends:` names a preset (`presets.ts`) that fills
-   whatever the file omits. The recipe has ten keys: nine visible stages and
-   the `proposed` router ([0103](0103-a-pass-is-ten-fixed-steps.md)). They are
+   whatever the file omits. The resolved steps map has ten keys in fixed engine
+   order: nine visible stages and the `proposed` router
+   ([0103](0103-a-pass-is-ten-fixed-steps.md)). They are
    `claim · admit · prepared · design · implement · build · review · proposed · merge · end`,
-   and the order in the file is the order of the attempt.
+   regardless of their order in the YAML file. Restart the daemon before adding
+   newly supported plugin syntax to a live recipe
+   ([the plugin body](../design/the-plugin-body.md)).
 
 3. **A step is a plain list of plugins, and the plugin is the key.** Each entry
    has exactly one plugin key (`run:`, `agent:`, `worktree:`, `queue:`,
@@ -60,7 +63,7 @@ in the source.
 
 4. **A step may be omitted from the file; the resolved recipe has all ten.** An
    absent step resolves to `[]`, and the board, `lingtai doctor` and
-   `lingtai add` show the resolved lists. An empty step is shown as skipped, never left
+   `lingtai add` draw all ten. An empty step is shown as skipped, never left
    out. Decided and not built: a recipe's `verify:` block puts acceptance's three
    plugins at `design`, `implement` and `build`, and the resolved recipe shows them
    as added by it ([0134](0134-cases-are-built-from-a-list-of-abilities.md) §3).

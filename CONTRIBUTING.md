@@ -10,7 +10,8 @@ Use the templates: a bug report or a feature request. Each asks for the
 **Problem** (the failure, not the area), the **Want** (what is true when it is
 done) and the **Watch out** (the trap), with Evidence and Done when if you have
 them. [The ticket procedure](.claude/skills/write-ticket/SKILL.md) explains
-the body, use cases and dependencies. A feature without use cases is `brief`.
+the body, use cases and dependencies. A feature without use cases defaults to
+`brief` unless a person applies an explicit label.
 
 Every issue from a template is held, so nothing is worked by an agent until a
 person has read it and lifted the hold.

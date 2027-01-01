@@ -92,8 +92,8 @@ budget.
     off the stream via `RunRequest.traceTools`, redacted as the socket redacts)
     appear between them. The fixer writes under `fix:<round>`, a judge agent under
     `judge:<when>`. Only the conductor writes the `RUN_LOG_END` (`end`) line.
-11. **Landing normally deletes the log; owed publication can keep it.** The conductor decides in
-    the run's finalizer (`runLog.close(didLand ? "delete" : "keep")`).
+11. **Landing deletes the log unless publication is owed.** The conductor decides in
+    the run's finalizer (`runLog.close(didLand && !keptOwed ? "delete" : "keep")`).
     `reconcile`'s `findOrphanLogs` removes logs whose work item has landed and
     reports, never removes, a log with no `RunStarted` behind it, and the same
     for a worktree. **It reports each one once**: a restart that finds an orphan

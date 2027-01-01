@@ -52,8 +52,9 @@ Node 26 or later, pnpm 11.9.0.
   `lingtai projection rebuild <name>` when no daemon holds the lock, never by hand.
 - Import another workspace package through a path its `package.json` exports. An
   exception says why in a comment, as `apps/cli/src/notify.ts` does.
-- A variable Lingtai reads for itself begins with `LINGTAI_`. A managed project's own
-  variables keep their names. There is no env file for Lingtai's machine configuration.
+- Lingtai's machine configuration comes from `~/.lingtai/config.yml` and exported
+  `LINGTAI_*` variables, which override it. There is no env file for it. A
+  managed project's own variables keep their names.
 - A test that touches a database, a process, the network, the real clock or any
   filesystem path except reading this checkout's own files goes in `integration/`;
   any other goes in `unit/`. Temporary directories and the real `HOME` count as

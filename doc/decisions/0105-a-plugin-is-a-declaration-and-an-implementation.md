@@ -55,8 +55,12 @@ event should carry, and the log is replayed on every projection rebuild.
    [0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) adds two,
    `acceptance` at `implement` (an agent writes cases from the ticket beside the
    implementer) and `verify` at `build` (runs those cases in a declared
-   environment). The project's recipe decides whether they run. [0134](0134-cases-are-built-from-a-list-of-abilities.md)
-   proposes `claims` at `design` (the ticket's claims and how to check them).
+   environment). Today they can be written explicitly in step lists, with
+   `verify:` required for acceptance and a declared environment required for
+   verify. [0134](0134-cases-are-built-from-a-list-of-abilities.md) plans a
+   third plugin, `claims` at `design` (the ticket's claims and how to check
+   them). Its planned `verify:` block puts all three in place and refuses
+   explicit step entries for them. That placement rule is not built yet.
 
    [doc/plugins/index.md](../plugins/index.md) has a page per plugin, and
    `packages/recipe/unit/plugin-pages.test.ts` fails when that table and `at`

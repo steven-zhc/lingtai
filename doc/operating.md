@@ -46,7 +46,7 @@ Everything lives under `LINGTAI_HOME`, which defaults to `~/.lingtai`:
 | `repos/<project>.git` | Persistent | Expensive. The first clone is a network round trip; after that every run is a `fetch`. This is why cutting a worktree took 1.7s in [experiment 005](experiments/005-rung-1-reaches-a-real-repository.md). |
 | `worktrees/<project>/<runId>` | One run | Cheap. Cut from the mirror, removed when the run ends — and removed *before* the integrator runs, because a worktree holding `agent/<n>` checked out stops git updating that ref. |
 | `runs/<runId>/settings.json` | One run | **Outside the worktree, deliberately.** An agent that can edit its own hook configuration has no hook configuration. |
-| `runs/<project>/<runId>.log` | While it is owed | What `lingtai attach` and the task page's *run log* tail. **A trace, never a record**: it asks the daemon and the database nothing, so it answers on a stopped system — and a run that landed has no log, because [0034](decisions-archive/0034-the-run-log.md) keeps only the ones still owed an explanation. |
+| `runs/<project>/<runId>.log` | While it is owed | What `lingtai attach` and the task page's *run log* tail. **A trace, never a record**: it asks the daemon and the database nothing, so it answers on a stopped system. A landed run normally deletes its log; owed publication can keep it (`didLand && !keptOwed` in `packages/conductor/src/conduct.ts`). |
 | `locks/` | While held | One file per lock — the conductor's, the board's, a merge lane's, a decision's. **Not anything in Postgres** ([0052](decisions-archive/0052-the-lock-is-sqlite-on-a-file.md)): each person runs their own Lingtai against their own log, so a lock scoped to one database would have answered `ok` while the real competitor was on somebody else's laptop. |
 | `$TMPDIR/lingtai/*.sock` | One run | The hook's socket. In `$TMPDIR` rather than under `LINGTAI_HOME` because a unix socket path has a hard 104-byte limit and a home directory plus a run id exceeds it — see [ADR 0011](decisions-archive/0011-hook-latency-is-runtime-startup.md). |
 
@@ -842,10 +842,12 @@ Onboarding is done. How you actually run work is next.
 ### PR checks
 
 The [check workflow](../.github/workflows/check.yml) runs format, lint,
-typecheck and unit tests. The [integration workflow](../.github/workflows/integration.yml)
-runs SQLite and Postgres legs on PRs into `main` and pushes to `main`.
-The live project's `pr.ci.required` in its recipe determines which checks a
-Lingtai PR waits on; the repository's `.lingtai/config.yaml` is not that recipe.
+typecheck and unit tests. A PR into `main` runs `check`, `integration (sqlite)`
+and `integration (postgres)`; the [integration workflow](../.github/workflows/integration.yml)
+also runs on pushes to `main` and reports failures there. The live project's
+`pr.ci.required` in its recipe decides which checks Lingtai waits on; the
+repository's `.lingtai/config.yaml` is not that recipe. A direct push to the
+personal branch creates no PR check, so it cannot require a PR check to land.
 
 Two things have to exist before anything runs, and both refuse loudly rather
 than degrading:
@@ -1332,8 +1334,9 @@ pnpm lingtai board status --json   # the same three facts, for a script
 browser alone, which is what the supervisor's job passes. `--port <n>` serves
 this one run somewhere else.
 
-**The board gets `stop`, not `shutdown`.** `shutdown` means *finish the attempt in
-flight*, and waits as long as `runtime.limits.wall` — an hour here. A board has
+**The board gets `stop`, not `shutdown`.** `shutdown` drains all active attempts
+and in-flight PR work without a default drain timeout. One agent run has a
+`runtime.limits.run.wall` ceiling, two hours by default. A board has
 no attempt to finish, so a verb that waited for one would make you wait for
 nothing, or read as though the conductor were draining when it was not.
 `lingtai board shutdown` does not exist and says so by name.
@@ -2102,9 +2105,9 @@ Only `lingtai shutdown` appends and returns at once — a successful exit there
 means only that the request landed, never that the daemon is down.
 `lingtai service shutdown` is the one that waits: it queues for the conductor
 lock and does not unload the job until the drain finishes, so a successful
-exit there already means the daemon stopped — it is waiting on the attempt in
-flight, not hung, and that wait can run as long as `runtime.limits.wall` (an
-hour, here). Either way, confirm against the daemon itself, not the command.
+exit there already means the daemon stopped — it waits for active attempts and
+in-flight PR work, with no default drain timeout. Either way, confirm against
+the daemon itself, not the command.
 Poll `lingtai doctor`'s **daemon: liveness** row until it reads `not running`
 rather than `draining` or a beat within the last few seconds:
 

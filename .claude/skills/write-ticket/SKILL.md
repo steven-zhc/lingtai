@@ -15,13 +15,21 @@ and cite a GitHub issue as the durable reference.
   decisions into separate, checkable tickets. Name the reach of a broad mechanical
   change under *Watch out*.
 - Give the issue one kind label: `bug`, `tech-debt`, `feature` or `documentation`.
-  The resolved live recipe chooses kind priority and assignee rules. It can run
-  more than one attempt at once. Add `lingtai:hold` until an agent should take it.
+  The example recipe orders these as written: bugs before debt, features, then
+  documentation. Docs are product work, but must not jump ahead of bugs.
+  The live recipe's `source.kinds` sets the actual order and
+  `runtime.concurrency` sets the number of attempts. In team mode
+  `lingtai:pr-fix` ranks first. Within a kind, lower issue numbers run first.
+  Add `lingtai:hold` until an agent should take it. Where the live recipe uses
+  `take: mine`, assign the issue to its configured login.
 - Put dependencies in GitHub's native *blocked by*, not in the body. An open
   blocker holds the issue; a closed blocker does not. In team mode, a blocker
   from this repository can also release it once landed on the personal branch.
-  An unreadable list, an oversized list or a blocker in another repository
-  still holds. Null dependency data is unknown, not zero.
+  A higher-priority dependent can otherwise run before its prerequisite.
+  A known open blocker whose list cannot be read, a list longer than one page,
+  or a blocker in another repository still holds. Missing dependency summary
+  data does not hold the issue: add `lingtai:hold` by hand until the dependency
+  is readable. Null dependency data is unknown, not zero.
 
 The dependency API wants the blocker's numeric `.id`, not its issue number or
 GraphQL `node_id`. Use `-F` for an integer, then read the list back:
@@ -63,17 +71,21 @@ issues become `spec`. A person's label wins. Exhausted `brief` acceptance
 can land red, with *acceptance not passed* in the PR.
 
 Do not write `given:`/`do:`/`check:`/`look:` lines in the issue. At `implement`,
-the acceptance agent starts beside the implementer, derives cases from the
-ticket, and commits them after the implementer's last commit.
+when acceptance is configured and cases are absent, the agent starts beside
+the implementer and returns cases derived from the ticket. The action commits
+them after the implementer's last commit.
 
 ### Evidence and finish
 
 - Lead with the event seq, log excerpt or exact output. Explain why a failure
-  stayed hidden when that matters. Every statement about code cites a line read.
+  stayed hidden when that matters. Separate the opening from evidence with a
+  rule. Every statement about code cites a line read; quote a disputed comment
+  or document sentence as well.
 - `## Edges` names each applicable boundary and its rule: failed reads,
   restarts, concurrent attempts, pauses, drains, disconnections, retries, null
   values and costs to later tickets. Say when a case does not apply.
-- `## Out of scope` says what a reviewer must not hold this ticket to.
+- `## Out of scope` says what a reviewer must not hold this ticket to. File an
+  out-of-scope finding in the backlog instead of refusing the ticket for it.
 - `## Done when` uses checkboxes a person or a test can verify. Never ask for
   `pnpm test:integration`, `pnpm test:all` or `pnpm test:db` here.
 - `## Related` says what each related ticket decided, not only its number.

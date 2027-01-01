@@ -98,8 +98,9 @@ say what code it is running and who started it.
    every attempt in flight and in-flight PR work ([0122](0122-several-passes-share-one-conductor.md) §4; the agent, every step, the merge lane) and takes nothing
    new. An idle daemon wakes on the request itself rather than waiting for the
    five-minute sweep.
-   - **No default timeout.** A drain can last as long as the attempt ceiling the
-     recipe's `runtime.limits` allow, and the command prints that limit up front.
+   - **No default timeout.** A drain waits for all active attempts and in-flight
+     PR work. Each agent run has its own `runtime.limits.run.wall` ceiling; that
+     ceiling does not bound the whole drain.
    - `--timeout <duration>` gives up after that long. `--force` does not wait at
      all. Either one leaves the agent running on purpose, as an orphan for the next
      conductor to kill. The two flags cannot be combined.
