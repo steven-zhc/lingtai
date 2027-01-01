@@ -1,0 +1,15 @@
+# Lingtai
+
+> Lingtai schedules autonomous coding agents to work on tickets.
+
+## English
+
+- [Install](https://lingtai.hczhang.com/docs/install/): Use this page when you need to install Lingtai on a machine for the first time.
+- [Tutorial](https://lingtai.hczhang.com/docs/tutorial/): Use this page when you want to run a first task end to end and see a ticket worked by an agent.
+- [CLI](https://lingtai.hczhang.com/docs/cli/): Use this page when you need to look up a Lingtai command and its options.
+
+## 中文
+
+- [安装](https://lingtai.hczhang.com/zh/docs/install/): 需要在机器上首次安装灵台时，请查看这一页。
+- [教程](https://lingtai.hczhang.com/zh/docs/tutorial/): 想从头到尾跑通第一个任务、看智能体处理工单时，请查看这一页。
+- [命令行](https://lingtai.hczhang.com/zh/docs/cli/): 需要查询灵台的命令及其选项时，请查看这一页。
