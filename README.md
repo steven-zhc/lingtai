@@ -17,11 +17,10 @@ English · [中文](README.zh-CN.md)
 
 **Agents play. Lingtai conducts.**
 
-Lingtai assigns queued tickets to coding agents, each in its own worktree.
-Your recipe chooses the checks and reviews. A `brief` ticket can land even
-if acceptance hasn't passed. In a team project, changes land on your personal
-branch first. You submit them in a PR. The event log records results and
-spend in your configured store, SQLite or Postgres.
+Lingtai can put coding agents to work on several queued tickets at once,
+each in its own worktree. Before a change lands, Lingtai runs the checks
+and reviews your recipe specifies. You can check results and spend in the
+SQLite or Postgres event log.
 
 <a href="https://lingtai-img.hczhang.com/img/shot-board-full.png"><img src="https://lingtai-img.hczhang.com/img/shot-board.png" alt="The board — queued, running, waiting on you, landed" width="880"></a>
 *The board — queued, running, waiting on you, landed*
@@ -41,9 +40,10 @@ If your shell cannot find `lingtai`, add the directory the installer prints to y
 
 ## Before you run it
 
-- New projects default to sandboxing. If your machine cannot provide it, runs proceed unsandboxed unless you set `sandbox.required: true` in the recipe. Check with `lingtai doctor`.
-- A sandboxed agent can read its own token or login. Codex can also write its login file. Recipe `run:` commands run outside the sandbox. See [safety](https://lingtai.hczhang.com/docs/safety/).
-- You can set a [daily spend ceiling](https://lingtai.hczhang.com/docs/checks-and-spend/). Reaching it blocks new work. Runs in progress continue.
+- New projects default to sandboxing. If unsupported, runs proceed unsandboxed unless the recipe sets `sandbox.required: true`. Check with `lingtai doctor`.
+- Sandboxed agents can read their own token or login. Codex can also write its login file.
+- Recipe `run:` commands run outside the sandbox. See [safety](https://lingtai.hczhang.com/docs/safety/).
+- An optional [daily spend ceiling](https://lingtai.hczhang.com/docs/checks-and-spend/) blocks new work. Active runs continue.
 - [Report a vulnerability](SECURITY.md)
 
 ## Start
@@ -58,6 +58,9 @@ lingtai board                          # in a second terminal
 On GitHub, choose an unblocked issue with a kind your recipe takes, such as
 `feature`. Remove `lingtai:hold` when ready. Team projects default to issues
 assigned to you.
+
+A `brief` ticket can land even if acceptance hasn't passed. In a team project,
+changes land on your personal branch first. You submit them in a PR.
 
 The [tutorial](https://lingtai.hczhang.com/docs/tutorial/) walks you from installation to your first landed ticket.
 

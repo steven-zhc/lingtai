@@ -7,7 +7,8 @@ This repository also holds the operating guide, decisions and research.
 - **Follow a ticket** · [Concepts](concepts.md) · [Board](board.md) · [Teams](team.md) · [Writing tickets](tickets.md) · [One ticket](one-ticket.md)
 - **Configure checks** · [Recipe](recipe.md) · [Plugins](plugins/index.md) · [Checks and spend](checks-and-spend.md) · [Acceptance](acceptance.md) · [Seeds](seeds.md)
 - **Operate** · [CLI](cli.md) · [Operating guide](operating.md) · [When it fails](when-it-fails.md) · [Upgrade to 0.16](upgrading-to-0.16.md) · [Upgrade to 0.17](upgrading-to-0.17.md)
-- **Contribute** · [Getting started](../CONTRIBUTING.md) · [Reference](reference.md) · [Events](events.json) · [Translation guide](zh/README.md)
+- **Contribute** · [Getting started](../CONTRIBUTING.md) · [Writing a plugin](writing-a-plugin.md) · [Reference](reference.md) · [Events](events.json) · [Translation guide](zh/README.md)
+- **Diagrams** · [Architecture](architecture.html) · [The attempt](the-attempt.html)
 
 ## Decisions
 
@@ -58,7 +59,4 @@ Browse the [experiment records](experiments/), [sandbox experiment 017](mileston
 
 ## History
 
-These drawings and plans describe designs at the time they were written.
-
-- [Architecture](architecture.html) · [The pass](the-pass.html) · [The attempt](the-attempt.html)
-- [Design notes](design/) · [Milestone plans](milestone/) · [Roadmap](roadmap.md)
+- [1.0 design target](design/1.0.md) · [Design notes](design/) · [Milestone plans](milestone/) · [Roadmap](roadmap.md)
