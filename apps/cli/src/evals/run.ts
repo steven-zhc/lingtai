@@ -36,7 +36,7 @@ import { type Call, type Eval, Fault, type Grader, type Item } from '@lingtai/ev
 import { SUMMARY_MODEL, factsOf, readSummary, summaryAsk } from '@lingtai/evals/summary'
 import { type Browser, type Model, type ModelAnswer } from '@lingtai/verify'
 import { chromiumInstalled, chromiumRefusal, launchBrowser, loadPlaywright } from '@lingtai/verify/playwright'
-import { Effect, type Scope } from 'effect'
+import { Cause, Effect, type Scope } from 'effect'
 
 import { chatDir, prepare } from '../discuss.ts'
 import { type Spinner, oraSpinner } from '../steps.ts'
@@ -52,6 +52,16 @@ import {
   stop,
 } from './ask.ts'
 import { type Case, type Read, readCases } from './cases.ts'
+import {
+  type CasesFacts,
+  type InUseFacts,
+  type LastFacts,
+  type ListEntry,
+  type Measured,
+  hasProblem,
+  latestFull,
+  listLines,
+} from './list.ts'
 import { ADVICE_WORD, reportOf } from './report.ts'
 import {
   type CaseFile,
@@ -159,7 +169,7 @@ export interface EvalsDeps {
   signal: AbortSignal
   /** Whether Chromium is installed. Without it the command refuses: it never downloads one. */
   installed: () => Effect.Effect<boolean>
-  /** What a real run needs; absent, only `--dry` runs. */
+  /** What a real run needs, and what `--list` reads (git, `results/`); absent, only `--dry` runs. */
   real?: RealDeps
   /**
    * The moving line of a paid run's three waits (#2025). Absent, nothing moves and the plain lines are all there is;
@@ -337,11 +347,18 @@ export const FLAGS: readonly FlagRow[] = [
     excludes: ['--full', '--dry', '--against', '--model'],
     usage: '不调用模型：把这一次的结果记成在用的版本（写 evals/<eval>/live.json 并提交）；写 none 就删掉它',
   },
+  {
+    flag: '--list',
+    takes: null,
+    excludes: ['--full', '--dry', '--against', '--adopt', '--model'],
+    usage: '不调用模型，不开浏览器：每个 eval 测的是什么，在用的是哪一次，提示词或模型有没有变',
+  },
   { flag: '--model', takes: '<name>', excludes: ['--dry'], usage: '付费跑时换一个模型（名字要以 claude- 开头）' },
 ]
 
 export const USAGE = [
   '用法：pnpm evals [<eval>[/<场景>[/<题>]]] [flags]',
+  '  pnpm evals --list                列出所有的 eval：测什么，在用哪一次，有没有变',
   '  pnpm evals --dry                 检查所有的 eval',
   '  pnpm evals --dry layout/align    检查 layout 的 align 场景',
   '  pnpm evals layout                付费跑 layout 的所有普通题',
@@ -361,6 +378,7 @@ interface Parsed {
   against: string | undefined
   /** `true` where `--adopt` names no run. */
   adopt: string | true | undefined
+  list: boolean
   refused: string | null
 }
 
@@ -401,6 +419,7 @@ function parseArgs(args: readonly string[]): Parsed {
   const against = given.get('--against')
   return {
     adopt: given.get('--adopt'),
+    list: given.has('--list'),
     against: typeof against === 'string' ? against : undefined,
     names,
     dry: given.has('--dry'),
@@ -585,12 +604,134 @@ interface Job {
 /** How many cases are asked at once. */
 const CASES_AT_ONCE = 4
 
+/** One eval's block of `--list`: every failure is the block's own, so that one broken eval never hides the others. */
+const listOne = (name: string, cwd: string, real: RealDeps, deps: EvalsDeps): Effect.Effect<ListEntry> =>
+  Effect.gen(function* () {
+    const loaded = yield* (deps.load ?? ((n: string) => loadEval(deps.evalsDir, n)))(name).pipe(Effect.result)
+    if (loaded._tag === 'Failure') return { name, failure: loaded.failure.message }
+    const l = loaded.success
+    const head = yield* Effect.try({
+      try: () => ({
+        promptFile: l.ev.prompt.file,
+        promptFunction: l.ev.prompt.function,
+        promptHash: promptHashOf(l.ev.prompt),
+        model: l.ev.runtime.model,
+        agent: l.ev.runtime.agent,
+        grader: { kind: l.grader.kind, version: l.grader.version },
+      }),
+      catch: (e) => (e instanceof Error ? e.message : String(e)),
+    }).pipe(Effect.result)
+    if (head._tag === 'Failure') return { name, failure: head.failure }
+
+    // An error of the read is never printed: it may name a case, and a held-out case's name is `--dry`'s to say.
+    const read = yield* Effect.suspend(() =>
+      (deps.read ?? ((x: Loaded) => readCases(x.ev, join(deps.evalsDir, x.name, 'cases'))))(l),
+    ).pipe(
+      Effect.result,
+      Effect.map((r) => (r._tag === 'Success' ? r.success : null)),
+      Effect.catchCause(() => Effect.succeed(null)),
+    )
+    let cases: CasesFacts
+    if (read === null) cases = { tag: 'unreadable' }
+    else if (read.refused.length > 0) cases = { tag: 'refused', count: read.refused.length }
+    else {
+      const counts = new Map<string, number>()
+      for (const c of read.cases) counts.set(c.scenario, (counts.get(c.scenario) ?? 0) + 1)
+      cases = {
+        tag: 'ok',
+        scenarios: [...counts]
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([n, count]) => ({ name: n, count })),
+        heldOut: read.cases.filter((c) => c.heldOut).length,
+      }
+    }
+
+    const files = yield* real.fs.results(join(real.evalsDir, name, 'results')).pipe(Effect.result)
+    const byRun = new Map<string, RunResult>()
+    let leftOut = 0
+    if (files._tag === 'Success') {
+      for (const f of files.success) {
+        const got = readResult(f.text)
+        if ('refused' in got || !RUN_NAME.test(got.result.run) || !MODEL_NAME.test(got.result.model)) leftOut += 1
+        else byRun.set(got.result.run, got.result)
+      }
+    }
+    const measuredOf = (r: RunResult): Measured => ({ run: r.run, model: r.model, promptHash: r.prompt.hash })
+
+    const liveText = yield* real.liveAtHead(cwd, name).pipe(Effect.result)
+    const live = liveText._tag === 'Failure' ? null : readLive(liveText.success)
+    let inUse: InUseFacts
+    if (live === null) inUse = { tag: 'git' }
+    else if (live.tag === 'none') inUse = { tag: 'none' }
+    else if (live.tag === 'unreadable') inUse = { tag: 'unreadable' }
+    else if (!RUN_NAME.test(live.live.run) || !MODEL_NAME.test(live.live.model)) inUse = { tag: 'hidden' }
+    else if (files._tag === 'Failure') inUse = { tag: 'noResults', run: live.live.run }
+    else {
+      const r = byRun.get(live.live.run)
+      if (r === undefined) inUse = { tag: 'missing', run: live.live.run }
+      else if (r.kind !== 'full' || r.ended !== 'finished') inUse = { tag: 'notFull', run: live.live.run }
+      else inUse = { tag: 'run', measured: measuredOf(r), liveModel: live.live.model }
+    }
+
+    let last: LastFacts
+    if (files._tag === 'Failure') last = { tag: 'noResults' }
+    else {
+      const r = latestFull(byRun.values())
+      last =
+        r === undefined
+          ? { tag: 'none' }
+          : {
+              tag: 'run',
+              measured: measuredOf(r),
+              recommend: typeof r.advice?.recommend === 'string' ? r.advice.recommend : null,
+              right: r.cases.filter((c) => c.right === true).length,
+              total: r.cases.length,
+            }
+    }
+    return { name, ...head.success, cases, inUse, last, leftOut }
+  })
+
+/** `--list` (#2032): what each eval measures, which run is in use, and whether the prompt or model is different since. */
+function listMain(deps: EvalsDeps): Effect.Effect<number> {
+  return Effect.gen(function* () {
+    const real = deps.real
+    if (real === undefined) {
+      deps.out('--list 要有它的依赖（读 git 和 results/）')
+      return 1
+    }
+    const listed = yield* (deps.list ?? (() => listEvals(deps.evalsDir)))().pipe(Effect.result)
+    if (listed._tag === 'Failure') {
+      deps.out(listed.failure.message)
+      return 1
+    }
+    if (listed.success.length === 0) {
+      deps.out(`${deps.evalsDir} 里没有 eval（要有 <eval>/entry.ts）`)
+      return 1
+    }
+    const cwd = dirname(real.evalsDir)
+    const entries: ListEntry[] = []
+    for (const name of listed.success) {
+      // A defect thrown anywhere in one eval's facts (a result that reads but is malformed, say) is that block's own.
+      const entry = yield* listOne(name, cwd, real, deps).pipe(
+        Effect.catchCause((cause) =>
+          Effect.succeed<ListEntry>({ name, failure: Cause.pretty(cause).split('\n')[0] ?? '读不了' }),
+        ),
+      )
+      entries.push(entry)
+    }
+    for (const line of listLines(entries)) deps.out(line)
+    return entries.some(hasProblem) ? 1 : 0
+  })
+}
+
 /** The exit code: 0 where every case is right (`--dry`) or the run finished, whatever it found (the real run). */
 export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effect<number> {
   return Effect.gen(function* () {
     const progress = progressOf(deps)
     const parsed = parseArgs(args)
     if (parsed.refused !== null) return refuse(deps, parsed.refused)
+    if (parsed.list && parsed.names.length > 0) return refuse(deps, '--list 不要写名字')
+    if (parsed.list) return yield* listMain(deps)
     if (parsed.names.length === 0 && !parsed.dry) return refuse(deps, '没有写名字')
     if (parsed.model !== undefined && !MODEL_NAME.test(parsed.model)) {
       return refuse(deps, `--model 要写 claude- 开头的模型名，收到了 ${parsed.model}`)
@@ -962,16 +1103,11 @@ function adoptRun(evalName: string, which: string | true, real: RealDeps, deps: 
     }
     let result: RunResult | undefined
     if (which === true) {
-      const latest = [...all.values()]
-        .filter((r) => r.kind === 'full' && r.ended === 'finished')
-        .map((r) => r.run)
-        .sort()
-        .at(-1)
-      if (latest === undefined) {
+      result = latestFull(all.values())
+      if (result === undefined) {
         deps.out(`${evalName} 没有考完的整套结果；先跑 pnpm evals ${evalName} --full`)
         return 1
       }
-      result = all.get(latest)
     } else {
       result = all.get(which)
       if (result === undefined) {
