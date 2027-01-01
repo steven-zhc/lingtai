@@ -505,7 +505,7 @@ describe('what a document says it is', () => {
     const files = (await filesOf(decisions)).filter((file) => /^decisions\/\d{4}-/.test(file))
     const index = await readFile(path.join(docRoot, 'README.md'), 'utf8')
     const rows = [...index.matchAll(/^\| \[(\d{4})\]\((decisions\/[^)]+)\) \| ([^|]+) \| ([^|]+) \|$/gm)]
-    const listed = rows.map((row) => row[2])
+    const listed = rows.map((row) => row[2]!)
     const different =
       files.find((file) => !listed.includes(file)) ?? listed.find((file) => !files.includes(file)) ?? 'unknown ADR'
     const tableLine = index.slice(0, index.indexOf('| ADR |')).split('\n').length
