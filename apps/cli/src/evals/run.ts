@@ -258,7 +258,7 @@ export const USAGE = [
   '  pnpm evals --dry                 检查所有的 eval',
   '  pnpm evals --dry layout/align    检查 layout 的 align 场景',
   '  pnpm evals layout                付费跑 layout 的所有普通题',
-  '  pnpm evals layout --full         付费跑 layout 的全部 20 道题，存进 evals/layout/results/',
+  '  pnpm evals layout --full         付费跑 layout 的全部题目，存进 evals/layout/results/',
   '  pnpm evals layout --against <run>  不调用模型，把最新的结果和 <run> 比',
   '  pnpm evals layout --adopt [<run>]  采用这一次（不写就是最新考完的一次）；--adopt none 是不采用任何一次',
   '  pnpm evals layout/align          付费跑 layout 的 align 场景（也可以写到一道题）',
