@@ -1,8 +1,0 @@
-{
-  "step": "check: align left of the heading \"Totals\" and the button \"Close\"",
-  "expect": "fail",
-  "a": "heading \"Totals\"",
-  "b": "button \"Close\"",
-  "why": "the button starts 2 px right of the heading",
-  "heldOut": false
-}

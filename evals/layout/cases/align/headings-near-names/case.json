@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align left of the heading \"Queued\" and the logo"
+  },
+  "expected": {
+    "result": "fail",
+    "a": "heading \"Queued\"",
+    "b": "img \"Logo\""
+  },
+  "why": "the heading \"Queued\" starts 8 px right of the logo, while \"Queue\" starts at it",
+  "heldOut": false
+}

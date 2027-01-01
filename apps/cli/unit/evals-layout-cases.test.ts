@@ -1,6 +1,6 @@
 /**
  * The twenty layout cases in `evals/layout/cases` hold to the form (#1997): each `case.json` reads through
- * `readCases` (so its step goes through `parseStep`), the counts hold, and every page is self-contained.
+ * `readCases` (so its step goes through `parseStep`, and it is in its own scenario's folder), the counts hold, and every page is self-contained.
  * What no unit can say is whether a label is true as Chromium draws it: `--dry` in
  * `integration/evals-layout.test.ts` does, and the operator runs it before the first paid run.
  */
@@ -10,17 +10,26 @@ import { fileURLToPath } from 'node:url'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { readCases } from '../src/evals/layout.ts'
+import entry from '../../../evals/layout/entry.ts'
+import type { Expected } from '../../../evals/layout/grader.ts'
+import { readCases } from '../src/evals/cases.ts'
 
 const dir = fileURLToPath(new URL('../../../evals/layout/cases', import.meta.url))
-const { cases, refused } = await Effect.runPromise(readCases(dir))
+const read = await Effect.runPromise(readCases(entry, dir))
+const { refused } = read
+/** With what the eval itself does not keep: the place a page was modelled on. */
+const cases = read.cases.map((c) => ({
+  ...c,
+  ...(c.expected as Expected),
+  from: (JSON.parse(readFileSync(`${dir}/${c.name}/case.json`, 'utf8')) as { from?: string }).from,
+}))
 const page = (name: string): string => readFileSync(`${dir}/${name}/page.html`, 'utf8')
 
 /** The case form has no field for "hidden", so the pages whose element is hidden are listed here. */
 const HIDDEN: Record<string, string> = {
-  'hidden-element': '<button id="save" style="display:none">Save</button>',
+  'align/hidden-element': '<button id="save" style="display:none">Save</button>',
 }
-const MISSING = ['missing-element']
+const MISSING = ['align/missing-element']
 
 /**
  * What a page copied from a board component must still carry of it: the component's own classes, roles and nesting.
@@ -85,7 +94,7 @@ describe('evals/layout/cases', () => {
   })
 
   it('has nine to eleven faulty pages and six held out', () => {
-    const fails = cases.filter((c) => c.expect === 'fail').length
+    const fails = cases.filter((c) => c.result === 'fail').length
     expect(fails).toBeGreaterThanOrEqual(9)
     expect(fails).toBeLessThanOrEqual(11)
     expect(cases.filter((c) => c.heldOut)).toHaveLength(6)

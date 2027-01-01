@@ -1,8 +1,0 @@
-{
-  "step": "check: align left of the heading \"Board\" and the logo",
-  "expect": "fail",
-  "a": "heading \"Board\"",
-  "b": "img \"Logo\"",
-  "why": "the heading's box shares the logo's left edge, and its text is 24 px further in",
-  "heldOut": false
-}
