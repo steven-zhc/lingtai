@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align right of the heading \"Totals\" and the button \"Close\""
+  },
+  "expected": {
+    "result": "pass",
+    "a": "heading \"Totals\"",
+    "b": "button \"Close\""
+  },
+  "why": "the heading and the button both end at 220 px",
+  "heldOut": false
+}

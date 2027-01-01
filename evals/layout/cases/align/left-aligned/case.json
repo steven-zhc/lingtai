@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align left of the heading \"Board\" and the logo"
+  },
+  "expected": {
+    "result": "pass",
+    "a": "heading \"Board\"",
+    "b": "img \"Logo\""
+  },
+  "why": "the heading and the logo both start at 16 px",
+  "heldOut": false
+}

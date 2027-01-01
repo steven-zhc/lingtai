@@ -1,0 +1,13 @@
+{
+  "input": {
+    "step": "check: align left of the heading \"Board\" and the logo"
+  },
+  "expected": {
+    "result": "fail",
+    "a": "heading \"Board\"",
+    "b": null,
+    "absent": "img"
+  },
+  "why": "the page has no logo, so the step is red as not found",
+  "heldOut": false
+}
