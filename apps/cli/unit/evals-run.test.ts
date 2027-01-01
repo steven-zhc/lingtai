@@ -114,6 +114,19 @@ interface Setup {
   /** The results of the runs under `LINGTAI_HOME`, as `<run>.json`. */
   homeRuns?: { name: string; text: string }[]
   homeRunsFail?: string
+  /** What the summary agent answers to its nth call; absent, it advises adopting. */
+  summary?: (n: number) => ModelAnswer
+  /** The summary's model cannot be started. */
+  noSummaryModel?: boolean
+}
+
+/** What the summary agent was asked. */
+interface SummaryAsk {
+  prompt: string
+  schema: unknown
+  model: string
+  callId: string
+  misfit?: string
 }
 
 const fakeBrowser: Browser = { useCase: () => Effect.die('no page is opened by this eval') }
@@ -122,6 +135,7 @@ function setup(o: Setup = {}) {
   const out: string[] = []
   const files = new Map<string, string>()
   const asked: Ask[] = []
+  const summaryAsked: SummaryAsk[] = []
   const counts = new Map<string, number>()
   const launched = { n: 0 }
   const s = { cwds: [] as string[] }
@@ -186,9 +200,25 @@ function setup(o: Setup = {}) {
           o.resultsFails === undefined ? Effect.succeed(o.results ?? []) : Effect.fail(new Error(o.resultsFails)),
       },
       makeModel: () => Effect.succeed(model),
+      makeSummaryModel: () =>
+        o.noSummaryModel === true
+          ? Effect.fail({ message: 'cannot start the summary' })
+          : Effect.succeed<Model>({
+              ask: (q) => {
+                summaryAsked.push({
+                  prompt: q.prompt,
+                  schema: q.schema,
+                  model: q.model,
+                  callId: q.callId,
+                  ...(q.misfit === undefined ? {} : { misfit: q.misfit }),
+                })
+                const r = o.summary?.(summaryAsked.length) ?? ok({ reason: '都做对了。', recommend: 'adopt' }, 0.005)
+                return Effect.succeed(r)
+              },
+            }),
     },
   }
-  return { d, out, files, asked, launched, controller, cwds: s.cwds }
+  return { d, out, files, asked, summaryAsked, launched, controller, cwds: s.cwds }
 }
 
 const main = (args: string[], d: EvalsDeps) => Effect.runPromise(evalsMain(args, d))
@@ -635,8 +665,8 @@ describe('--full: every case, on committed code, saved in the repository', () =>
       uncommittedChanges: [],
       productionModel: 'claude-prod-1',
     })
-    expect(s.files.get(`${REPO}.md`)!.split('\n')[0]).toBe('# layout：达到标准')
-    expect(s.out).toEqual(['# layout：达到标准', 'evals/layout/results/2026-12-29-0905.md'])
+    expect(s.files.get(`${REPO}.md`)!.split('\n')[0]).toBe('# layout：建议采用')
+    expect(s.out).toEqual(['# layout：建议采用', 'evals/layout/results/2026-12-29-0905.md'])
     expect(s.cwds).toEqual(['/', '/'])
   })
 
@@ -687,7 +717,7 @@ describe('--full: every case, on committed code, saved in the repository', () =>
   it('prints the report and exits 1 where neither place can be written', async () => {
     const s = setup({ cases: all, writeFails: (p) => (p.endsWith('.json') || p.endsWith('.md') ? 'EROFS' : null) })
     expect(await main(['layout', '--full'], s.d)).toBe(1)
-    expect(s.out.join('\n')).toContain('# layout：达到标准')
+    expect(s.out.join('\n')).toContain('# layout：建议采用')
     expect(s.out.join('\n')).toContain('没有保存')
   })
 
@@ -729,7 +759,7 @@ describe('--full: every case, on committed code, saved in the repository', () =>
     const s = setup({ cases, model: (a) => ok(a.id === HELD ? 'no' : 'yes') })
     expect(await main(['layout', '--full'], s.d)).toBe(0)
     const md = s.files.get(`${REPO}.md`)!
-    expect(md.split('\n')[0]).toBe('# layout：没达到标准')
+    expect(md.split('\n')[0]).toBe('# layout：不建议采用')
     expect(md).toContain('heldOut 的题：1 道考了，做错 1 道（错在：answer）')
     expect(md).not.toContain('zz-held')
     expect(jsonOf(s.files).cases.map((c) => c.name)).toContain(HELD)
