@@ -78,8 +78,8 @@ them after the implementer's last commit.
 ### Evidence and finish
 
 - Lead with the event seq, log excerpt or exact output. Explain why a failure
-  stayed hidden when that matters. Separate the opening from evidence with a
-  rule. Every statement about code cites a line read; quote a disputed comment
+  stayed hidden when that matters. Put a `---` separator between the opening
+  and evidence. Every statement about code cites a line read; quote a disputed comment
   or document sentence as well.
 - `## Edges` names each applicable boundary and its rule: failed reads,
   restarts, concurrent attempts, pauses, drains, disconnections, retries, null
