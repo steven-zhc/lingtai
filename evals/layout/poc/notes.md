@@ -26,7 +26,7 @@ and in `apps/cli/integration/evals-flow.test.ts`.
 
 ## Not tried
 
-- A real model call, and so the summary agent's real prompt: whether Sonnet writes a reason worth reading is unknown.
+- The summary's second prompt on the real model. The first was tried once (2027-01-01-0341) and rewritten; see below.
 - `--full --model <other>`; the $5 cap with real prices; Ctrl+C by hand.
 - The whole integration suite. Only the two `evals-*` files were run.
 
@@ -76,7 +76,9 @@ and in `apps/cli/integration/evals-flow.test.ts`.
 
 19. A row for "asked again" was added to the comparison table: the design's text asks for it, the sample lacks it.
 20. Reports in rows 2 to 4 carry a line with the code's own judgement above the agent's reason.
-21. "Time" is the time spent waiting for the model.
+21. Time is two numbers, each labelled: how long the run took, and the waiting for the model summed over the runs of a
+    case. The comparison has the second.
+22. `--against` always calls the other run by its name, even where it is the one in use.
 
 ## Left out
 
@@ -86,14 +88,51 @@ and in `apps/cli/integration/evals-flow.test.ts`.
   that needs a page.
 - Gone: the `--held-out` flag, `prompt.snapshot.md`, and the old stop at one call over $0.30.
 
-## The first real run
+## The first real run, and what it changed
+
+`2027-01-01-0341`: 20 of 20, $0.095, adopted. The summary cost $0.058 and the exam $0.037.
+
+**Why the summary was dear.** One call to `claude-sonnet-5-6`, no thinking, no retry:
+
+| | Tokens | Price per million | Cost |
+|---|---|---|---|
+| Written to the cache, for an hour | 14,151 | $4 | $0.0566 |
+| Answer | 186 | $10 | $0.0019 |
+| Sent and not cached | 2 | $2 | $0.0000 |
+| Read from the cache | 0 | | |
+
+Our prompt was 1,313 characters of it, about 400 tokens. The rest was Claude Code's own: its system prompt, eight tools
+such as `Workflow` and `Skill`, and its list of skills. `createRuntime('claude-code', { tools: 'none' })` denies tools; it
+does not stop them being described. On a subscription's login the cache is written for an hour, at twice the price of
+input, and nothing read it again. The exam pays for the same 14,000 tokens, but writes them a few times and reads them for
+the rest.
+
+**What changed.** The summary has a launch of its own (`summaryRuntime` in `apps/cli/src/evals/run.ts`): `--tools ''`, a
+system prompt of one line, and `DISABLE_PROMPT_CACHING=1`. The exam is started as before, because it has to be started as
+production is. Through the real `claude` to a fake server on localhost, the whole request is now 4,400 characters with
+nothing in use and 7,200 with a comparison: about 1,600 to 2,600 tokens, $0.003 to $0.005. With the answer, **about
+$0.005 to $0.01 a summary**, a sixth to a tenth of what it was. What is sent is measured; the token count is worked out
+from the first call's characters per token, and no real call has been made.
+
+The summary's call is now kept as `summary-1.json` beside the exam's calls. It was not before: the numbers above come
+from Claude Code's own transcript.
+
+To try the summary alone, without an exam:
+
+    node evals/layout/poc/summary.ts evals/layout/results/2027-01-01-0341.json          # prints the prompt, free
+    node evals/layout/poc/summary.ts evals/layout/results/2027-01-01-0341.json --ask    # one real call, under $0.01
+
+That run has nothing in use and nothing wrong, so one sentence is the right answer. A second saved run after the first is
+the one it is compared with.
+
+## The commands of a real run
 
 From this worktree, everything committed. Estimates use the 2026-12-31-0247 run: 18 calls for $0.0090.
 
     pnpm evals layout --dry          # free, about 6 seconds
     pnpm evals layout/align          # about 39 Haiku calls, about $0.02
-    pnpm evals layout --full         # about 66 Haiku calls, about $0.03, and one Sonnet summary, perhaps $0.01–0.03
+    pnpm evals layout --full         # about 66 Haiku calls, about $0.03, and one Sonnet summary, about $0.005–0.01
     pnpm evals layout --adopt        # commits evals/layout/live.json and the run
 
-About $0.10 in all. The Sonnet figure is a guess; the cap is $5 a run. `layout/align` writes under the real
+About $0.07 in all; the cap is $5 a run. `layout/align` writes under the real
 `LINGTAI_HOME/evals/layout/`; `--full` writes into `evals/layout/results/`.

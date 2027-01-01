@@ -20,6 +20,8 @@ git clone --quiet "$from" "$to/repo"
   rsync -a --files-from=- "$from/" "$to/repo/"
 (cd "$from" && git ls-files --deleted) | (cd "$to/repo" && while read -r f; do rm -f "$f"; done)
 cd "$to/repo"
+# The story starts with nothing in use: what was adopted for real is left out of the copy.
+rm -f evals/layout/live.json evals/layout/results/*.json evals/layout/results/*.md
 git config user.name scripted && git config user.email scripted@example.invalid && git config commit.gpgsign false
 git add -A && { git diff --cached --quiet || git commit --quiet -m 'scratch: what was not committed'; }
 pnpm install --silent >/dev/null 2>&1

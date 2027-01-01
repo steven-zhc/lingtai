@@ -35,9 +35,9 @@ const slips = (
 
 const SUMMARIES = {
   explain:
-    '（这段理由是脚本写的）还没有在用的版本可比，所以要求一道都不错。`align/headings-near-names` 把 “Queue” 当成了 “Queued”，`align/missing-element` 在没有 logo 的页面上给了标题，都错在元素这一项。先让提示词说清楚名字要完全一样。',
+    '（这段理由是脚本写的）`align/headings-near-names` 把 “Queue” 当成了 “Queued”，`align/missing-element` 在没有 logo 的页面上给了标题，都错在元素。先让提示词说清楚名字要完全一样。',
   advise:
-    '（这段理由是脚本写的）名字相近的标题，和页面上没有的元素，在用的那版常常认错，这次都认对了。花费和时间差不多。`align/bar-middle` 有一遍说找不到 logo，再考三遍都对，算波动，可以留意。',
+    '（这段理由是脚本写的）名字相近的标题，和页面上没有的元素，在用的那版常常认错，这次都认对了，花费差不多。`align/bar-middle` 有波动：有一遍说找不到 logo，可以留意。',
 }
 
 const signal = new AbortController().signal
