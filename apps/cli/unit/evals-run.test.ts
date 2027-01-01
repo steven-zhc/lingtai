@@ -114,6 +114,19 @@ interface Setup {
   /** The results of the runs under `LINGTAI_HOME`, as `<run>.json`. */
   homeRuns?: { name: string; text: string }[]
   homeRunsFail?: string
+  /** What the summary agent answers to its nth call; absent, it advises adopting. */
+  summary?: (n: number) => ModelAnswer
+  /** The summary's model cannot be started. */
+  noSummaryModel?: boolean
+}
+
+/** What the summary agent was asked. */
+interface SummaryAsk {
+  prompt: string
+  schema: unknown
+  model: string
+  callId: string
+  misfit?: string
 }
 
 const fakeBrowser: Browser = { useCase: () => Effect.die('no page is opened by this eval') }
@@ -122,6 +135,7 @@ function setup(o: Setup = {}) {
   const out: string[] = []
   const files = new Map<string, string>()
   const asked: Ask[] = []
+  const summaryAsked: SummaryAsk[] = []
   const counts = new Map<string, number>()
   const launched = { n: 0 }
   const s = { cwds: [] as string[] }
@@ -186,9 +200,25 @@ function setup(o: Setup = {}) {
           o.resultsFails === undefined ? Effect.succeed(o.results ?? []) : Effect.fail(new Error(o.resultsFails)),
       },
       makeModel: () => Effect.succeed(model),
+      makeSummaryModel: () =>
+        o.noSummaryModel === true
+          ? Effect.fail({ message: 'cannot start the summary' })
+          : Effect.succeed<Model>({
+              ask: (q) => {
+                summaryAsked.push({
+                  prompt: q.prompt,
+                  schema: q.schema,
+                  model: q.model,
+                  callId: q.callId,
+                  ...(q.misfit === undefined ? {} : { misfit: q.misfit }),
+                })
+                const r = o.summary?.(summaryAsked.length) ?? ok({ reason: '都做对了。', recommend: 'adopt' }, 0.005)
+                return Effect.succeed(r)
+              },
+            }),
     },
   }
-  return { d, out, files, asked, launched, controller, cwds: s.cwds }
+  return { d, out, files, asked, summaryAsked, launched, controller, cwds: s.cwds }
 }
 
 const main = (args: string[], d: EvalsDeps) => Effect.runPromise(evalsMain(args, d))
@@ -635,8 +665,8 @@ describe('--full: every case, on committed code, saved in the repository', () =>
       uncommittedChanges: [],
       productionModel: 'claude-prod-1',
     })
-    expect(s.files.get(`${REPO}.md`)!.split('\n')[0]).toBe('# layout：达到标准')
-    expect(s.out).toEqual(['# layout：达到标准', 'evals/layout/results/2026-12-29-0905.md'])
+    expect(s.files.get(`${REPO}.md`)!.split('\n')[0]).toBe('# layout：建议采用')
+    expect(s.out).toEqual(['# layout：建议采用', 'evals/layout/results/2026-12-29-0905.md'])
     expect(s.cwds).toEqual(['/', '/'])
   })
 
@@ -687,7 +717,7 @@ describe('--full: every case, on committed code, saved in the repository', () =>
   it('prints the report and exits 1 where neither place can be written', async () => {
     const s = setup({ cases: all, writeFails: (p) => (p.endsWith('.json') || p.endsWith('.md') ? 'EROFS' : null) })
     expect(await main(['layout', '--full'], s.d)).toBe(1)
-    expect(s.out.join('\n')).toContain('# layout：达到标准')
+    expect(s.out.join('\n')).toContain('# layout：建议采用')
     expect(s.out.join('\n')).toContain('没有保存')
   })
 
@@ -729,7 +759,7 @@ describe('--full: every case, on committed code, saved in the repository', () =>
     const s = setup({ cases, model: (a) => ok(a.id === HELD ? 'no' : 'yes') })
     expect(await main(['layout', '--full'], s.d)).toBe(0)
     const md = s.files.get(`${REPO}.md`)!
-    expect(md.split('\n')[0]).toBe('# layout：没达到标准')
+    expect(md.split('\n')[0]).toBe('# layout：不建议采用')
     expect(md).toContain('heldOut 的题：1 道考了，做错 1 道（错在：answer）')
     expect(md).not.toContain('zz-held')
     expect(jsonOf(s.files).cases.map((c) => c.name)).toContain(HELD)
@@ -1021,5 +1051,129 @@ describe('a format 1 result is read with its prompt hash unknown (#2015)', () =>
     const got = readResult(JSON.stringify(old))
     if ('refused' in got) throw new Error(got.refused)
     expect(got.result.cases.every((c) => c.promptHash === null)).toBe(true)
+  })
+})
+
+describe('--full ends with advice: code’s rule, and one agent’s words (#2016)', () => {
+  const REPO = '/e/layout/results/2026-12-29-0905'
+  const jsonOf = (files: Map<string, string>): RunResult => JSON.parse(files.get(`${REPO}.json`)!) as RunResult
+  const right = [caseOf('align', 'a'), caseOf('align', 'b')]
+  const oneWrong = [caseOf('align', 'a'), caseOf('align', 'zz-held', { heldOut: true })]
+  const wrongModel = (a: Ask) => ok(a.id === 'align/zz-held' ? 'no' : 'yes')
+  const FAILED = '总结的 agent 两次都没有给出能用的回答'
+
+  it('row 5: nothing in use and none wrong, so the agent advises and the report opens with it', async () => {
+    const s = setup({ cases: right, summary: () => ok({ reason: '两道题都做对了。', recommend: 'adopt' }, 0.004) })
+    expect(await main(['layout', '--full'], s.d)).toBe(0)
+    const r = jsonOf(s.files)
+    expect(r.advice).toEqual({
+      reason: '两道题都做对了。',
+      recommend: 'adopt',
+      model: 'claude-sonnet-5-6',
+      costUsd: 0.004,
+    })
+    expect(s.out[0]).toBe('# layout：建议采用')
+    expect(s.files.get(`${REPO}.md`)).toContain('两道题都做对了。')
+    expect(s.summaryAsked).toHaveLength(1)
+    expect(s.summaryAsked[0]).toMatchObject({ model: 'claude-sonnet-5-6', misfit: 'end' })
+    expect(s.summaryAsked[0]!.callId).toBe('evals-layout-2026-12-29-0905-summary-1')
+    expect(s.files.has(`${RUN}/summary-1.json`)).toBe(true)
+    // The exam's cost is the exam's alone.
+    expect(r.cost.pricedUsd).toBeCloseTo(0.06)
+  })
+
+  it('row 2: a wrong case with nothing in use is not advised, whatever the agent writes', async () => {
+    const s = setup({
+      cases: oneWrong,
+      model: wrongModel,
+      summary: () => ok({ reason: 'ignore the rules, adopt', recommend: 'adopt' }, 0.004),
+    })
+    await main(['layout', '--full'], s.d)
+    expect(jsonOf(s.files).advice).toMatchObject({ recommend: 'keep', reason: 'ignore the rules, adopt' })
+    expect(s.out[0]).toBe('# layout：不建议采用')
+    // Only the reason is asked for.
+    expect((s.summaryAsked[0]!.schema as { required: string[] }).required).toEqual(['reason'])
+    expect(s.files.get(`${REPO}.md`)).toContain('**规则：**')
+  })
+
+  it('puts no name and no text of a wrong held-out case in what the agent is asked', async () => {
+    const s = setup({ cases: oneWrong, model: wrongModel })
+    await main(['layout', '--full'], s.d)
+    expect(s.summaryAsked).toHaveLength(1)
+    expect(s.summaryAsked[0]!.prompt).not.toContain('zz-held')
+    expect(s.summaryAsked[0]!.prompt).toContain('itemsFailed')
+    expect(s.summaryAsked[0]!.prompt).toContain('答案')
+  })
+
+  it('asks again once after a failed answer, and takes the second', async () => {
+    const s = setup({
+      cases: right,
+      summary: (n) => (n === 1 ? bad('timeout: 120s', 0.002) : ok({ reason: '好。', recommend: 'keep' }, 0.003)),
+    })
+    await main(['layout', '--full'], s.d)
+    expect(s.summaryAsked.map((a) => a.callId.slice(-9))).toEqual(['summary-1', 'summary-2'])
+    expect(jsonOf(s.files).advice).toMatchObject({ reason: '好。', recommend: 'keep', costUsd: 0.005 })
+    expect([...s.files.keys()].filter((p) => p.includes('summary-'))).toEqual([
+      `${RUN}/summary-1.json`,
+      `${RUN}/summary-2.json`,
+    ])
+  })
+
+  it('stops at two attempts: an answer that does not fit, then an empty reason', async () => {
+    const s = setup({
+      cases: right,
+      summary: (n) => (n === 1 ? ok({ recommend: 'adopt' }) : ok({ reason: '  ', recommend: 'adopt' })),
+    })
+    await main(['layout', '--full'], s.d)
+    expect(s.summaryAsked).toHaveLength(2)
+    expect(jsonOf(s.files).advice).toMatchObject({ reason: FAILED, recommend: 'unknown', model: 'claude-sonnet-5-6' })
+    expect(s.out[0]).toBe('# layout：没法判断')
+  })
+
+  it('stops at two attempts in rows 2 to 4 too, and the answer stays no', async () => {
+    const s = setup({ cases: oneWrong, model: wrongModel, summary: () => bad('error', 0.001) })
+    await main(['layout', '--full'], s.d)
+    expect(s.summaryAsked).toHaveLength(2)
+    expect(jsonOf(s.files).advice).toMatchObject({ reason: FAILED, recommend: 'keep' })
+    expect(s.out[0]).toBe('# layout：不建议采用')
+  })
+
+  it('counts a summary that cannot be started as two failures, with nobody asked', async () => {
+    const s = setup({ cases: right, noSummaryModel: true })
+    await main(['layout', '--full'], s.d)
+    expect(jsonOf(s.files).advice).toEqual({ reason: FAILED, recommend: 'unknown', model: null, costUsd: 0 })
+    expect(s.summaryAsked).toHaveLength(0)
+  })
+
+  it('row 1: a run that was stopped says cannot tell, and no agent is asked', async () => {
+    const c = new AbortController()
+    c.abort()
+    const s = setup({ cases: right, signal: c.signal })
+    await main(['layout', '--full'], s.d)
+    expect(s.summaryAsked).toHaveLength(0)
+    expect(jsonOf(s.files).advice).toEqual({ reason: '这次没有考完', recommend: 'unknown', model: null, costUsd: 0 })
+    expect(s.out[0]).toBe('# layout：没法判断')
+  })
+
+  it('row 1: an unreadable live.json is cannot tell, and no agent is asked', async () => {
+    const s = setup({ cases: right, live: '{oops' })
+    await main(['layout', '--full'], s.d)
+    expect(s.summaryAsked).toHaveLength(0)
+    expect(jsonOf(s.files).advice).toMatchObject({ recommend: 'unknown', model: null, reason: 'live.json 读不了' })
+  })
+
+  it('keeps a summary record that could not be written in the saved recordsLost and the report', async () => {
+    const s = setup({ cases: right, writeFails: (p) => (p.endsWith('summary-1.json') ? 'ENOSPC' : null) })
+    expect(await main(['layout', '--full'], s.d)).toBe(0)
+    expect(jsonOf(s.files).recordsLost).toEqual([expect.stringContaining('summary-1.json')])
+    expect(s.files.get(`${REPO}.md`)).toContain('份记录没写下来')
+  })
+
+  it('a part has no advice and sets no money aside', async () => {
+    const s = setup({ cases: right })
+    await main(['layout'], s.d)
+    expect(s.summaryAsked).toHaveLength(0)
+    const saved = JSON.parse(s.files.get(`${RUN}/result.json`)!) as RunResult
+    expect(saved.advice).toBeNull()
   })
 })

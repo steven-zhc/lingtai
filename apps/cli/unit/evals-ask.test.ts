@@ -6,7 +6,7 @@ import type { Model, ModelAnswer } from '@lingtai/verify'
 import { Deferred, Effect, Fiber } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { RESERVE_USD, STOPPED, newLedger, recorded, totalOf } from '../src/evals/ask.ts'
+import { CAP_USD, RESERVE_USD, STOPPED, SUMMARY_ASIDE_USD, newLedger, recorded, totalOf } from '../src/evals/ask.ts'
 
 const ok = (answer: unknown = 'yes', costUsd: number | null = 0.01): ModelAnswer => ({ answer, costUsd, failure: null })
 const bad = (failure: string, costUsd: number | null = 0.01): ModelAnswer => ({ answer: null, costUsd, failure })
@@ -310,5 +310,26 @@ describe('a call cut short has its record, and a stop is published before any re
     expect(h.halts).toEqual([null, 'case'])
     expect(h.ledger.halt).toMatchObject({ kind: 'service' })
     await Effect.runPromise(Fiber.join(fiber))
+  })
+})
+
+describe('a full run keeps $1 of the cap for its summary (#2016)', () => {
+  it('stops the exam $1 sooner than a part would', async () => {
+    const full = rig([ok('yes', 0.01)])
+    full.ledger.capUsd = CAP_USD - SUMMARY_ASIDE_USD
+    full.ledger.priced = 3.6
+    expect(await full.ask()).toMatchObject({ failure: 'stopped' })
+    expect(full.ledger.halt?.by).toBe('cap')
+    expect(full.ledger.halt?.why).toContain('$4')
+    expect(full.ledger.halt?.why).toContain('留给了最后的总结')
+    const part = rig([ok('yes', 0.01)])
+    part.ledger.priced = 3.6
+    expect(await part.ask()).toMatchObject({ answer: 'yes', failure: null })
+  })
+
+  it('has a cap of $5 for a part and $4 for a full run', () => {
+    expect(newLedger().capUsd).toBe(5)
+    expect(newLedger(CAP_USD - SUMMARY_ASIDE_USD).capUsd).toBe(4)
+    expect(SUMMARY_ASIDE_USD).toBe(1)
   })
 })

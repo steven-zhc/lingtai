@@ -8,6 +8,8 @@ import { Clock, Effect } from 'effect'
 
 /** One command stops here. */
 export const CAP_USD = 5
+/** Kept back from a full run's exam for its summary: two attempts at the most a call may cost (#2016). */
+export const SUMMARY_ASIDE_USD = 1
 /** What one call may cost at the most (`limits.usd` of `runtimeModel`): kept back for each call that is out. */
 export const RESERVE_USD = 0.5
 /** What a call with no price, or one cut short, counts as. */
@@ -37,8 +39,17 @@ export interface Ledger {
   asking: number
   /** Set once, by whichever stop comes first. From then on no ask is answered. */
   halt: Halt | null
+  /** What the exam may spend: `CAP_USD`, less what a full run keeps back for its summary. */
+  capUsd: number
 }
-export const newLedger = (): Ledger => ({ priced: 0, unpriced: 0, ms: 0, asking: 0, halt: null })
+export const newLedger = (capUsd: number = CAP_USD): Ledger => ({
+  priced: 0,
+  unpriced: 0,
+  ms: 0,
+  asking: 0,
+  halt: null,
+  capUsd,
+})
 export const totalOf = (l: Ledger): number => l.priced + l.unpriced * UNPRICED_USD
 /** The first stop stays: a later one is a consequence of it. */
 export const stop = (l: Ledger, h: Halt): void => {
@@ -115,10 +126,10 @@ export function recorded(inner: Model, o: RecordedOptions): { model: Model; stat
     Effect.gen(function* () {
       // The check and the count are one step with no `yield*` between: four cases ask at once, and a fiber only
       // gives way at a yield, so no other case can slip in between them.
-      if (ledger.halt === null && totalOf(ledger) + (ledger.asking + 1) * RESERVE_USD > CAP_USD) {
+      if (ledger.halt === null && totalOf(ledger) + (ledger.asking + 1) * RESERVE_USD > ledger.capUsd) {
         stop(ledger, {
           by: 'cap',
-          why: `已经花了 $${totalOf(ledger).toFixed(2)}，还有 ${ledger.asking} 个调用没回来，再问一次可能超过 $${CAP_USD}`,
+          why: `已经花了 $${totalOf(ledger).toFixed(2)}，还有 ${ledger.asking} 个调用没回来，再问一次可能超过 $${ledger.capUsd}${ledger.capUsd < CAP_USD ? `（$${CAP_USD - ledger.capUsd} 留给了最后的总结）` : ''}`,
           caseName: null,
           kind: null,
         })

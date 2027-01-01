@@ -7,6 +7,7 @@ import {
   type Was,
   caseRight,
   compare,
+  decide,
   incomparable,
   listOf,
   needsConfirming,
@@ -229,5 +230,158 @@ describe('comparing two runs (ADR 0133 §7, #2015)', () => {
     it('has none where nothing is named at all: there is nothing to compare', () => {
       expect(compare(base, { tag: 'none' })).toEqual({ tag: 'none' })
     })
+  })
+})
+
+describe('what code says of a full run: the six rows of ADR 0133 §7 (#2016)', () => {
+  const kase = (name: string, rights: boolean[], over: Partial<CaseLike> = {}): CaseLike => ({
+    name,
+    hash: `h-${name}`,
+    heldOut: false,
+    right: caseRight(rights),
+    promptHash: 'p',
+    runs: rights.map((right) => ({ right, costUsd: 0.01, seconds: 1, secondCall: null })),
+    ...over,
+  })
+  const run = (cases: CaseLike[], over: Partial<RunLike> = {}): RunLike => ({
+    run: '2027-01-05-0930',
+    ended: 'finished',
+    model: 'claude-haiku-5-5',
+    productionModel: 'claude-haiku-5-5',
+    live: { model: 'claude-haiku-5-5', run: '2027-01-01-0900' },
+    grader: { kind: 'code', version: 1 },
+    prompt: { hash: 'aaa' },
+    cases,
+    ...over,
+  })
+  const T = [true, true, true]
+  const rowOf = (now: RunLike, was: Was) => decide(now, was, compare(now, was))
+  const had = (result: RunLike): Was => ({ tag: 'run', result })
+  /** `n` cases, each as `rights` says. */
+  const many = (n: number, rights: boolean[], prefix = 'c') =>
+    Array.from({ length: n }, (_, k) => kase(`${prefix}${k}`, rights))
+
+  it('row 1: a run that did not finish, an unreadable or missing live.json, another grader', () => {
+    const was = run([kase('a', T)])
+    expect(rowOf(run([kase('a', T)], { ended: 'interrupted' }), had(was))).toMatchObject({
+      row: 1,
+      recommend: 'unknown',
+    })
+    expect(rowOf(run([kase('a', T)]), { tag: 'unreadable' })).toMatchObject({
+      row: 1,
+      recommend: 'unknown',
+      rule: 'live.json 读不了',
+    })
+    expect(rowOf(run([kase('a', T)]), { tag: 'missing', run: 'x' })).toMatchObject({ row: 1, recommend: 'unknown' })
+    expect(rowOf(run([kase('a', T)]), had({ ...was, grader: { kind: 'code', version: 2 } }))).toMatchObject({ row: 1 })
+  })
+
+  it('row 1: production on a model that is neither the one in live.json nor the one measured', () => {
+    const was = run([kase('a', T)], { model: 'claude-sonnet-5-6' })
+    const now = run([kase('a', T)], { productionModel: 'claude-opus-5-6' })
+    expect(rowOf(now, had(was))).toMatchObject({ row: 1, recommend: 'unknown' })
+    // One of the two is enough.
+    expect(
+      rowOf(
+        run([kase('a', T)], {
+          productionModel: 'claude-sonnet-5-6',
+          model: 'claude-haiku-5-5',
+          live: { model: 'claude-sonnet-5-6', run: 'r' },
+        }),
+        had(was),
+      ).row,
+    ).not.toBe(1)
+  })
+
+  it('row 1 on shared cases: exactly 80% of each passes, under it does not, on both sides', () => {
+    const was = run([...many(8, T, 's'), ...many(2, T, 'w')])
+    // 8 shared of 10 on each side: exactly 80%.
+    const at = run([...many(8, T, 's'), ...many(2, T, 'n')])
+    expect(rowOf(at, had(was)).row).toBe(6)
+    // 7 shared of 10.
+    const under = run([...many(7, T, 's'), ...many(3, T, 'n')])
+    expect(rowOf(under, had(was))).toMatchObject({ row: 1, recommend: 'unknown' })
+    // This run is small and the version in use is large: the other side counts too.
+    const big = run([...many(8, T, 's'), ...many(12, T, 'w')])
+    expect(rowOf(run(many(8, T, 's')), had(big)).row).toBe(1)
+  })
+
+  it('row 1 with no shared case at all still says to run the version in use again', () => {
+    const was = run(many(3, T, 'w'))
+    const got = rowOf(run(many(3, T, 'n')), had(was))
+    expect(got).toMatchObject({ row: 1, recommend: 'unknown' })
+    expect(got.rule).toContain('把在用的那一版再考一次')
+  })
+
+  it('row 2: nothing in use, and any case wrong; row 5: nothing in use, none wrong', () => {
+    expect(rowOf(run([kase('a', T), kase('b', [false, false, true])], { live: null }), { tag: 'none' })).toMatchObject({
+      row: 2,
+      recommend: 'keep',
+    })
+    expect(rowOf(run([kase('a', T)], { live: null }), { tag: 'none' })).toMatchObject({ row: 5, recommend: null })
+  })
+
+  it('row 3: every shared case was right and one is wrong now', () => {
+    const was = run([kase('a', T), kase('b', T)])
+    expect(rowOf(run([kase('a', T), kase('b', [false, false, true])]), had(was))).toMatchObject({
+      row: 3,
+      recommend: 'keep',
+    })
+  })
+
+  it('row 3 does not fire where the version in use had a wrong case too, and a new wrong one is beside it', () => {
+    const was = run([kase('a', T), kase('b', [false, false, true])])
+    const now = run([kase('a', [false, false, true]), kase('b', [false, false, true])])
+    expect(rowOf(now, had(was)).row).not.toBe(3)
+  })
+
+  it('row 4: 5% fewer right runs and at least 3, on both sides of each number', () => {
+    // 20 cases of 3 runs: 60 right runs in use. 3 fewer is exactly 5%.
+    const was = run(many(20, T))
+    const fewerBy = (k: number) =>
+      run(many(20, T).map((c, i) => (i < k ? kase(c.name, [true, true, false, true, true, true]) : c)))
+    expect(rowOf(fewerBy(3), had(was))).toMatchObject({ row: 4, recommend: 'keep' })
+    expect(rowOf(fewerBy(2), had(was)).row).toBe(6)
+  })
+
+  it('row 4: 3 runs fewer but under 5%, and 5% but only 2 runs', () => {
+    // 60 cases: 180 right runs; 3 fewer is 1.7%.
+    const was = run(many(60, T))
+    const now = run(many(60, T).map((c, i) => (i < 3 ? kase(c.name, [true, true, false, true, true, true]) : c)))
+    expect(rowOf(now, had(was)).row).toBe(6)
+    // 10 cases: 30 right runs; 2 fewer is 6.7%, but under 3 runs.
+    const small = run(many(10, T))
+    const two = run(many(10, T).map((c, i) => (i < 2 ? kase(c.name, [true, true, false, true, true, true]) : c)))
+    expect(rowOf(two, had(small)).row).toBe(6)
+  })
+
+  it('row 4 counts right runs among the first three only: a second three changes nothing', () => {
+    // In use: each case wrong once in the first three and right in the second three; one case wrong throughout.
+    const wasCases = [...many(20, [true, false, true, true, true, true]), kase('z', [false, false, false])]
+    const was = run(wasCases)
+    // 40 right first runs in use. Three cases now have two wrong among the first three: 3 fewer of 40 is 7.5%.
+    const now = run(wasCases.map((c, i) => (i < 3 ? kase(c.name, [true, false, false]) : c)))
+    expect(rowOf(now, had(was)).row).toBe(4)
+    const comparison = compare(now, had(was))
+    expect(comparison.tag === 'compared' && comparison.comparison.was.right).toBe(40)
+    // Had the second three been counted, in use would have 6 right of 6 in each: the row reads the first three.
+    expect(comparison.tag === 'compared' && comparison.comparison.was.runs).toBe(63)
+  })
+
+  it('row 4: a case that got worse and none better, though fewer than 3 runs', () => {
+    const was = run([kase('a', T), kase('z', [false, false, false]), ...many(10, T)])
+    const now = run([kase('a', [true, false, false]), kase('z', [false, false, false]), ...many(10, T)])
+    const got = rowOf(now, had(was))
+    expect(got).toMatchObject({ row: 4, recommend: 'keep' })
+    expect(got.rule).toContain('变差')
+  })
+
+  it('row 6: nothing found, and the agent decides', () => {
+    const was = run(many(10, T))
+    expect(rowOf(run(many(10, T)), had(was))).toMatchObject({ row: 6, recommend: null })
+  })
+
+  it('has its numbers in RULES', () => {
+    expect(RULES).toMatchObject({ sharedAtLeast: 80, fewerRunsAtLeast: 3, fewerShareAtLeast: 5 })
   })
 })

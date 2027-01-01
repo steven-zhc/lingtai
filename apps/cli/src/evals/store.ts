@@ -51,6 +51,15 @@ export interface NotRun {
   stopped: StoppedKind | null
 }
 
+/** What a full run advises (ADR 0133 §6, #2016); `model` is null where no agent was asked. */
+export interface Advice {
+  reason: string
+  recommend: 'adopt' | 'keep' | 'unknown'
+  model: string | null
+  /** Null where a call had no price. Not part of `cost`, which is the exam's alone. */
+  costUsd: number | null
+}
+
 export interface RunResult {
   /** 2 since #2015: a case's `promptHash` is the prompt that was sent. 1 is read too, with that hash unknown. */
   format: 2
@@ -77,7 +86,7 @@ export interface RunResult {
   live: LiveRecord | { unreadable: string | null } | null
   /** The run it was compared with, or null. */
   against: string | null
-  advice: null
+  advice: Advice | null
   rules: typeof RULES
   grader: { kind: string; version: number }
   commit: string
