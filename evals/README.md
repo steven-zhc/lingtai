@@ -30,6 +30,9 @@ Only `layout` exists today. A new eval's ticket adds its own line here.
 
 ## After a prompt was changed
 
+Running cases with `pnpm evals` requires Chromium, even with `--dry`.
+From the repository root, run `pnpm lingtai verify install` to install it.
+
 | Step | Command | Costs |
 |---|---|---|
 | Check the cases themselves | `pnpm evals --dry` | Nothing: no model is called, it answers with the expected result. Without a name it checks every eval |
