@@ -29,22 +29,22 @@ const { cases: read, refused } = await Effect.runPromise(readCases(layout.ev, di
 const cases = read.map((c) => ({ ...c, expected: c.expected as Expected, step: (c.input as { step: string }).step }))
 const page = (name: string): string => readFileSync(`${dir}/${name}/page.html`, 'utf8')
 
-/** The sha-256 of each page as it was before the move: a page is the case, so a byte changed is a case changed. */
+/** The sha-256 of each page: a page is the case, so a byte changed is a case changed. Three pages are the ones #2012 wrote; the rest are as they were before the move. */
 const PAGE_SHA256: Record<string, string> = {
-  'align/align-1px-apart': 'ca16ffd1e90b2c07561e5a500967ca07148fef4f03453a31fd0d181aaf1a4074',
-  'align/align-bottom': '9d76e4ce8a6fee7256a87acd44ecf2ff854e446b527b2396e74ede1eb782198d',
   'align/align-centre': '7265c8cb367c25efffdb8b5d497804a00c6655d3c7202d0ca15addbde9b2f078',
   'align/align-right': '1762633d8623b9ea5dfe2440c0fcd4ea32d63ad4d53c882d2b59e14b66980165',
   'align/align-top': '77a56f13bbdba2768f48eee9057df3eda339b870eaa0eef2a581428bb851dd15',
   'align/bar-middle': '8ca74d75f157588169ba08e5fc5deb88eecc3a519fc1554a08a0f2ef1131a539',
   'align/headings-near-names': 'c14dd79d90ca3c1133f2afed9fcbdcc7a2f5407007156d27f97a20e1caec9729',
   'align/hidden-element': '02b98e77c067004145fde219f0f219727c6954415475dcfae42d4a53e7170934',
+  'align/missing-button': '615220072b6e50d953e61b4ff086955ae5436d48798703e1f9ec9c63a83a8c91',
   'align/left-aligned': 'bafefd256af04e60d4329795a3a1db7e4a988576252fafabaa97d085bd06c91a',
   'align/missing-element': '8a6ac05df4cedb9646d51d699722a10f0a512dbf28255377007b03b45a1e41b2',
-  'align/off-centre-2px': 'e4b5e5ce7ec58f7e1f746f81f55d817ab580ee6a35ede4acd56669fa2cbb8bd3',
+  'align/near-name-buttons': '844cc4025e5294bbd9f0642f80be55d5982f777c6f00573c47b8e188cff8d4cc',
   'align/off-left-2px': '0554111b0c6a56d1e3fc6f1540ca796f6e25c53a86986daa70c5f0d787c93d23',
   'align/off-top-2px': '0915a43923b92156546db1c5405b78f9879a3f1b9db408afe1da16ef7c0982ef',
   'align/padding-hides': 'abe14d5be2f9664241b82ea68a90b184f5b782003e370f620184698c9629b661',
+  'align/search-box-by-what-it-is': '8102ee4ee7d87de04bdad836438ad897064d75a6f9d50f5ca8dac91f39f8c84a',
   'align/table-buttons-one-name': '213e4668f8461a823714c7e8030a18329c5192344c95965c2ccd067a0177f215',
   'align/task-head-padding-in-line': '5c60f359945470b3880613f82e8dbe8b59caffddbaa6d68bbb55a220bcb56372',
   'space/footer-space-unequal': 'd90d53581438505baa5a331df53a618485a064810bb04f85d62b118f817154de',
@@ -57,7 +57,7 @@ const PAGE_SHA256: Record<string, string> = {
 const HIDDEN: Record<string, string> = {
   'align/hidden-element': '<button id="save" style="display:none">Save</button>',
 }
-const MISSING = ['align/missing-element']
+const MISSING = ['align/missing-element', 'align/missing-button']
 
 /**
  * What a page copied from a board component must still carry of it: the component's own classes, roles and nesting.
@@ -115,22 +115,8 @@ const INVENTED: Record<string, readonly string[]> = {
 /** A page copied from a component is that component among much else: a short page is a sketch. */
 const MIN_COPIED_PAGE = 2000
 
-/** The twenty cases as they were in `cases/<name>/case.json` before they moved into `align/` and `space/` (#2011). */
+/** The twenty cases: seventeen as they were in `cases/<name>/case.json` before they moved into `align/` and `space/` (#2011), and the three held out that #2012 wrote. */
 const TABLE: readonly (readonly [string, string, 'pass' | 'fail', boolean, string])[] = [
-  [
-    'align/align-1px-apart',
-    'check: align left of the heading "Totals" and the button "Close"',
-    'pass',
-    true,
-    'the button starts 1 px right of the heading, which the 1 px tolerance allows',
-  ],
-  [
-    'align/align-bottom',
-    'check: align bottom of the heading "Totals" and the button "Close"',
-    'pass',
-    true,
-    'the heading and the button both end 50 px from the top',
-  ],
   [
     'align/align-centre',
     'check: align center of the heading "Totals" and the button "Close"',
@@ -188,11 +174,25 @@ const TABLE: readonly (readonly [string, string, 'pass' | 'fail', boolean, strin
     'the page has no logo, so the step is red as not found',
   ],
   [
-    'align/off-centre-2px',
-    'check: align center of the heading "Totals" and the button "Close"',
+    'align/missing-button',
+    'check: align left of the heading "Invoice" and the button "Export"',
     'fail',
     true,
-    'the button is centred 2 px right of the heading',
+    'the page has a button "Print" and no "Export", so the step is red as not found',
+  ],
+  [
+    'align/near-name-buttons',
+    'check: align top of the button "Save as" and the heading "Draft"',
+    'pass',
+    true,
+    'the button "Save as" and the heading both start 40 px down; the button "Save" is 8 px lower',
+  ],
+  [
+    'align/search-box-by-what-it-is',
+    'check: align left of the search box and the heading "Results"',
+    'pass',
+    true,
+    'the search box and the heading both start at 100 px; the text box "Your name" is 10 px to the right',
   ],
   [
     'align/off-left-2px',
@@ -270,7 +270,7 @@ describe('evals/layout/cases', () => {
     expect(cases.filter((c) => c.scenario === 'space')).toHaveLength(4)
   })
 
-  it('keeps each case: its step, expected result, why, heldOut and page, as they were before the move', () => {
+  it('keeps each case: its step, expected result, why, heldOut and page', () => {
     expect(cases.map((c) => [c.name, c.step, c.expected.result, c.heldOut, c.why]).sort()).toEqual(
       TABLE.map((r) => [...r]).sort(),
     )
@@ -280,10 +280,8 @@ describe('evals/layout/cases', () => {
     expect(Object.keys(PAGE_SHA256).sort()).toEqual(TABLE.map((r) => r[0]).sort())
   })
 
-  it('has nine to eleven faulty pages and six held out', () => {
-    const fails = cases.filter((c) => c.expected.result === 'fail').length
-    expect(fails).toBeGreaterThanOrEqual(9)
-    expect(fails).toBeLessThanOrEqual(11)
+  it('has ten faulty pages and six held out', () => {
+    expect(cases.filter((c) => c.expected.result === 'fail')).toHaveLength(10)
     expect(cases.filter((c) => c.heldOut)).toHaveLength(6)
   })
 
@@ -342,6 +340,22 @@ describe('evals/layout/cases', () => {
     for (const c of cases) {
       if (c.expected.a === null || c.expected.b === null)
         expect(Object.keys(HIDDEN).concat(MISSING), c.name).toContain(c.name)
+    }
+  })
+
+  it('places the distractor "Save" 8 px below "Save as" and the heading in near-name-buttons', () => {
+    const top = (label: string): string =>
+      new RegExp(`top:(\\d+)px[^>]*>${label}<`).exec(page('align/near-name-buttons'))![1]!
+    expect([top('Save as'), top('Draft'), top('Save')]).toEqual(['40', '40', '48'])
+  })
+
+  it('has, in a page whose element is missing, no text or attribute that says the missing name', () => {
+    for (const name of MISSING) {
+      const c = cases.find((x) => x.name === name)!
+      const html = page(name)
+      const text = html.replace(/<[^>]*>/g, ' ') + '\n' + [...html.matchAll(/="([^"]*)"/g)].map((m) => m[1]!).join('\n')
+      for (const m of (c.expected.absent ?? '').matchAll(/"([^"]*)"/g))
+        expect(text, `${name}: ${m[1]}`).not.toContain(m[1]!)
     }
   })
 

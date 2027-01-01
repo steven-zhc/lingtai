@@ -470,12 +470,19 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
 
         let total = 0
         let right = 0
+        // Under `--dry`, each case's question: the text of the first prompt it sent (0133 §4 grades the first answer).
+        const questions: { ev: string; c: Case<unknown, unknown>; text: string }[] = []
         for (const job of served) {
           for (const c of job.cases) {
+            let first: string | undefined
             const r = yield* one(
               job,
               c,
-              () => (q) => Effect.sync(() => dryAnswer(job.loaded, c, q.prompt)),
+              () => (q) =>
+                Effect.sync(() => {
+                  first ??= q.prompt
+                  return dryAnswer(job.loaded, c, q.prompt)
+                }),
               `evals-${job.loaded.name}-${c.scenario}-${c.case}`,
             )
             deps.out(lineOf(job.loaded, r))
@@ -483,10 +490,23 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
             // A fault names its case and ends the run: nothing after it is worth the time.
             if ('fault' in r) return 1
             if (r.right) right += 1
+            if (first !== undefined) questions.push({ ev: job.loaded.name, c, text: first })
           }
         }
+        if (parsed.dry) {
+          const distinct = new Set(questions.map((q) => `${q.ev}\0${q.text}`)).size
+          deps.out(`对 ${right} / 共 ${total} · ${distinct} 个不同的问题`)
+          // A held-out case that asks what an ordinary case asks keeps nothing back (0133 §5).
+          let repeats = 0
+          for (const h of questions.filter((q) => q.c.heldOut)) {
+            const same = questions.filter((q) => q.ev === h.ev && q.text === h.text && !q.c.heldOut)
+            if (same.length === 0) continue
+            repeats += 1
+            deps.out(`heldOut 的 ${h.c.name} 问的和 ${same.map((q) => q.c.name).join('、')} 一样`)
+          }
+          return right === total && repeats === 0 ? 0 : 1
+        }
         deps.out(`对 ${right} / 共 ${total}`)
-        if (parsed.dry) return right === total ? 0 : 1
         if (right < total) {
           deps.out('题目的标准答案不全对：没有调用模型')
           return 1

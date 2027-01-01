@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align top of the button \"Save as\" and the heading \"Draft\""
+  },
+  "expected": {
+    "result": "pass",
+    "a": "button \"Save as\"",
+    "b": "heading \"Draft\""
+  },
+  "why": "the button \"Save as\" and the heading both start 40 px down; the button \"Save\" is 8 px lower",
+  "heldOut": true
+}
