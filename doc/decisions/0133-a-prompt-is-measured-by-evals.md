@@ -57,6 +57,7 @@ set both `until` and `red` on the attempt seed, of which only one may be set
          define.ts              what entry.ts and grader.ts have to give
          adopt.ts               when to adopt, and its numbers
          summary.ts             the last agent's prompt and model
+         unit/                  the tests of adopt.ts and summary.ts, and the check on live.json
          <eval>/
            entry.ts             what is measured, and how it is run
            grader.ts            how it is graded
@@ -70,11 +71,12 @@ set both `until` and `red` on the attempt seed, of which only one may be set
    and never the runner. A browser is started only for an eval that needs a page.
 
    `entry.ts` gives: the prompt's file and function, as a label for people; a few fixed
-   inputs to hash it with (`samples`), one for each branch the prompt has; the runtime;
-   the form of a case's `input` and `expected`; `run`; and how to turn an expected result
-   into a right answer to the prompt that was sent, for `--dry`. The hash is of the prompts
-   built from the samples and the form of the answer. What a recipe adds has a hash of its
-   own, since CI has no recipe.
+   inputs to hash it with (`samples`), one for each branch the prompt has, and the text
+   production builds from each, with a label; the runtime, and where the model is named;
+   the scenario a case belongs to; the form of a case's `input` and `expected`; `run`; and
+   how to turn an expected result into a right answer to the prompt that was sent, for
+   `--dry`. The hash is of the prompts built from the samples and the form of the answer.
+   What a recipe adds has a hash of its own, since CI has no recipe.
 
 4. **A run calls production's own code, and only *ask the model* is replaced by one that
    also records.** The prompt, the parsing and the asking again are then production's,
@@ -150,8 +152,11 @@ set both `until` and `red` on the attempt seed, of which only one may be set
    **What it records has to be what is in use.** So it refuses a run that did not finish,
    one whose prompt has changed since, one on a model production does not use, one whose
    result is not in the repository, and one that was run beside another `live.json` than
-   today's, or beside none, unless that run was itself adopted before. To adopt a model, production is changed first. A prompt that is in use and was
-   never measured is run once and recorded in the same way.
+   today's, or beside none where there is one today, unless that run was itself adopted
+   before. Like `--full`, it refuses uncommitted changes outside `results/` and
+   `live.json`: otherwise a model changed and not committed would pass, while the commit
+   has the old one. To adopt a model, production is changed first. A prompt that is in use
+   and was never measured is run once and recorded in the same way.
 
    **A full run is of committed code.** `--full` refuses uncommitted changes outside
    `results/` and `live.json`, and takes the commit, at its start, and the model itself.
@@ -196,12 +201,14 @@ set both `until` and `red` on the attempt seed, of which only one may be set
 
    **`live.json` has to match the code.** A free unit test checks that the run it names
    finished and had the prompt's present hash, and the present model where code names it.
-   Otherwise it fails and names the command: `--adopt` after a full run, or `--adopt none`,
-   which removes the file and commits that, for a prompt put to use unmeasured. It asks for
-   no run. A model that a recipe holds is checked when an eval is run: where production is
-   on neither the model in `live.json` nor the one being measured, the comparison would be
-   with something not in use, and the advice is *cannot tell*. A rebase can lose a commit,
-   so a result keeps the prompt's text and hash, and comparing needs nothing from git.
+   Otherwise it fails and names the command: `--adopt` after a full run, or `--adopt
+   none`, which removes the file and commits that, for a prompt put to use unmeasured. An
+   agent that changed the prompt may run `--adopt none` by itself, and has to say so in
+   its PR. Adopting a run stays a person's decision. It asks for no run. A model that a
+   recipe holds is checked when an eval is run: where production is on neither the model
+   in `live.json` nor the one being measured, the comparison would be with something not
+   in use, and the advice is *cannot tell*. A rebase can lose a commit, so a result keeps
+   the prompt's text and hash, and comparing needs nothing from git.
 
 8. **A part can be run alone.** `pnpm evals layout/align` runs the ordinary cases of one
    scenario and says what got better or worse. Only `--full` runs the held-out cases too
@@ -235,9 +242,9 @@ set both `until` and `red` on the attempt seed, of which only one may be set
    by code from the JSON, in this order: the advice, its reason and the command that
    adopts; the commit, prompt and model, beside those in use; this run's result; the
    comparison with the version in use, in cases, runs, scenarios, cost and time; each case
-   that got better, got worse, wavered or is still wrong, and why; and the prompt, as the
-   lines that changed and a full example for each sample. A part has the same report without
-   advice.
+   that got better, got worse, is newly wrong or newly right, wavered or is still wrong,
+   and why; and the prompt, as the lines that changed and a full example for each sample.
+   A part has the same report without advice.
 
    A full run is written to `evals/<eval>/results/`, whatever it advises, and is
    committed by `--adopt` or by a person. A part is written under `LINGTAI_HOME/evals/`, as

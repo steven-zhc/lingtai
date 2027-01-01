@@ -127,8 +127,8 @@ Nothing says whether a change makes the checks more accurate or less.
 
    **What is in use is named by the eval's `live.json`, and the list does not repeat it**
    (0133 §7). So an entry keeps `use`, and loses `passed` and `falseAlarms`. After a
-   prompt or a model changes, `pnpm evals <eval> --adopt <run>` records it, and
-   `pnpm evals --list` shows where the two differ. A person decides whether to
+   prompt or a model changes, `pnpm evals <eval> --adopt <run>` records it, and the free
+   unit test on `live.json` fails where the two differ. A person decides whether to
    run the eval again or turn the entry off. A step's model is named in full for this,
    and not by an alias such as `haiku`, which moves to a new model with no change here.
 
