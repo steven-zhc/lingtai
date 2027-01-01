@@ -199,7 +199,10 @@ const setup = (over: Setup = {}) => {
       commit: () => Effect.succeed('abc1234'),
       evalsDir: '/e',
       home: '/h',
+      userHome: '/u',
+      uncommitted: () => Effect.succeed([]),
       fs: {
+        files: () => Effect.succeed([]),
         mkdirp: () => Effect.void,
         mkdirNew: over.mkdirNew ?? (() => Effect.void),
         write: (p: string, t: string): Effect.Effect<void, Error> => Effect.sync(() => void files.set(p, t)),
@@ -242,10 +245,6 @@ describe('--dry, free, on what is there', () => {
     expect(one.out).toEqual(['对  align/off-left-2px', '对 1 / 共 1 · 1 个不同的问题'])
     expect(one.code).toBe(0)
   })
-
-  it('counts the held-out cases under --dry, and only them with --held-out', async () => {
-    expect((await dry(['--dry', '--held-out'])).out.at(-1)).toBe('对 6 / 共 6 · 6 个不同的问题')
-  })
 })
 
 describe('--dry counts the different questions and refuses a held-out case that repeats an ordinary one', () => {
@@ -274,12 +273,6 @@ describe('--dry counts the different questions and refuses a held-out case that 
       expect(r.out.at(-1)).toBe('对 2 / 共 2 · 1 个不同的问题')
     }
   })
-
-  it('compares only the cases it ran: --held-out over the same pair refuses nothing', async () => {
-    const r = await run(twins({}, { heldOut: true }), ['--dry', '--held-out'])
-    expect(r.code).toBe(0)
-    expect(r.out.at(-1)).toBe('对 1 / 共 1 · 1 个不同的问题')
-  })
 })
 
 describe('refusals', () => {
@@ -298,13 +291,12 @@ describe('refusals', () => {
       ['--dry', '--model', 'x'],
       ['--model'],
       [],
-      ['--held-out'],
       ['layout//x'],
       ['layout/a/b/c'],
     ]) {
       const text = await refused(args)
       expect(text, args.join(' ')).toContain('用法')
-      expect(text).toContain('--held-out')
+      expect(text).toContain('--model')
     }
     expect(await refused(['--dry', '--model', 'x'])).toContain('--dry 和 --model 不能一起用')
   })
@@ -320,9 +312,7 @@ describe('refusals', () => {
     expect(text).not.toContain('off-left-2px')
   })
 
-  it('takes no scenario or case without --dry: the paid run is layout and nothing narrower', async () => {
-    expect(await refused(['layout/align'])).toContain('只能是 layout')
-    expect(await refused(['layout/align/off-left-2px'])).toContain('只能是 layout')
+  it('takes a paid run of layout only, by the name of an eval there is', async () => {
     expect(await refused(['nope'])).toContain('有的是：layout')
   })
 
@@ -483,18 +473,6 @@ describe('a fault stops the run, and names the case', () => {
   })
 })
 
-describe('what a line says', () => {
-  it('names each failed item and its reason, and counts the right ones', async () => {
-    const s = setup({ page: { e2: [16] }, answers: [{ a: 'e1', b: 'e1', reason: 'x' }] })
-    // A dry run is always right; a wrong answer comes from a paid run, whose free pass came first.
-    expect(await main(['layout'], s.d)).toBe(1)
-    const lines = s.out.filter((l) => l.startsWith('错  '))
-    expect(lines.length).toBeGreaterThan(0)
-    expect(lines[0]).toMatch(/^错 {2}align\/c {2}元素：要的是 `img "Logo"`，给的是 `heading "Board"`/)
-    expect(s.out.some((l) => l.startsWith('对 1 / 共 1'))).toBe(true)
-  })
-})
-
 describe('the Chromium preflight', () => {
   it("runs after the browser path is set, so it reads Lingtai's directory and not the default cache", async () => {
     const before = process.env['PLAYWRIGHT_BROWSERS_PATH']
@@ -519,128 +497,5 @@ describe('the second answer after a right null', () => {
     expect(await main(['layout', '--dry'], s.d)).toBe(0)
     // Production asks again after a null, and the dry answer is the same right null both times.
     expect(s.out).toEqual(['对  align/c （第二次答对了）', '对 1 / 共 1 · 1 个不同的问题'])
-  })
-
-  it('is right, with no fault, and says the second answer did not recover', async () => {
-    const s = setup({
-      cases: [absent],
-      answers: [
-        { a: 'e1', b: null, reason: 'x' },
-        { a: 'e1', b: 'e2', reason: 'x' },
-      ],
-    })
-    expect(await main(['layout'], s.d)).toBe(0)
-    expect(s.out).toContain('对  align/c （第二次没答对）')
-    expect(s.out.some((l) => l.startsWith('故障'))).toBe(false)
-    expect(s.ids).toHaveLength(6)
-  })
-
-  it('says a fault of the second answer on the line, and goes on', async () => {
-    // The first answer is unread, so the case is wrong; the second names the right elements, and they measure
-    // misaligned where `pass` was expected: a measurement fault, of the second answer only.
-    const c = aligned()
-    const s = setup({
-      cases: [c],
-      page: { e2: [16, 40] },
-      answers: [{ nonsense: 1 }, { a: 'e1', b: 'e2', reason: 'x' }],
-    })
-    expect(await main(['layout'], s.d)).toBe(1)
-    const line = s.out.find((l) => l.startsWith('错  '))!
-    expect(line).toContain('回答：')
-    expect(line).toContain(' 第二次：元素都认对了')
-    expect(s.out.some((l) => l.startsWith('故障'))).toBe(false)
-    expect(s.files.get('/e/layout/results/2026-12-29-0905.md')).toMatch(/fails\n$/)
-  })
-})
-
-describe('the paid run', () => {
-  it('asks each case three times, each under a call id of its own, and writes the summary', async () => {
-    const s = setup({})
-    expect(await main(['layout'], s.d)).toBe(0)
-    expect(s.ids).toHaveLength(3)
-    expect(new Set(s.ids).size).toBe(3)
-    expect(s.ids.map((i) => i.split(':')[1])).toEqual([
-      'evals-layout-2026-12-29-0905-align-c-1',
-      'evals-layout-2026-12-29-0905-align-c-2',
-      'evals-layout-2026-12-29-0905-align-c-3',
-    ])
-    expect(s.files.get('/e/layout/results/2026-12-29-0905.md')).toMatch(/passes\n$/)
-    expect(s.files.has('/e/layout/prompt.snapshot.md')).toBe(true)
-    expect(JSON.parse(s.files.get('/h/evals/layout/2026-12-29-0905/align/c/2/grade.json')!)).toMatchObject([
-      { item: 'answer', result: 'pass' },
-      { item: 'element', result: 'pass' },
-    ])
-    expect(s.out.join('\n')).toContain('passes')
-  })
-
-  it('keeps two cases of one name in two scenarios apart, in the sessions and in the folders', async () => {
-    const space = aligned({
-      scenario: 'space',
-      name: 'space/c',
-      input: { step: 'check: same space left and right of the heading "Board" in the window' },
-      expected: { result: 'fail', a: 'heading "Board"' },
-    })
-    const s = setup({ cases: [aligned(), space], page: { e2: [16] }, answers: [{ a: 'e1', b: null, reason: 'x' }] })
-    await main(['layout'], s.d)
-    const stamps = s.ids.map((i) => i.split(':')[1]!)
-    expect(stamps).toContain('evals-layout-2026-12-29-0905-align-c-1')
-    expect(stamps).toContain('evals-layout-2026-12-29-0905-space-c-1')
-    expect([...s.files.keys()].some((p) => p.startsWith('/h/evals/layout/2026-12-29-0905/space/c/1/'))).toBe(true)
-  })
-
-  it('is refused by name before any call where the run folder exists', async () => {
-    const s = setup({ mkdirNew: () => Effect.fail(new Error('EEXIST')) })
-    expect(await main(['layout'], s.d)).toBe(1)
-    expect(s.ids).toHaveLength(0)
-    expect(s.out.join('\n')).toContain('/h/evals/layout/2026-12-29-0905')
-  })
-
-  it('leaves the held-out cases out and counts them; --held-out runs only those', async () => {
-    const held = aligned({ case: 'h', name: 'align/h', heldOut: true })
-    const a = setup({ cases: [aligned(), held] })
-    await main(['layout'], a.d)
-    expect(a.ids).toHaveLength(3)
-    expect([...a.files.values()].find((t) => t.startsWith('# layout'))).toContain('left out: 1 held-out case')
-    const b = setup({ cases: [aligned(), held] })
-    await main(['layout', '--held-out'], b.d)
-    expect(b.ids).toHaveLength(3)
-    expect(b.ids[0]).toContain('-align-h-1')
-  })
-
-  it('fails, and writes which item failed and why, where a run names the wrong element', async () => {
-    const s = setup({ answers: [{ a: 'e2', b: 'e1', reason: 'x' }] })
-    expect(await main(['layout'], s.d)).toBe(1)
-    const text = s.files.get('/e/layout/results/2026-12-29-0905.md')!
-    expect(text).toMatch(/fails\n$/)
-    expect(text).toContain('- element (元素) failed: 1')
-    expect(text).toContain('- align/c: run 1: 元素: 要的是')
-    expect(text).not.toContain('false alarm')
-  })
-
-  it('writes an incomplete summary and exits 1 when one call costs over $0.30', async () => {
-    const s = setup({ cost: 0.5 })
-    expect(await main(['layout'], s.d)).toBe(1)
-    expect(s.ids).toHaveLength(1)
-    const text = s.files.get('/e/layout/results/2026-12-29-0905.md')!
-    expect(text).toContain('one call cost $0.50 in case align/c')
-    expect(text).toMatch(/incomplete\n$/)
-  })
-
-  it('is incomplete and exits 1 where the run folder cannot be written but the results can', async () => {
-    const s = setup({})
-    const write = s.d.real.fs.write
-    s.d.real.fs.write = (p, t) => (p.startsWith('/h/') ? Effect.fail(new Error('ENOSPC')) : write(p, t))
-    expect(await main(['layout'], s.d)).toBe(1)
-    const text = s.files.get('/e/layout/results/2026-12-29-0905.md')!
-    expect(text).toMatch(/incomplete\n$/)
-    expect(text).toContain('ENOSPC')
-    expect(s.out.join('\n')).toContain('could not write /h/')
-  })
-
-  it('stops a paid run whose free check was clean, where the read fails only from the second run', async () => {
-    const s = setup({ page: { breaks: 'seen', breaksOnce: true, breaksFrom: 2 } })
-    expect(await main(['layout'], s.d)).toBe(1)
-    expect(s.out.join('\n')).toContain('故障（page）align/c：量 e1 出错：seen broke')
-    expect([...s.files.keys()].filter((p) => p.startsWith('/e/layout/results'))).toEqual([])
   })
 })

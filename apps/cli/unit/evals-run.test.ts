@@ -1,0 +1,585 @@
+/**
+ * The paid run of `pnpm evals` (#2013) against a fake eval, a fake browser and a fake model. No test here calls a model:
+ * the eval asks the fake once per run, and what the fake answers decides which runs are right.
+ */
+import { type Eval, Fault, type Grader } from '@lingtai/evals/define'
+import type { Browser, Model, ModelAnswer } from '@lingtai/verify'
+import { Deferred, Effect } from 'effect'
+import { describe, expect, it } from 'vitest'
+
+import type { Case, Read } from '../src/evals/cases.ts'
+import { type EvalsDeps, type Loaded, evalsMain } from '../src/evals/run.ts'
+import type { RunResult } from '../src/evals/store.ts'
+
+type AnyCase = Case<unknown, unknown>
+type Input = { id: string; twice?: boolean }
+
+const RUN = '/h/evals/layout/2026-12-29-0905'
+
+const grader: Grader<unknown, unknown, unknown> = {
+  kind: 'code',
+  version: 1,
+  items: { answer: { passed: '答对了', short: '答案' } },
+  grade: (q) =>
+    Effect.succeed([
+      {
+        item: 'answer',
+        reason: `要的是 \`${String(q.expected)}\`，给的是 \`${String(q.actual)}\``,
+        result: q.actual === q.expected ? ('pass' as const) : ('fail' as const),
+      },
+    ]),
+}
+
+/** An eval that asks once per run (twice where the input says so) and gives the answers back as they came. */
+const ev: Eval<unknown, unknown, unknown> = {
+  name: 'layout',
+  prompt: {
+    file: 'evals/layout/entry.ts',
+    function: 'promptOf',
+    samples: [
+      { label: 'one', text: 'SAMPLE ONE' },
+      { label: 'two', text: 'SAMPLE TWO' },
+    ],
+    answerForm: { type: 'object' },
+  },
+  runtime: { agent: 'claude-code', model: 'claude-prod-1', modelAt: 'x' },
+  parse: (input, expected) => ({ input, expected }),
+  scenario: (input) => (input as Input & { s: string }).s,
+  run: (input, ctx) =>
+    Effect.gen(function* () {
+      const { id, twice } = input as Input
+      const out: unknown[] = []
+      for (let k = 0; k < (twice === true ? 2 : 1); k++) {
+        const got = yield* ctx.model.ask({
+          prompt: `P ${id}`,
+          schema: { type: 'object' },
+          model: 'claude-prod-1',
+          signal: ctx.signal,
+          callId: `${id}:${ctx.stamp}:${k}`,
+        })
+        if (got.failure === 'stopped') return yield* Effect.fail(new Fault({ kind: 'page', message: '没有答案' }))
+        out.push(got.answer)
+      }
+      return out
+    }),
+  dryAnswer: (expected, sent) => ((sent.input as { breakDry?: boolean }).breakDry === true ? 'dry wrong' : expected),
+}
+const loaded: Loaded = { name: 'layout', ev, grader }
+
+const caseOf = (scenario: string, name: string, over: Partial<AnyCase> = {}): AnyCase => ({
+  scenario,
+  case: name,
+  name: `${scenario}/${name}`,
+  input: { id: `${scenario}/${name}`, s: scenario },
+  expected: 'yes',
+  why: 'w',
+  heldOut: false,
+  from: undefined,
+  ...over,
+})
+
+const readOf = (cases: AnyCase[]): Read<unknown, unknown> => ({ cases, refused: [], found: cases.map((c) => c.name) })
+
+/** What the fake model is asked: the case (from `P <id>`), which of its calls this is, and the whole question. */
+interface Ask {
+  id: string
+  nth: number
+  callId: string
+  model: string
+}
+type Reply = ModelAnswer | Effect.Effect<ModelAnswer>
+
+const ok = (answer: unknown, costUsd: number | null = 0.01): ModelAnswer => ({ answer, costUsd, failure: null })
+const bad = (failure: string, costUsd: number | null = 0.01): ModelAnswer => ({ answer: null, costUsd, failure })
+
+interface Setup {
+  cases?: AnyCase[]
+  /** What the model answers; absent, every call is right. */
+  model?: (a: Ask) => Reply
+  now?: () => Date
+  mkdirNew?: () => Effect.Effect<void, Error>
+  /** Fails the write of a path, with this message. */
+  writeFails?: (path: string) => string | null
+  signal?: AbortSignal
+  uncommitted?: string[]
+}
+
+const fakeBrowser: Browser = { useCase: () => Effect.die('no page is opened by this eval') }
+
+function setup(o: Setup = {}) {
+  const out: string[] = []
+  const files = new Map<string, string>()
+  const asked: Ask[] = []
+  const counts = new Map<string, number>()
+  const launched = { n: 0 }
+  const model: Model = {
+    ask: (q) => {
+      const id = q.prompt.slice(2)
+      const nth = (counts.get(id) ?? 0) + 1
+      counts.set(id, nth)
+      const a: Ask = { id, nth, callId: q.callId, model: q.model }
+      asked.push(a)
+      const r = (o.model ?? (() => ok('yes')))(a)
+      return Effect.isEffect(r) ? r : Effect.succeed(r)
+    },
+  }
+  const controller = new AbortController()
+  const d: EvalsDeps & { real: NonNullable<EvalsDeps['real']> } = {
+    evalsDir: '/e',
+    list: () => Effect.succeed(['layout']),
+    load: () => Effect.succeed(loaded),
+    read: () => Effect.succeed(readOf(o.cases ?? [caseOf('align', 'a')])),
+    launch: () => {
+      launched.n++
+      return Effect.succeed(fakeBrowser)
+    },
+    serve: () => Effect.succeed('http://x'),
+    installed: () => Effect.succeed(true),
+    out: (l) => void out.push(l),
+    signal: o.signal ?? controller.signal,
+    real: {
+      now: o.now ?? (() => new Date('2026-12-29T09:05:00Z')),
+      commit: () => Effect.succeed('abc1234'),
+      uncommitted: () => Effect.succeed(o.uncommitted ?? []),
+      evalsDir: '/e',
+      home: '/h',
+      userHome: '/u',
+      fs: {
+        mkdirp: () => Effect.void,
+        mkdirNew: o.mkdirNew ?? (() => Effect.void),
+        files: () => Effect.succeed([{ name: 'page.html', text: '<p>x</p>' }]),
+        write: (p, t) => {
+          const why = o.writeFails?.(p) ?? null
+          return why === null ? Effect.sync(() => void files.set(p, t)) : Effect.fail(new Error(why))
+        },
+      },
+      makeModel: () => Effect.succeed(model),
+    },
+  }
+  return { d, out, files, asked, launched, controller }
+}
+
+const main = (args: string[], d: EvalsDeps) => Effect.runPromise(evalsMain(args, d))
+const resultOf = (files: Map<string, string>): RunResult => JSON.parse(files.get(`${RUN}/result.json`)!) as RunResult
+const callsOf = (s: { asked: Ask[] }, id: string) => s.asked.filter((a) => a.id === id).length
+
+describe('which cases a name selects', () => {
+  const cases = [
+    caseOf('align', 'a'),
+    caseOf('align', 'b'),
+    caseOf('align', 'h', { heldOut: true }),
+    caseOf('space', 'c'),
+  ]
+
+  it('runs the ordinary cases of one scenario for layout/align, three runs of each', async () => {
+    const s = setup({ cases })
+    expect(await main(['layout/align'], s.d)).toBe(0)
+    expect(s.asked).toHaveLength(6)
+    expect(new Set(s.asked.map((a) => a.id))).toEqual(new Set(['align/a', 'align/b']))
+    expect(resultOf(s.files).cases.map((c) => c.name)).toEqual(['align/a', 'align/b'])
+  })
+
+  it('runs all the ordinary cases for layout, and leaves the held-out one out', async () => {
+    const s = setup({ cases })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(s.asked).toHaveLength(9)
+    expect(callsOf(s, 'align/h')).toBe(0)
+  })
+
+  it('runs one case for layout/space/c', async () => {
+    const s = setup({ cases })
+    expect(await main(['layout/space/c'], s.d)).toBe(0)
+    expect(s.asked.map((a) => a.id)).toEqual(['space/c', 'space/c', 'space/c'])
+  })
+
+  it('refuses a held-out case named on its own, by name and with exit 2, before any browser or call', async () => {
+    const s = setup({ cases })
+    expect(await main(['layout/align/h'], s.d)).toBe(2)
+    expect(s.out.join('\n')).toContain('layout/align/h 是 heldOut 的题')
+    expect(s.launched.n).toBe(0)
+    expect(s.asked).toHaveLength(0)
+  })
+
+  it('has no --held-out flag any more', async () => {
+    const s = setup({ cases })
+    expect(await main(['layout', '--held-out'], s.d)).toBe(2)
+    expect(s.out.join('\n')).toContain('没有 --held-out 这个 flag')
+  })
+
+  it('only takes layout for a paid run', async () => {
+    const s = setup({ cases })
+    s.d.list = () => Effect.succeed(['layout', 'other'])
+    expect(await main(['other'], s.d)).toBe(2)
+    expect(s.asked).toHaveLength(0)
+  })
+})
+
+describe('the free check before the first paid call', () => {
+  it('says nothing for cases that are right, and spends nothing where one is wrong', async () => {
+    const good = setup({})
+    await main(['layout'], good.d)
+    // Before the paid run's own lines there is nothing: the first thing said is the report's heading.
+    expect(good.out[0]).toMatch(/^# layout\/align\/a：/)
+
+    const broken = setup({
+      cases: [caseOf('align', 'a'), caseOf('align', 'x', { input: { id: 'align/x', s: 'align', breakDry: true } })],
+    })
+    expect(await main(['layout'], broken.d)).toBe(1)
+    expect(broken.out.filter((l) => l.startsWith('错  '))).toHaveLength(1)
+    expect(broken.out.join('\n')).toContain('没有调用模型')
+    expect(broken.asked).toHaveLength(0)
+    expect([...broken.files.keys()]).toEqual([])
+  })
+
+  it('still prints every line under --dry', async () => {
+    const s = setup({ cases: [caseOf('align', 'a')] })
+    expect(await main(['layout', '--dry'], s.d)).toBe(0)
+    expect(s.out[0]).toBe('对  align/a')
+  })
+})
+
+describe('a case with none, one, two and three wrong runs of its first three', () => {
+  /** `right[n]` is whether the n-th call of the case is answered right. */
+  const script = (byCase: Record<string, boolean[]>) => (a: Ask) => ok(byCase[a.id]![a.nth - 1] === true ? 'yes' : 'no')
+
+  it('is right after three runs where none is wrong', async () => {
+    const s = setup({ model: script({ 'align/a': [true, true, true] }) })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(s.asked).toHaveLength(3)
+    expect(resultOf(s.files).cases[0]).toMatchObject({ right: true })
+    expect(resultOf(s.files).cases[0]!.runs).toHaveLength(3)
+  })
+
+  it('asks three runs more where one is wrong, and is right where all of those are', async () => {
+    const s = setup({ model: script({ 'align/a': [true, false, true, true, true, true] }) })
+    await main(['layout'], s.d)
+    expect(s.asked).toHaveLength(6)
+    const c = resultOf(s.files).cases[0]!
+    expect(c.runs.map((r) => r.right)).toEqual([true, false, true, true, true, true])
+    expect(c.right).toBe(true)
+    expect(s.asked.map((a) => a.callId.split(':')[1])).toContain('evals-layout-2026-12-29-0905-align-a-6')
+  })
+
+  it('is wrong where one of the three more is wrong', async () => {
+    const s = setup({ model: script({ 'align/a': [true, false, true, true, false, true] }) })
+    await main(['layout'], s.d)
+    expect(s.asked).toHaveLength(6)
+    expect(resultOf(s.files).cases[0]).toMatchObject({ right: false })
+  })
+
+  it('is wrong after three runs where two are wrong, with no more asked', async () => {
+    const s = setup({ model: script({ 'align/a': [false, true, false] }) })
+    await main(['layout'], s.d)
+    expect(s.asked).toHaveLength(3)
+    expect(resultOf(s.files).cases[0]).toMatchObject({ right: false })
+  })
+
+  it('is wrong after three runs where all three are wrong, and the run still finished: exit 0', async () => {
+    const s = setup({ model: script({ 'align/a': [false, false, false] }) })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(s.asked).toHaveLength(3)
+    const r = resultOf(s.files)
+    expect(r.cases[0]).toMatchObject({ right: false })
+    expect(r.ended).toBe('finished')
+  })
+
+  it('runs four cases at once and keeps each one a run at a time', async () => {
+    const cases = ['a', 'b', 'c', 'd', 'e'].map((n) => caseOf('align', n))
+    let running = 0
+    let most = 0
+    const perCase = new Map<string, number>()
+    const s = setup({
+      cases,
+      model: (a) =>
+        Effect.gen(function* () {
+          running += 1
+          most = Math.max(most, running)
+          perCase.set(a.id, (perCase.get(a.id) ?? 0) + 1)
+          expect(perCase.get(a.id)).toBe(a.nth)
+          yield* Effect.sleep('5 millis')
+          running -= 1
+          return ok('yes')
+        }),
+    })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(most).toBe(4)
+    expect(s.asked).toHaveLength(15)
+  })
+})
+
+describe('what is written', () => {
+  it('writes result.json and report.md in the run folder, and ends the screen on the heading and the path', async () => {
+    const s = setup({ uncommitted: [' M evals/layout/entry.ts'] })
+    expect(await main(['layout'], s.d)).toBe(0)
+    const r = resultOf(s.files)
+    expect(r).toMatchObject({
+      format: 1,
+      run: '2026-12-29-0905',
+      eval: 'layout',
+      kind: 'part',
+      agent: 'claude-code',
+      model: 'claude-prod-1',
+      ended: 'finished',
+      stoppedBy: null,
+      notRun: [],
+      live: null,
+      against: null,
+      advice: null,
+      commit: 'abc1234',
+      uncommittedChanges: [' M evals/layout/entry.ts'],
+      grader: { kind: 'code', version: 1 },
+      prompt: {
+        file: 'evals/layout/entry.ts',
+        function: 'promptOf',
+        recipeHash: null,
+        texts: ['SAMPLE ONE', 'SAMPLE TWO'],
+      },
+      rules: { runsPerCase: 3, confirmRuns: 3 },
+    })
+    expect(r.prompt.hash).toMatch(/^[0-9a-f]{12}$/)
+    expect(r.cases[0]!.hash).toMatch(/^[0-9a-f]{12}$/)
+    expect(r.cases[0]!.promptHash).toBe(r.prompt.hash)
+    expect(r.cost.pricedUsd).toBeCloseTo(0.03)
+    expect(s.files.get(`${RUN}/report.md`)).toContain('## 做错的题')
+    expect(s.out).toEqual(['# layout/align/a：没法比', `${RUN}/report.md`])
+    expect(JSON.parse(s.files.get(`${RUN}/align/a/2/grade.json`)!)).toMatchObject([{ item: 'answer', result: 'pass' }])
+    expect(JSON.parse(s.files.get(`${RUN}/align/a/2/call-1.json`)!)).toMatchObject({ answer: 'yes', costUsd: 0.01 })
+  })
+
+  it('is refused by name before any call where the run folder exists', async () => {
+    const s = setup({ mkdirNew: () => Effect.fail(new Error('EEXIST')) })
+    expect(await main(['layout'], s.d)).toBe(1)
+    expect(s.asked).toHaveLength(0)
+    expect(s.out.join('\n')).toContain(RUN)
+  })
+
+  it('says which file is missing where one cannot be written, and exits 1 though the run finished', async () => {
+    const s = setup({ writeFails: (p) => (p.endsWith('report.md') ? 'ENOSPC' : null) })
+    expect(await main(['layout'], s.d)).toBe(1)
+    expect(s.files.has(`${RUN}/result.json`)).toBe(true)
+    expect(s.out.join('\n')).toContain('report.md 没有写下来：ENOSPC')
+    expect(s.out.join('\n')).toContain('# layout/align/a：')
+  })
+
+  it('exits 1 too where only result.json cannot be written, and says so', async () => {
+    const s = setup({ writeFails: (p) => (p.endsWith('result.json') ? 'ENOSPC' : null) })
+    expect(await main(['layout'], s.d)).toBe(1)
+    expect(s.files.has(`${RUN}/report.md`)).toBe(true)
+    expect(s.out.join('\n')).toContain('result.json 没有写下来：ENOSPC')
+  })
+
+  it('prints the report and says nothing was saved where neither file can be written: exit 1', async () => {
+    const s = setup({ writeFails: (p) => (/(result\.json|report\.md)$/.test(p) ? 'EROFS' : null) })
+    expect(await main(['layout'], s.d)).toBe(1)
+    expect(s.out.join('\n')).toContain('## 做错的题')
+    expect(s.out.at(-1)).toContain('没有保存')
+  })
+
+  it('says a record that cannot be written, keeps it in the result, and goes on', async () => {
+    const s = setup({ writeFails: (p) => (p.endsWith('call-1.json') ? 'EIO' : null) })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(s.out.join('\n')).toContain(`could not write ${RUN}/align/a/1/call-1.json: EIO`)
+    const r = resultOf(s.files)
+    expect(r.recordsLost).toEqual([
+      'align/a/1/call-1.json: EIO',
+      'align/a/2/call-1.json: EIO',
+      'align/a/3/call-1.json: EIO',
+    ])
+    expect(s.files.get(`${RUN}/report.md`)).toContain('3 份记录没写下来')
+  })
+
+  it('holds no personal path and no session id, not even in a failure text', async () => {
+    const id = '123e4567-e89b-12d3-a456-426614174000'
+    const text = `error: session ${id} at /Users/x/.lingtai/runs/${id}/log and /Users/x/project failed`
+    const s = setup({
+      model: () => bad(text),
+      writeFails: (p) => (p.endsWith('call-1.json') ? 'cannot write /Users/x/.lingtai/evals/y' : null),
+    })
+    s.d.real.home = '/Users/x/.lingtai'
+    s.d.real.userHome = '/Users/x'
+    expect(await main(['layout'], s.d)).toBe(1)
+    for (const file of [
+      `${RUN.replace('/h', '/Users/x/.lingtai')}/result.json`,
+      `${RUN.replace('/h', '/Users/x/.lingtai')}/report.md`,
+    ]) {
+      const saved = s.files.get(file)!
+      expect(saved, file).toBeDefined()
+      expect(saved).not.toContain('/Users/x')
+      expect(saved).not.toContain(id)
+      expect(saved).toContain('<session>')
+    }
+    expect(s.files.get(`${RUN.replace('/h', '/Users/x/.lingtai')}/result.json`)).toContain('$LINGTAI_HOME')
+  })
+
+  it('counts a call that came back with no price as $0.10 in the cap, and not in the cost', async () => {
+    const s = setup({ model: () => ok('yes', null) })
+    await main(['layout'], s.d)
+    const r = resultOf(s.files)
+    expect(r.cost).toMatchObject({ pricedUsd: 0, unpricedCalls: 3 })
+    expect(r.cases[0]!.runs.every((x) => x.costUsd === null)).toBe(true)
+  })
+})
+
+describe('a run is wrong where its first ask failed, whatever the grade', () => {
+  it('is wrong on a timed-out first ask graded right on a right null, even where the second ask recovers', async () => {
+    const c = caseOf('align', 'n', { input: { id: 'align/n', s: 'align', twice: true }, expected: null })
+    const s = setup({
+      cases: [c],
+      // Each ask is tried twice: two timeouts are a failed first ask; production asks again and the answer is right.
+      model: (a) => (a.nth <= 2 ? bad('timeout: 120s') : ok(null)),
+    })
+    await main(['layout'], s.d)
+    const run = resultOf(s.files).cases[0]!.runs[0]!
+    expect(run.items).toMatchObject([{ item: 'answer', result: 'pass' }])
+    expect(run.right).toBe(false)
+    expect(run.secondCall).toEqual({ recovered: true })
+  })
+})
+
+describe('the cap', () => {
+  it('stops the run at the cap, counts what was spent, saves it as interrupted and says which cases were not run', async () => {
+    const cases = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((n) => caseOf('align', n))
+    const s = setup({ cases, model: () => Effect.sleep('2 millis').pipe(Effect.as(ok('yes', 1))) })
+    expect(await main(['layout'], s.d)).toBe(1)
+    const r = resultOf(s.files)
+    expect(r.ended).toBe('interrupted')
+    expect(r.stoppedBy).toBe('cap')
+    expect(r.notRun.length).toBeGreaterThan(0)
+    expect(r.notRun.every((n) => n.stopped === null)).toBe(true)
+    // Every call that was made is counted, none was made past the reserve.
+    expect(r.cost.pricedUsd).toBe(s.asked.length)
+    expect(s.files.get(`${RUN}/report.md`)).toContain('**没有考完。**')
+  })
+
+  it('does not ask once the reserve for the calls out could pass it: four out at $0.50 each hold back $2', async () => {
+    const latches = [0, 1, 2, 3].map(() => Deferred.makeUnsafe<void>())
+    const cases = ['a', 'b', 'c', 'd', 'e'].map((n) => caseOf('align', n))
+    const s = setup({
+      cases,
+      model: (a) =>
+        a.nth === 1 && a.id < 'align/e'
+          ? Deferred.await(latches[a.id.charCodeAt(6) - 97]!).pipe(Effect.as(ok('yes', 1.4)))
+          : ok('yes', 0),
+    })
+    const done = Effect.runPromise(evalsMain(['layout'], s.d))
+    await new Promise((r) => setTimeout(r, 20))
+    // Four are out, and the fifth case waits for a slot: nothing more can be asked yet.
+    expect(s.asked).toHaveLength(4)
+    for (const g of latches) Effect.runSync(Deferred.succeed(g, undefined))
+    expect(await done).toBe(1)
+    const r = resultOf(s.files)
+    // 4 × 1.4 = 5.6 came back: the fifth case's call is refused at the cap, though each was reserved 0.5 when asked.
+    expect(r.stoppedBy).toBe('cap')
+    expect(r.cost.pricedUsd).toBeCloseTo(5.6)
+  })
+})
+
+describe('a case that does not finish still has what it cost', () => {
+  it('adds up the waiting of both calls where the second reaches its own limit: the case is not run', async () => {
+    const s = setup({
+      model: (a) =>
+        Effect.sleep('15 millis').pipe(Effect.as(a.nth === 1 ? ok('yes', 0.1) : bad('out-of-usd: $0.50', 0.5))),
+    })
+    expect(await main(['layout'], s.d)).toBe(1)
+    const r = resultOf(s.files)
+    expect(r.cases).toEqual([])
+    expect(r.cost.pricedUsd).toBeCloseTo(0.6)
+    expect(r.cost.waitedSeconds).toBeGreaterThanOrEqual(0.025)
+  })
+})
+
+describe('Ctrl+C', () => {
+  it('ends the run as interrupted, waits for the call that is out, saves, and exits 1', async () => {
+    const controller = new AbortController()
+    const cases = ['a', 'b'].map((n) => caseOf('align', n))
+    const s = setup({
+      cases,
+      signal: controller.signal,
+      model: (a) =>
+        Effect.sync(() => {
+          if (a.id === 'align/a' && a.nth === 1) controller.abort()
+        }).pipe(Effect.andThen(Effect.sleep('10 millis')), Effect.as(ok('yes', 0.2))),
+    })
+    expect(await main(['layout'], s.d)).toBe(1)
+    const r = resultOf(s.files)
+    expect(r.ended).toBe('interrupted')
+    expect(r.stoppedBy).toBe('ctrl-c')
+    expect(r.notRun.map((n) => n.name).sort()).toEqual(['align/a', 'align/b'])
+    expect(r.notRun.every((n) => n.stopped === null)).toBe(true)
+    // The calls that were out came back and were counted.
+    expect(r.cost.pricedUsd).toBeCloseTo(0.2 * s.asked.length)
+    expect(s.asked.length).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('--model', () => {
+  it.each(['gpt-4', 'Claude-3', 'claude-', 'claude x', '--dry'])(
+    'refuses %s before anything starts, with exit 2',
+    async (name) => {
+      const s = setup({})
+      expect(await main(['layout', '--model', name], s.d)).toBe(name === '--dry' ? 2 : 2)
+      expect(s.launched.n).toBe(0)
+      expect(s.asked).toHaveLength(0)
+    },
+  )
+
+  it('asks on the model given, and records it', async () => {
+    const s = setup({})
+    expect(await main(['layout', '--model', 'claude-sonnet-4.5'], s.d)).toBe(0)
+    expect(resultOf(s.files).model).toBe('claude-sonnet-4.5')
+  })
+
+  it('interrupts where the service does not know the model: it fails twice', async () => {
+    const s = setup({ model: () => bad('error: model not found') })
+    expect(await main(['layout', '--model', 'claude-nope-9'], s.d)).toBe(1)
+    const r = resultOf(s.files)
+    expect(r.ended).toBe('interrupted')
+    expect(r.stoppedBy).toBe('case')
+    expect(r.notRun[0]).toMatchObject({ name: 'align/a', stopped: 'service' })
+    expect(s.asked).toHaveLength(2)
+  })
+})
+
+describe('a fault of a case', () => {
+  it('stops the run with the case named, and the kind of fault as its stopped', async () => {
+    const c = caseOf('align', 'a')
+    const s = setup({ cases: [c, caseOf('align', 'b')], model: () => ok('yes') })
+    // A grader that breaks its form on the paid run only: a case fault, after the free check passed.
+    let graded = 0
+    s.d.load = () =>
+      Effect.succeed({
+        ...loaded,
+        grader: {
+          ...grader,
+          grade: (q) =>
+            ++graded > 2 ? Effect.fail(new Fault({ kind: 'measurement', message: '量不对' })) : grader.grade(q),
+        },
+      })
+    expect(await main(['layout'], s.d)).toBe(1)
+    const r = resultOf(s.files)
+    expect(r.stoppedBy).toBe('case')
+    expect(r.notRun.filter((n) => n.stopped !== null)).toHaveLength(1)
+    // The expectation does not hold: that is `case` in the result, though the grader calls it a measurement.
+    expect(r.notRun.find((n) => n.stopped !== null)).toMatchObject({ stopped: 'case', why: '量不对' })
+  })
+
+  it.each([
+    ['a measurement that failed', { kind: 'page', measuring: true }, 'measurement'],
+    ['another page operation that failed', { kind: 'page' }, 'page'],
+    ['a label that fits no line', { kind: 'case' }, 'case'],
+  ] as const)('saves %s as %s', async (_what, f, stopped) => {
+    const s = setup({ model: () => ok('yes') })
+    // The free check passes (its one run), then the paid run's fault.
+    let runs = 0
+    s.d.load = () =>
+      Effect.succeed({
+        ...loaded,
+        ev: {
+          ...ev,
+          run: (input, ctx) => (++runs > 1 ? Effect.fail(new Fault({ ...f, message: '坏了' })) : ev.run(input, ctx)),
+        },
+      })
+    expect(await main(['layout'], s.d)).toBe(1)
+    expect(resultOf(s.files).notRun[0]).toMatchObject({ stopped, why: '坏了' })
+  })
+})

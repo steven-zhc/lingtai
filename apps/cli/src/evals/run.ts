@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 /**
- * `pnpm evals [<eval>[/<scenario>[/<case>]]] [--dry] [--held-out] [--model <name>]` (#1995, #2011, ADR 0133): a
+ * `pnpm evals [<eval>[/<scenario>[/<case>]]] [--dry] [--model <name>]` (#1995, #2011, #2013, ADR 0133): a
  * developer's entry, never a `lingtai` command and never reached from `entry.ts`. An eval is any `evals/<name>/` that
  * has an `entry.ts`. `--dry` opens each case's page in a real browser and runs its step through the production runner
  * with a model that answers as the case's expected result says, so every case must grade right.
@@ -11,6 +11,7 @@ import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
  */
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { homedir } from 'node:os'
 import { dirname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
@@ -18,23 +19,29 @@ import { promisify } from 'node:util'
 import { createRuntime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
 import { stateDir } from '@lingtai/env'
+import { RULES, needsConfirming } from '@lingtai/evals/adopt'
 import { type Call, type Eval, Fault, type Grader, type Item } from '@lingtai/evals/define'
-import {
-  ABILITIES,
-  type Browser,
-  type Model,
-  type ModelAnswer,
-  STEP_MODEL,
-  measured,
-  promptIdOf,
-} from '@lingtai/verify'
+import { type Browser, type Model, type ModelAnswer } from '@lingtai/verify'
 import { chromiumInstalled, chromiumRefusal, launchBrowser, loadPlaywright } from '@lingtai/verify/playwright'
 import { Effect, type Scope } from 'effect'
 
 import { chatDir, prepare } from '../discuss.ts'
 import { runtimeModel } from '../verify.ts'
+import { STOPPED, type RunState, type StoppedKind, newLedger, recorded, stop } from './ask.ts'
 import { type Case, type Read, readCases } from './cases.ts'
-import { type Graded, RUNS, type Scored, budgeted, newLedger, runIdOf, summaryOf, withModel } from './score.ts'
+import { reportOf } from './report.ts'
+import {
+  type CaseFile,
+  type CaseRecord,
+  type NotRun,
+  type RunRecord,
+  caseHashOf,
+  resultOf,
+  runIdOf,
+  save,
+  scrubber,
+  sealed,
+} from './store.ts'
 
 /** An eval as the runner holds it: what it reads and gives is its own, so the runner sees `unknown`. */
 export type AnyEval = Eval<unknown, unknown, unknown>
@@ -115,16 +122,22 @@ export interface EvalsDeps {
 export interface RealDeps {
   now: () => Date
   commit: () => Effect.Effect<string>
-  /** The repository's `evals/` directory: `<eval>/results/` and `<eval>/prompt.snapshot.md` go under it. */
+  /** The repository's `evals/` directory: a case's own files are read from `<eval>/cases/`. */
   evalsDir: string
-  /** `LINGTAI_HOME`: each answer goes to `<home>/evals/<eval>/<run>/<scenario>/<case>/<n>/`. */
+  /** `LINGTAI_HOME`: a run goes to `<home>/evals/<eval>/<run>/`, each answer to `<scenario>/<case>/<n>/` under it. */
   home: string
+  /** The person's home directory, which no saved file may name. */
+  userHome: string
+  /** What is changed and not committed, one line each. */
+  uncommitted: () => Effect.Effect<string[]>
   fs: {
     /** `mkdir -p`. */
     mkdirp: (path: string) => Effect.Effect<void, Error>
     /** A `mkdir` that fails where the folder exists. */
     mkdirNew: (path: string) => Effect.Effect<void, Error>
     write: (path: string, text: string) => Effect.Effect<void, Error>
+    /** A case's folder, the files other than `case.json`. */
+    files: (dir: string) => Effect.Effect<CaseFile[], Error>
   }
   /** The production model port; built once per command. */
   makeModel: () => Effect.Effect<Model, { message: string }, Scope.Scope>
@@ -148,15 +161,15 @@ export const FLAGS: readonly FlagRow[] = [
     excludes: ['--model'],
     usage: '不调用模型，按标准答案答，检查题目本身；不写名字就检查所有的 eval',
   },
-  { flag: '--held-out', takes: null, excludes: [], usage: '只跑 heldOut 的题' },
-  { flag: '--model', takes: '<name>', excludes: ['--dry'], usage: '付费跑时换一个模型（结果不算生产模型的）' },
+  { flag: '--model', takes: '<name>', excludes: ['--dry'], usage: '付费跑时换一个模型（名字要以 claude- 开头）' },
 ]
 
 export const USAGE = [
   '用法：pnpm evals [<eval>[/<场景>[/<题>]]] [flags]',
   '  pnpm evals --dry                 检查所有的 eval',
   '  pnpm evals --dry layout/align    检查 layout 的 align 场景',
-  '  pnpm evals layout                付费跑 layout（不加 --dry 只认 layout 这一个名字）',
+  '  pnpm evals layout                付费跑 layout 的所有普通题',
+  '  pnpm evals layout/align          付费跑 layout 的 align 场景（也可以写到一道题）',
   'flags:',
   ...FLAGS.map((f) => `  ${(f.takes === null ? f.flag : `${f.flag} ${f.takes}`).padEnd(18)} ${f.usage}`),
 ].join('\n')
@@ -164,7 +177,6 @@ export const USAGE = [
 interface Parsed {
   names: string[]
   dry: boolean
-  heldOut: boolean
   model: string | undefined
   refused: string | null
 }
@@ -197,7 +209,6 @@ function parseArgs(args: readonly string[]): Parsed {
   return {
     names,
     dry: given.has('--dry'),
-    heldOut: given.has('--held-out'),
     model: typeof model === 'string' ? model : undefined,
     refused,
   }
@@ -209,10 +220,14 @@ export type CaseResult =
       case: Case<unknown, unknown>
       items: readonly Item[]
       right: boolean
+      /** The first answer, as the eval read it. */
+      output: unknown
       recovered: boolean | null
       secondFault: string | null
     }
   | { case: Case<unknown, unknown>; fault: Fault }
+  /** An ask was answered *stopped*: the command stopped, and this run is not graded. */
+  | { case: Case<unknown, unknown>; stopped: true }
 
 /** A Fault is told by its tag, so that one made by another copy of `define.ts` is still one. */
 const isFault = (x: unknown): x is Fault =>
@@ -264,7 +279,7 @@ interface RunOne {
 function runCase(loaded: Loaded, c: Case<unknown, unknown>, o: RunOne): Effect.Effect<CaseResult> {
   return Effect.gen(function* () {
     const calls: Call[] = []
-    const box: { fault: Fault | null } = { fault: null }
+    const box: { fault: Fault | null; stopped: boolean } = { fault: null, stopped: false }
     const model: Model = {
       ask: (q) =>
         Effect.gen(function* () {
@@ -273,7 +288,12 @@ function runCase(loaded: Loaded, c: Case<unknown, unknown>, o: RunOne): Effect.E
           if (isFault(got)) {
             box.fault ??= got
             o.abort()
-            return { answer: null, costUsd: 0, failure: 'stopped' }
+            return { answer: null, costUsd: 0, failure: STOPPED }
+          }
+          if (got.failure === STOPPED) {
+            box.stopped = true
+            o.abort()
+            return got
           }
           calls.push({ prompt: q.prompt, answer: got, ms: Date.now() - began })
           return got
@@ -291,6 +311,7 @@ function runCase(loaded: Loaded, c: Case<unknown, unknown>, o: RunOne): Effect.E
       })
       .pipe(Effect.result)
     if (box.fault !== null) return { case: c, fault: box.fault }
+    if (box.stopped) return { case: c, stopped: true }
     if (ran._tag === 'Failure') return { case: c, fault: ran.failure }
     const [first, second] = ran.success
     if (first === undefined) {
@@ -311,6 +332,7 @@ function runCase(loaded: Loaded, c: Case<unknown, unknown>, o: RunOne): Effect.E
       case: c,
       items: one.success,
       right: one.success.every((i) => i.result === 'pass'),
+      output: first,
       recovered: again === null ? null : again._tag === 'Success' && again.success.every((i) => i.result === 'pass'),
       secondFault: again?._tag === 'Failure' ? again.failure.message : null,
     }
@@ -320,6 +342,7 @@ function runCase(loaded: Loaded, c: Case<unknown, unknown>, o: RunOne): Effect.E
 /** What a case's line says: the outcome, the case, and each failed item with its reason. */
 function lineOf(loaded: Loaded, r: CaseResult): string {
   if ('fault' in r) return `故障（${r.fault.kind}）${r.case.name}：${r.fault.message}`
+  if ('stopped' in r) return `停了  ${r.case.name}`
   const failed = r.items
     .filter((i) => i.result === 'fail')
     .map((i) => `${loaded.grader.items[i.item]?.short ?? i.item}：${i.reason}`)
@@ -334,6 +357,14 @@ function lineOf(loaded: Loaded, r: CaseResult): string {
   return `${r.right ? '对' : '错'}  ${r.case.name}${failed.length === 0 ? '' : `  ${failed.join('；')}`}${second}`
 }
 
+/**
+ * What a fault is in the saved result (ADR 0133): `page` is a page operation that failed, `measurement` a failed
+ * `seen`, `window` or `unstyled`, and `case` a label that fits no line or an expectation that does not hold, which
+ * is the fault's own `measurement`.
+ */
+const stoppedOf = (f: Fault): StoppedKind =>
+  f.kind === 'page' ? (f.measuring === true ? 'measurement' : 'page') : 'case'
+
 const refuse = (deps: EvalsDeps, why: string): number => {
   deps.out(why)
   deps.out(USAGE)
@@ -345,15 +376,20 @@ interface Job {
   loaded: Loaded
   base: string
   cases: readonly Case<unknown, unknown>[]
-  leftOut: number
 }
 
-/** The exit code: 0 only where every case is right (`--dry`) or the set passes (the real run). */
+/** A model the service could have: it says nothing about whether the service knows it. */
+const MODEL_NAME = /^claude-[a-z0-9][a-z0-9.-]*$/
+
+/** The exit code: 0 where every case is right (`--dry`) or the run finished, whatever it found (the real run). */
 export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effect<number> {
   return Effect.gen(function* () {
     const parsed = parseArgs(args)
     if (parsed.refused !== null) return refuse(deps, parsed.refused)
     if (parsed.names.length === 0 && !parsed.dry) return refuse(deps, '没有写名字')
+    if (parsed.model !== undefined && !MODEL_NAME.test(parsed.model)) {
+      return refuse(deps, `--model 要写 claude- 开头的模型名，收到了 ${parsed.model}`)
+    }
     const [evalName, scenario, caseName, ...rest] = parsed.names.length === 0 ? [] : parsed.names[0]!.split('/')
     const parts = [evalName, scenario, caseName]
     if (parsed.names.length > 0 && (rest.length > 0 || parts.some((p) => p === ''))) {
@@ -369,8 +405,8 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
       deps.out(`没有 eval "${evalName}"；有的是：${there.join('、')}`)
       return 2
     }
-    if (!parsed.dry && parsed.names[0] !== 'layout') {
-      return refuse(deps, '不加 --dry 的付费跑只能是 layout（不分场景，也不分题）')
+    if (!parsed.dry && evalName !== 'layout') {
+      return refuse(deps, '不加 --dry 的付费跑现在只有 layout')
     }
     const real = deps.real
     if (!parsed.dry && real === undefined) {
@@ -418,21 +454,19 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
       for (const r of refused) deps.out(r)
       return 1
     }
-    // `--dry` without `--held-out` proves every case, as it always did; a real run leaves the held-out ones out.
+    // `--dry` proves every case; a real run leaves the held-out ones out (#2014 runs them), and refuses one by name.
     const jobs: Omit<Job, 'base'>[] = loads.map(({ loaded, read }) => {
       const asked = read.cases.filter(
         (c) => (scenario === undefined || c.scenario === scenario) && (caseName === undefined || c.case === caseName),
       )
-      const cases = parsed.heldOut
-        ? asked.filter((c) => c.heldOut)
-        : parsed.dry
-          ? asked
-          : asked.filter((c) => !c.heldOut)
-      return { loaded, cases, leftOut: asked.length - cases.length }
+      return { loaded, cases: parsed.dry ? asked : asked.filter((c) => !c.heldOut) }
     })
+    if (!parsed.dry && caseName !== undefined && jobs[0]!.cases.length === 0) {
+      return refuse(deps, `${evalName}/${scenario}/${caseName} 是 heldOut 的题，付费跑现在不跑它`)
+    }
     const empty = jobs.find((j) => j.cases.length === 0)
     if (empty !== undefined) {
-      deps.out(`${empty.loaded.name} 没有${parsed.heldOut ? ' heldOut 的' : ''}题可跑`)
+      deps.out(`${empty.loaded.name} 没有题可跑`)
       return 1
     }
     if (!(yield* deps.installed())) {
@@ -485,11 +519,12 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
                 }),
               `evals-${job.loaded.name}-${c.scenario}-${c.case}`,
             )
-            deps.out(lineOf(job.loaded, r))
+            // A paid run's free check says a line only for a problem.
+            if (parsed.dry || 'fault' in r || !('right' in r && r.right)) deps.out(lineOf(job.loaded, r))
             total += 1
             // A fault names its case and ends the run: nothing after it is worth the time.
             if ('fault' in r) return 1
-            if (r.right) right += 1
+            if ('right' in r && r.right) right += 1
             if (first !== undefined) questions.push({ ev: job.loaded.name, c, text: first })
           }
         }
@@ -506,7 +541,6 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
           }
           return right === total && repeats === 0 ? 0 : 1
         }
-        deps.out(`对 ${right} / 共 ${total}`)
         if (right < total) {
           deps.out('题目的标准答案不全对：没有调用模型')
           return 1
@@ -530,7 +564,10 @@ type RunOneFn = (
   stamp: string,
 ) => Effect.Effect<CaseResult>
 
-/** The real run: each case's step three times on the model, under the caps, and the summary. */
+/**
+ * The real run (ADR 0133 §7, §8): each case's step three times on the model, three more where exactly one was wrong,
+ * four cases at once, under the cap. What comes of it is `result.json`, and `report.md` made from it.
+ */
 function realRun(
   job: Job,
   parsed: Parsed,
@@ -540,8 +577,20 @@ function realRun(
 ): Effect.Effect<number, never, Scope.Scope> {
   return Effect.gen(function* () {
     const { loaded, cases } = job
-    const run = runIdOf(real.now())
+    const started = real.now()
+    const run = runIdOf(started)
     const runDir = join(real.home, 'evals', loaded.name, run)
+    // Each case's files are read before anything is spent: a hash that cannot be made refuses the run.
+    const caseDir = (c: Case<unknown, unknown>) => join(real.evalsDir, loaded.name, 'cases', c.scenario, c.case)
+    const hashes = new Map<string, string>()
+    for (const c of cases) {
+      const files = yield* real.fs.files(caseDir(c)).pipe(Effect.result)
+      if (files._tag === 'Failure') {
+        deps.out(`cannot read ${caseDir(c)}, so this run is refused: ${files.failure.message}`)
+        return 1
+      }
+      hashes.set(c.name, caseHashOf(c, files.success))
+    }
     // The folder is made before the first call, with a `mkdir` that fails where it exists: a second run in the
     // same minute is refused by name here and never spends.
     const made = yield* real.fs.mkdirp(dirname(runDir)).pipe(Effect.andThen(real.fs.mkdirNew(runDir)), Effect.result)
@@ -554,80 +603,136 @@ function realRun(
       deps.out(inner.failure.message)
       return 1
     }
-    const model = parsed.model ?? STEP_MODEL
-    const place = parsed.model === undefined ? inner.success : withModel(inner.success, parsed.model)
-    // A write that fails is said and kept for the summary, and never stops a run that has already spent money:
-    // a run with a missing answer, grade or snapshot is not one that passes.
-    const writeFailures: string[] = []
+    const model = parsed.model ?? loaded.ev.runtime.model
+    const commit = yield* real.commit()
+    const uncommittedChanges = yield* real.uncommitted()
+    // A record that cannot be written is said and kept for the report, and never stops a run that is spending.
+    const recordsLost: string[] = []
     const write = (path: string, text: string): Effect.Effect<void> =>
       real.fs.write(path, text).pipe(
         Effect.catch((e) =>
           Effect.sync(() => {
-            writeFailures.push(`${path}: ${e.message}`)
+            recordsLost.push(`${path.startsWith(`${runDir}/`) ? path.slice(runDir.length + 1) : path}: ${e.message}`)
             deps.out(`could not write ${path}: ${e.message}`)
           }),
         ),
+        // A record is never half-kept: a Ctrl+C that lands during the write neither loses it nor skips the report.
+        Effect.uninterruptible,
       )
     const ledger = newLedger()
-    const scored: Scored[] = []
-    for (const c of cases) {
-      const runs: Graded[] = []
-      for (let n = 1; n <= RUNS; n++) {
-        const dir = join(runDir, c.scenario, c.case, String(n))
-        const r = yield* one(
-          job,
-          c,
-          (abort) => {
-            const port = budgeted(place, {
-              ledger,
-              abort,
-              caseName: c.name,
-              dir,
-              write,
-              onFirstPrompt: (prompt) => write(join(real.evalsDir, loaded.name, 'prompt.snapshot.md'), prompt),
-            })
-            return (q) => port.ask(q)
-          },
-          `evals-${loaded.name}-${run}-${c.scenario}-${c.case}-${n}`,
-        )
-        // A halt first: its run comes back `interrupted`, which the eval would call a fault of the page.
-        if (ledger.halt !== null) break
-        deps.out(lineOf(loaded, r))
-        if ('fault' in r) return 1
-        yield* write(join(dir, 'grade.json'), `${JSON.stringify(r.items, null, 2)}\n`)
-        runs.push({ items: r.items, recovered: r.recovered })
-      }
-      if (ledger.halt !== null) break
-      scored.push({ name: c.name, runs })
-    }
-    const ability = ABILITIES.find((a) => a.id === loaded.name)!
-    const { text, verdict } = summaryOf({
-      eval: loaded.name,
-      items: Object.fromEntries(Object.entries(loaded.grader.items).map(([k, v]) => [k, v.short])),
-      run,
-      commit: yield* real.commit(),
-      model,
-      overridden: parsed.model !== undefined,
-      promptId: promptIdOf(ability),
-      measured: measured(ability, [model]),
-      scored,
-      unfinished: cases.filter((c) => !scored.some((s) => s.name === c.name)).map((c) => c.name),
-      heldOutRun: parsed.heldOut,
-      leftOut: job.leftOut,
-      priced: ledger.priced,
-      unpriced: ledger.unpriced,
-      halt: ledger.halt,
-      writeFailures,
-    })
-    const file = join(real.evalsDir, loaded.name, 'results', `${run}.md`)
-    const saved = yield* real.fs.mkdirp(dirname(file)).pipe(Effect.andThen(real.fs.write(file, text)), Effect.result)
-    if (saved._tag === 'Failure') {
-      deps.out(text)
-      deps.out(`could not write ${file}: ${saved.failure.message}`)
+    // The first Ctrl+C ends the run as interrupted, and it is saved; a second kills the process (see the bottom).
+    const onCtrlC = () => stop(ledger, { by: 'ctrl-c', why: 'Ctrl+C', caseName: null, kind: null })
+    if (deps.signal.aborted) onCtrlC()
+    else deps.signal.addEventListener('abort', onCtrlC, { once: true })
+
+    const confirm = RULES.runsPerCase + 1
+    /** One case to its end: the runs it asks for, or the fact that the command stopped before it had them all. */
+    const toEnd = (c: Case<unknown, unknown>) =>
+      Effect.gen(function* () {
+        const runs: RunRecord[] = []
+        for (let n = 1; n <= RULES.runsPerCase + RULES.confirmRuns; n++) {
+          if (n === confirm && !needsConfirming(runs.map((r) => r.right))) break
+          if (ledger.halt !== null) return { done: null }
+          const dir = join(runDir, c.scenario, c.case, String(n))
+          let state!: RunState
+          const r = yield* one(
+            job,
+            c,
+            (abort) => {
+              const made = recorded(inner.success, { model: parsed.model, ledger, dir, caseName: c.name, write, abort })
+              state = made.state
+              return (q) => made.model.ask(q)
+            },
+            `evals-${loaded.name}-${run}-${c.scenario}-${c.case}-${n}`,
+          )
+          if ('stopped' in r) return { done: null }
+          if ('fault' in r) {
+            deps.out(lineOf(loaded, r))
+            // Whoever stopped first keeps the stop: a fault that is a consequence of it is not the case's own.
+            stop(ledger, { by: 'case', why: r.fault.message, caseName: c.name, kind: stoppedOf(r.fault) })
+            return { done: null }
+          }
+          yield* write(join(dir, 'grade.json'), `${JSON.stringify(r.items, null, 2)}\n`)
+          runs.push({
+            output: r.output,
+            secondCall: r.recovered === null ? null : { recovered: r.recovered },
+            items: r.items,
+            right: r.right && !state.firstFailed,
+            costUsd: state.costUsd,
+            seconds: state.ms / 1000,
+          })
+        }
+        const record: Omit<CaseRecord, 'promptHash' | 'right'> = {
+          name: c.name,
+          heldOut: c.heldOut,
+          hash: hashes.get(c.name)!,
+          input: c.input,
+          expected: c.expected,
+          runs,
+        }
+        return { done: record }
+      })
+
+    // The cases are the unit of concurrency, and a run of a case goes after the one before it. `forEach` returns
+    // only when every case has, so every call still out has been waited for and counted by then.
+    const ended = yield* Effect.forEach(cases, toEnd, { concurrency: 4 }).pipe(
+      Effect.ensuring(Effect.sync(() => deps.signal.removeEventListener('abort', onCtrlC))),
+    )
+    const halt = ledger.halt
+    const done = ended.flatMap((e) => (e.done === null ? [] : [e.done]))
+    const notRun: NotRun[] = cases.flatMap((c, k): NotRun[] =>
+      ended[k]!.done !== null
+        ? []
+        : [
+            {
+              name: c.name,
+              heldOut: c.heldOut,
+              why: halt?.why ?? '没有考',
+              stopped: halt?.caseName === c.name ? halt.kind : null,
+            },
+          ],
+    )
+    const ended2 = real.now()
+    const scrub = scrubber({ home: real.home, user: real.userHome })
+    const result = sealed(
+      resultOf({
+        run,
+        eval: loaded.name,
+        prompt: loaded.ev.prompt,
+        agent: loaded.ev.runtime.agent,
+        model,
+        grader: { kind: loaded.grader.kind, version: loaded.grader.version },
+        commit,
+        uncommittedChanges,
+        startedAt: started.toISOString(),
+        seconds: (ended2.getTime() - started.getTime()) / 1000,
+        done,
+        notRun,
+        halt,
+        priced: ledger.priced,
+        unpriced: ledger.unpriced,
+        waitedMs: ledger.ms,
+        recordsLost,
+      }),
+      scrub,
+    )
+    const report = reportOf(result)
+    const saved = yield* save(real.fs.write, runDir, result, report)
+    const heading = report.split('\n')[0]!
+    if (saved.result === null && saved.report === null) {
+      deps.out(heading)
+      deps.out(join(runDir, 'report.md'))
+    } else if (saved.result === null || saved.report === null) {
+      deps.out(report)
+      const lost = saved.result === null ? 'report.md' : 'result.json'
+      deps.out(`${lost} 没有写下来：${(saved.result ?? saved.report)!.message}；另一个在 ${runDir}`)
+      return 1
+    } else {
+      deps.out(report)
+      deps.out(`没有保存：result.json 和 report.md 都写不下来（${saved.result.message}）`)
       return 1
     }
-    deps.out(`${file}: ${verdict}`)
-    return verdict === 'passes' ? 0 : 1
+    return result.ended === 'finished' ? 0 : 1
   })
 }
 
@@ -648,6 +753,20 @@ export const realModel = (): Effect.Effect<Model, { message: string }, Scope.Sco
 
 /** The files a real run writes, as Effects. */
 export const nodeFs: RealDeps['fs'] = {
+  files: (dir) =>
+    Effect.tryPromise({
+      try: () =>
+        readdir(dir, { withFileTypes: true }).then((all) =>
+          Promise.all(
+            all
+              .filter((e) => e.isFile() && e.name !== 'case.json')
+              .map((e) => e.name)
+              .sort()
+              .map((name) => readFile(join(dir, name), 'utf8').then((text) => ({ name, text }))),
+          ),
+        ),
+      catch: (e) => e as Error,
+    }),
   mkdirp: (path) =>
     Effect.tryPromise({ try: () => mkdir(path, { recursive: true }), catch: (e) => e as Error }).pipe(Effect.asVoid),
   mkdirNew: (path) => Effect.tryPromise({ try: () => mkdir(path), catch: (e) => e as Error }).pipe(Effect.asVoid),
@@ -663,6 +782,16 @@ const gitHead = (): Effect.Effect<string> =>
     try: () => promisify(execFile)('git', ['rev-parse', '--short', 'HEAD']).then((r) => r.stdout.trim()),
     catch: (e) => e,
   }).pipe(Effect.orElseSucceed(() => 'unknown'))
+
+/** What git says is changed and not committed, a line for each file. */
+const gitUncommitted = (): Effect.Effect<string[]> =>
+  Effect.tryPromise({
+    try: () =>
+      promisify(execFile)('git', ['status', '--porcelain', '--untracked-files=all']).then((r) =>
+        r.stdout.split('\n').filter((l) => l !== ''),
+      ),
+    catch: (e) => e,
+  }).pipe(Effect.orElseSucceed(() => ['unknown']))
 
 /**
  * Whether Chromium is installed, asked after Playwright is loaded: loading sets `PLAYWRIGHT_BROWSERS_PATH` (Lingtai's
@@ -701,8 +830,15 @@ export const serveDir = (dir: string): Effect.Effect<string, never, Scope.Scope>
 
 if (import.meta.main) {
   const controller = new AbortController()
-  // Ctrl+C interrupts the fiber, whose scope closes the browser and the server.
-  process.once('SIGINT', () => controller.abort())
+  // The first Ctrl+C ends the run where it is: a paid one is saved as interrupted. The fiber is not interrupted, so
+  // nothing is lost to it; a second Ctrl+C kills the process.
+  let presses = 0
+  process.on('SIGINT', () => {
+    presses += 1
+    if (presses > 1) process.exit(130)
+    console.log('Ctrl+C：正在收尾（已经发出的调用会等它回来）；再按一次直接退出')
+    controller.abort()
+  })
   const evalsDir = fileURLToPath(new URL('../../../../evals', import.meta.url))
   const main = evalsMain(process.argv.slice(2), {
     evalsDir,
@@ -711,8 +847,17 @@ if (import.meta.main) {
     out: (l) => console.log(l),
     installed: chromiumReady,
     signal: controller.signal,
-    real: { now: () => new Date(), commit: gitHead, evalsDir, home: stateDir(), fs: nodeFs, makeModel: realModel },
+    real: {
+      now: () => new Date(),
+      commit: gitHead,
+      uncommitted: gitUncommitted,
+      evalsDir,
+      home: stateDir(),
+      userHome: homedir(),
+      fs: nodeFs,
+      makeModel: realModel,
+    },
   })
-  const exit = await Effect.runPromiseExit(main, { signal: controller.signal })
+  const exit = await Effect.runPromiseExit(main)
   process.exitCode = exit._tag === 'Success' ? exit.value : 130
 }
