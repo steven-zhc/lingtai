@@ -141,16 +141,16 @@ never report a fault.
 
 8. **Judges are declared at `proposed`, one per direction.** `judge:` is legal
    only at `proposed`. The direction (`JudgeWhen`) is read off the arriving
-   ending by `whenOf` in `packages/conductor/src/proposed-route.ts`: `red` (any
-   refusal before `merge`), `verify-failed` and `conflict` (from the merge lane),
-   `needs-input` (an `asked` ending) and `findings` (`review`'s, judged on the way
-   through). `judgeDeclaredAt` takes the first entry whose `when:` matches. A
-   judge is either a built-in — `same-worktree`, a synchronous function that
-   spends nothing (back to `implement` if offered, else a person) — or a runtime
+   proposal by `whenOf` in `packages/conductor/src/proposed-route.ts`;
+   `JudgeWhen` in `packages/domain/src/proposal.ts` names the possible causes.
+   `judgeDeclaredAt` takes the first entry whose `when:` matches. A
+   judge is either a built-in — `same-worktree`, `merge-the-base` or
+   `check-the-evidence`, each synchronous and free — or a runtime
    (`claude-code`, `codex`), which is an agent dispatched and paid for one
    answer, with optional `model:` and `limits:`. Where nothing is declared,
-   `BUILT_IN_FOR` answers: `red` and `verify-failed` get `same-worktree`;
-   `conflict`, `needs-input` and `findings` go to a person.
+   `BUILT_IN_FOR` answers: `red`, `verify-failed` and `acceptance-red` get
+   `same-worktree`; `base-moved` gets `merge-the-base` and `already-done`
+   gets `check-the-evidence`. Causes with no built-in reach a person.
 
 9. **Only `proposed` may send an attempt to a person.** `waiting` has one way in. A
    `human:` or `watch:` is legal at `proposed` and nowhere else, so a hold

@@ -1,8 +1,8 @@
 English · [中文](README.zh-CN.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="doc/logo-dark.png">
-  <img src="doc/logo.png" alt="" width="64">
+  <source media="(prefers-color-scheme: dark)" srcset="apps/site/public/logo-dark.png">
+  <img src="apps/site/public/logo.png" alt="" width="64">
 </picture>
 
 # Lingtai
@@ -17,17 +17,15 @@ English · [中文](README.zh-CN.md)
 
 **Agents play. Lingtai conducts.**
 
-Lingtai takes a queue of tickets, hands them to coding agents — several at
-once, each in a worktree of its own — and holds each change at checks and a
-cold review until it passes. It merges what passes, or stops for you. Every
-step is written to a log on your machine as a result you can check: what the
-agent was given, what it produced, what passed, who let it through, and what it
-cost.
+Lingtai can put coding agents to work on several queued tickets at once,
+each in its own worktree. Before a change lands, Lingtai runs the checks
+and reviews your recipe specifies. You can check results and spend in the
+SQLite or Postgres event log.
 
-<a href="doc/img/shot-board-full.png"><img src="doc/img/shot-board.png" alt="The board — queued, running, waiting on you, landed" width="880"></a>
+<a href="https://lingtai-img.hczhang.com/img/shot-board-full.png"><img src="https://lingtai-img.hczhang.com/img/shot-board.png" alt="The board — queued, running, waiting on you, landed" width="880"></a>
 *The board — queued, running, waiting on you, landed*
 
-<a href="https://www.youtube.com/watch?v=s27esf-NQlc"><img src="doc/img/film-poster.jpg" alt="Play the film: one ticket, filed to landed (2:11, narrated, with subtitles)" width="880"></a>
+<a href="https://www.youtube.com/watch?v=s27esf-NQlc"><img src="apps/site/public/img/film-poster.jpg" alt="Play the film: one ticket, filed to landed (2:11, narrated, with subtitles)" width="880"></a>
 *The film, 2:11 — one ticket, filed to landed (YouTube, narrated, with subtitles)*
 
 ## Install
@@ -38,6 +36,16 @@ You need Git, and Claude Code or Codex signed in. Everything else is on [require
 curl -fsSL https://lingtai.hczhang.com/install.sh | sh
 ```
 
+If your shell cannot find `lingtai`, add the directory the installer prints to your `PATH`.
+
+## Before you run it
+
+- New projects default to sandboxing. If unsupported, runs proceed unsandboxed unless the recipe sets `sandbox.required: true`. Check with `lingtai doctor`.
+- Sandboxed agents can read their own token or login. Codex can also write its login file.
+- Recipe `run:` commands run outside the sandbox. See [safety](https://lingtai.hczhang.com/docs/safety/).
+- An optional [daily spend ceiling](https://lingtai.hczhang.com/docs/checks-and-spend/) blocks new work. Active runs continue.
+- [Report a vulnerability](SECURITY.md)
+
 ## Start
 
 ```sh
@@ -46,21 +54,22 @@ lingtai start                          # leave it running
 lingtai board                          # in a second terminal
 ```
 
-`init` asks a few questions and writes the project's recipe. Then open a ticket — a GitHub issue with a kind label such as `feature` (and, in a team project, assigned to you), or `lingtai ticket new` for a local project — and watch it on the board.
+`init` writes the project recipe. For local tickets, use `lingtai ticket new`.
+On GitHub, choose an unblocked issue with a kind your recipe takes, such as
+`feature`. Remove `lingtai:hold` when ready. Team projects default to issues
+assigned to you.
 
-The [tutorial](https://lingtai.hczhang.com/docs/tutorial/) walks one ticket through, from install to landed, in about ten minutes of your time. It has four ways: GitHub or a local checkout, working alone or with a team.
+A `brief` ticket can land even if acceptance hasn't passed. In a team project,
+changes land on your personal branch first. You submit them in a PR.
 
-## Before you run it
-
-- The agent runs on your machine, in a worktree of its own. A new project runs it in a sandbox: it cannot read your keys or logins, and reaches only an allowlist of hosts. See [safety](https://lingtai.hczhang.com/docs/safety/).
-- Lingtai is free. What a run costs is your agent's, and a daily ceiling stops it: see [checks and spend](https://lingtai.hczhang.com/docs/checks-and-spend/).
-- Report a vulnerability: [SECURITY.md](SECURITY.md).
+The [tutorial](https://lingtai.hczhang.com/docs/tutorial/) walks you from installation to your first landed ticket.
 
 ## Learn more
 
 - [The handbook](https://lingtai.hczhang.com/docs/fit/): who it is for, install, the tutorial, then one chapter per idea
 - [Concepts](https://lingtai.hczhang.com/docs/concepts/): what happens to one ticket
 - [Why it is built this way](doc/why.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## License
 

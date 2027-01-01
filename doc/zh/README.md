@@ -1,6 +1,6 @@
 # doc/zh — the Chinese pages
 
-A file at `doc/zh/<path>.md` is the Chinese page of `doc/<path>.md` and is what `/zh/docs/<slug>/` renders. It starts with this front matter, which names the git blob of the English file it was translated from:
+For pages eligible under [`isBilingual`](../../apps/site/src/lib/docs.ts), put the translation of `doc/<path>.md` at `doc/zh/<path>.md`. The site uses it at `/zh/docs/<slug>/`. The translation starts with this front matter, which names the git blob of the English file it was translated from:
 
 ```
 ---
@@ -9,9 +9,9 @@ blob: <40 lower-case hex characters>
 ---
 ```
 
-`blob` is `git hash-object doc/<path>.md` taken at the moment of translating, over the bytes as committed (a machine with `core.autocrlf=true` would hash different bytes). When the English file's blob is no longer that one, the Chinese page says at its top that the English page has changed since, and links to it. `pnpm docs:zh` lists every translation as current, behind, missing, malformed or orphaned; it always exits 0, and no test fails because a translation is behind.
+`blob` is `git hash-object doc/<path>.md` taken at the moment of translating, over the bytes as committed (a machine with `core.autocrlf=true` would hash different bytes). When the English file's blob is no longer that one, the Chinese page says at its top that the English page has changed since, and links to it. `pnpm docs:zh` lists every translation as current, behind, missing, malformed or orphaned. It also reports directories it cannot read as `unreadable`. A stale translation does not fail the command.
 
-English is the source and changes first; a translation never carries a fact the English page lacks. Write every relative path exactly as the English page does (`img/x.svg`, `concepts.md`): a translation is resolved as if it sat at its English path, so it never needs `../`. Code terms in backticks — step names, labels, keys, commands — are never translated. This file is not a page.
+English is the source and changes first; a translation never carries a fact the English page lacks. Write every relative path exactly as the English page does (`img/x.svg`, `concepts.md`): a translation is resolved as if it sat at its English path, so do not add an extra `../`. Code terms in backticks — step names, labels, keys, commands — are never translated. This file is not a page.
 
 ## Terms
 

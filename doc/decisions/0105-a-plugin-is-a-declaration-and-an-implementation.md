@@ -35,7 +35,7 @@ event should carry, and the log is replayed on every projection rebuild.
 
 2. **The set is closed and is one array.** `PLUGINS` in
    `packages/recipe/src/recipe.ts`; `ActionKind` and `StepAction` are derived
-   from it, so a new plugin edits one place. Today there are fourteen:
+   from it, so a new plugin edits one place. The current declarations include:
 
    | key | may be declared at |
    |---|---|
@@ -49,20 +49,27 @@ event should carry, and the log is replayed on every projection rebuild.
    | `merge` | `merge` |
    | `close`, `labels`, `refs` | `end` |
    | `backlog` | no step (`at: {}`; refused everywhere, by a sentence naming where the bar is read) |
+   | `acceptance` | `implement` |
+   | `verify` | `build` |
 
    [0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) adds two,
-   not yet built: `acceptance` at `design` (an agent writes the ticket's
-   acceptance script; `replay: 'safe'`, since `design` is redone whole) and
-   `verify` at `build` (runs that script in a declared environment).
-   [0134](0134-cases-are-built-from-a-list-of-abilities.md) adds one more, not yet
-   built: `claims` at `design` (lists what the ticket asks for and chooses how each
-   is checked). It, `acceptance` and `verify` are then put in place by the recipe's
-   `verify:` block and are refused in a step's list.
+   `acceptance` at `implement` (an agent writes cases from the ticket beside the
+   implementer) and `verify` at `build` (runs those cases in a declared
+   environment). Today they can be written explicitly in step lists, with
+   `verify:` required for acceptance and a declared environment required for
+   verify. [0134](0134-cases-are-built-from-a-list-of-abilities.md) plans a
+   third plugin, `claims` at `design` (the ticket's claims and how to check
+   them). Its planned `verify:` block puts all three in place and refuses
+   explicit step entries for them. That placement rule is not built yet.
 
    [doc/plugins/index.md](../plugins/index.md) has a page per plugin, and
    `packages/recipe/unit/plugin-pages.test.ts` fails when that table and `at`
    disagree. The set is not closed against new work: a plugin doing something
    no code did before joins by the same rules — a key, a schema, an `at`.
+
+   Test a declared `human:` hold at `proposed` without `--no-merge`: that flag
+   injects a separate human action and cannot prove the declared hold fires.
+   `packages/conductor/unit/conduct-a-whole-attempt.test.ts` covers this path.
 
 3. **An entry names its plugin by key.** A step's list entry is a `name:` plus
    exactly one plugin key and that plugin's fields (GitHub Actions' shape);

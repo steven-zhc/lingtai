@@ -88,31 +88,32 @@ Postgres behaviour must never be answered by SQLite.
    `createDb(` or `createPostgres…(` without being listed, or a listed one no
    longer does.
 
-10. **No connection string under test goes through a pooler.**
-    `LINGTAI_TEST_DATABASE_URL` points at the direct host
-    (`db.<project-ref>.supabase.co:5432` on Supabase), not a transaction pooler,
-    whose dropped connections make a red mean nothing.
+10. **No connection string under test goes through a transaction pooler.**
+    `LINGTAI_TEST_DATABASE_URL` points at a direct or session host, and so
+    does `LINGTAI_TEST_DIRECT_DATABASE_URL` when set. Migrations and
+    `LISTEN`/`NOTIFY` require session behavior. Current code also accepts a
+    pooled test URL with a direct companion, but does not enforce this
+    stricter test rule. Without a companion it falls back to the pooled URL;
+    a red from a dropped connection then says nothing about the diff.
 
 ## Consequences
 
 - A red `build` is worth reading: it is about the change.
 - Some real claims lose their gate. The one that matters most is the Next build
-  in `apps/release/integration/build.test.ts`, the only check that sees a
-  server-only import reaching a `"use client"` graph; it is caught after merge.
-- `main` is not proven green by whatever merged into it. An integration
-  regression can land and is caught later.
+  in `apps/release/integration/build.test.ts`, the check that sees a
+  server-only import reaching a `"use client"` graph. CI runs integration on
+  PRs into `main` and pushes to `main`.
 - On a machine with no Postgres test URL, the `ON_POSTGRES` files assert
   nothing. That shows as skips in vitest's own count, not as a silent pass.
 - Adding a Postgres-reaching integration file means adding it to
   `ON_POSTGRES`, or the unit half fails.
 
+CI runs the whole integration half in SQLite and Postgres jobs on PRs into
+`main` and pushes to `main`. Its report job files a failure on `main`; a red
+PR run remains a failed check on the PR.
+
 ## Not built yet
 
-- **The separate system that runs the integration half after every merge into
-  `main` and files a failure as a `kind`-labelled issue.** Today CI runs only two
-  integration files (`apps/release/integration/build.test.ts` in
-  `.github/workflows/release.yml`, `packages/daemon/integration/file-lock.test.ts`
-  in `lock.yml`); the rest is run by a person.
 - **A check that enforces the boundary.** Nothing refuses `node:child_process`,
   network or live clients inside `unit/`; directory placement is kept by review.
 

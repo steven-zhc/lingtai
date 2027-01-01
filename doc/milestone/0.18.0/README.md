@@ -1,7 +1,8 @@
 # 0.18.0: tickets made on the board
 
-Everything written while planning 0.18.0, in one place. The milestone on GitHub
-is `0.18.0`. Nothing here is decided or ticketed yet.
+**Proposal.** The [discussion draft](0.18-zh.md) leaves the design open.
+The [0.18.0 milestone](https://github.com/steven-zhc/lingtai/milestone/14)
+includes closed issues for other work.
 
 ## The goal
 
@@ -14,25 +15,27 @@ when* a test can check, the chain in *blocked by*.
 ## What already exists
 
 - **A discussion on a ticket** ([0033](../../decisions-archive/0033-the-third-kind-of-agent.md)):
-  the task page's discussion box, an assistant with no tools that reads the code
-  from the mirror, and two outputs, *Use for the next run* and *Add to the
-  ticket* (`apps/board/src/app/discussion.tsx`, `apps/cli/src/discuss.ts`).
-  It discusses a ticket that exists; 0.18.0 starts before there is one.
-- **How a ticket is written here**: CLAUDE.md's *Opening an issue* and the
-  `write-ticket` procedure (verify, draft, review cold, ask the operator, open).
-- **Small tickets are worth more than a better model**: the same evening cost
-  $0.92 against $17.24 on ticket size alone.
+  The task page lets you discuss an existing ticket and choose *Use for the
+  next attempt*, *Add to the ticket* or, when available, *Add to this decision*
+  (`apps/board/src/app/discussion.tsx`, `apps/cli/src/discuss.ts`).
+  This proposal starts before a ticket exists.
+- **How a ticket is written here.** See [project instructions](../../../CLAUDE.md)
+  and the [write-ticket procedure](../../skills/write-ticket/SKILL.md)
+  for splitting, drafting, checking and confirming tickets.
+- **Ticket size affects cost.** The [ticket guide](../../tickets.md) compares
+  two tickets on the same setup, one costing $0.92 and the other $17.24.
 
 ## To discuss before cutting
 
-- **Where it lives.** A project-level page, not the task page; one discussion
-  becoming several tickets.
-- **What the assistant may read and do.** 0033's containment (no tools, reads
-  the mirror) holds for the talk; verifying a `file:line` needs the code at a
-  known commit.
-- **The five questions.** `write-ticket` asks the person the decisions that
-  change the most; on the board that is the conversation's last turns.
-- **Where tickets go.** GitHub issues, or local tickets (#1226, #1227) for a
-  project without GitHub; kind label, `agent:hold` by default, *blocked by*.
-- **The acceptance from 0.17.0.** A ticket written here can carry what its
-  acceptance will check.
+- **Where it lives.** Should one discussion on a project page produce several
+  tickets? How would it connect to the task page?
+- **What the assistant may read and do.** Can it check a `file:line` against
+  a known commit in the mirror? Copilot cannot guarantee a discussion without
+  tools. What access should the assistant have?
+- **The five questions.** Should the last turns ask up to five questions
+  about decisions that change the result, with options and a recommendation?
+- **Where tickets go.** GitHub issues, or local tickets (see #1226 and #1227)
+  for a project without GitHub. Should each get a configured kind,
+  `lingtai:hold` by default and dependencies recorded as *blocked by*?
+- **Acceptance from 0.17.0.** Which use cases should the board put in the
+  ticket for [acceptance](../../acceptance.md) to check?

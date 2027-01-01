@@ -277,6 +277,12 @@ branch, the review's changes, and the merge back. One topic, one ADR.
      refuses by name, saying the adapter is next. Credentials are never in a
      recipe: they are `~/.lingtai/config.yml`'s (`jenkins.user`,
      `jenkins.token`), per [0117](0117-configuration-is-config-yml-and-the-environment.md).
+     The resolved live recipe's `pr.ci.required` decides the required names.
+     A PR into `main` runs `check`, `integration (sqlite)` and
+     `integration (postgres)`; this is a workflow fact, not a claim about the
+     live recipe. A direct push to `branch.personal` creates no PR checks and
+     cannot require one to land. Only integration failures on `main` reach the
+     workflow's report job.
 
 7. **A PR is marked ready only on the head CI passed.** After CI is green,
    step 10 reads the PR's head: the commit CI checked → marked ready, *In

@@ -1,7 +1,8 @@
 # 0.17.0: a landing that can be verified
 
-Everything written while planning 0.17.0, in one place. The milestone on GitHub
-is `0.17.0`. Nothing here is decided or ticketed yet.
+> 0.17.0 is released. These planning notes are kept as history.
+
+[Release acceptance guide](acceptance-zh.md) (Chinese) · [Current acceptance rules](../../acceptance.md)
 
 ## The goal
 

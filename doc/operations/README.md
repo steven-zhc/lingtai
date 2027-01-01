@@ -2,6 +2,8 @@
 
 > Unified overview of all Orca bots, groups, runtime roles and their relationships: [Lingtai Orca](../orca/README.md).
 
+**Last recorded status** — Both schedules are paused. See [security follow-up](#security-follow-up-2026-12-31).
+
 Separate from Design Council. Operations discovers work; Council decides
 design and approved issues; Lingtai executes. The owner authorized this
 setup on 2026-12-31.
@@ -25,8 +27,9 @@ one worktree per scheduled review.
 
 Install the exact role files as each bot's Soul (not the Council common
 prompt). Create native bot automations using the prompts under automations/.
-Use a fresh chat/run, read-only access as supported, and no external
-connector changes. Avoid duplicate active schedules; existing ChatGPT
+Use a fresh chat for each run. [Daily](automations/daily.md) is read-only.
+[Weekly](automations/weekly.md) may also archive a meaningful report in
+`doc/reviews/weekly/`. Make no external connector changes. Avoid duplicate active schedules; existing ChatGPT
 review tasks are separate and must not be removed without approval.
 Test via Orca Run now and inspect the actual run record and report.
 Enable only after verifying the schedule/prompt and a safe test or record
@@ -37,7 +40,7 @@ any pending validation. A manual run is not proof of a timed firing.
 Created both local bots and the Lingtai Operations group in the Orca UI.
 Group contains only these two bots; Daily Steward is the default respondent.
 Both bots link to the existing lingtai project. The installed Soul files match
-the repository versions byte-for-byte. Orca reports both automations active:
+the repository versions byte-for-byte. Orca initially reported both automations active:
 **Lingtai Daily Project Brief** at 08:00 daily and **Lingtai Weekly Improvement
 Review** on Mondays at 09:00, host local time (Studio CST / America/Chicago).
 Fresh conversations; results returned to the corresponding bot's chat;
@@ -80,7 +83,7 @@ were left untouched.
   using the supported Orca controls. Weekly run #1 preceded the new guard;
   the shared mitigation was tested by Daily, not by a second full weekly run.
 - The next scheduled launches shown by Orca were Dec 31 08:00 and Jan 4 09:00
-  CST. Calendar firing and the first-Monday monthly check are not yet tested.
+  CST. At that point neither calendar firing nor the monthly check had been tested.
   Orca's new-bot built-in memory/look-around routines were not modified.
 - No issue creation, code commit, or push was requested or performed by this
   setup. Bot read-only boundaries are instructions, not a permission sandbox.
