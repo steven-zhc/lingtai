@@ -1,5 +1,5 @@
 /**
- * The twenty layout cases in `evals/layout/cases` hold to the form (#1997): each `case.json` reads through
+ * The twenty-four layout cases in `evals/layout/cases` hold to the form (#1997): each `case.json` reads through
  * `readCases` (so its step goes through `parseStep`), the counts hold, and every page is self-contained.
  * What no unit can say is whether a label is true as Chromium draws it: `--dry` in
  * `integration/evals-layout.test.ts` does, and the operator runs it before the first paid run.
@@ -47,6 +47,10 @@ const PAGE_SHA256: Record<string, string> = {
   'align/search-box-by-what-it-is': '8102ee4ee7d87de04bdad836438ad897064d75a6f9d50f5ca8dac91f39f8c84a',
   'align/table-buttons-one-name': '213e4668f8461a823714c7e8030a18329c5192344c95965c2ccd067a0177f215',
   'align/task-head-padding-in-line': '5c60f359945470b3880613f82e8dbe8b59caffddbaa6d68bbb55a220bcb56372',
+  'align/row-by-title-and-member': '758e21afc39b71b357809a77e1601c7b4a36fc2e8f77080729c10fab8549999a',
+  'align/absent-among-near-names': '758e21afc39b71b357809a77e1601c7b4a36fc2e8f77080729c10fab8549999a',
+  'space/hours-of-one-branch': '8b2dcddddcd1a0aa97a662c2c381d0a6399a7e369416cbd20ce98d8dac78ad95',
+  'align/edit-under-notices': '8b2dcddddcd1a0aa97a662c2c381d0a6399a7e369416cbd20ce98d8dac78ad95',
   'space/footer-space-unequal': 'd90d53581438505baa5a331df53a618485a064810bb04f85d62b118f817154de',
   'space/space-equal-in-container': 'e91b86430f09121432d752ed802f5b3c08574e739787d45bd2efd5dd592cfecc',
   'space/space-equal-in-window': 'bb31cd204366b851c6b29964c125c863d068e2a6832fe8e263e176e4a3882cd8',
@@ -57,7 +61,7 @@ const PAGE_SHA256: Record<string, string> = {
 const HIDDEN: Record<string, string> = {
   'align/hidden-element': '<button id="save" style="display:none">Save</button>',
 }
-const MISSING = ['align/missing-element', 'align/missing-button']
+const MISSING = ['align/missing-element', 'align/missing-button', 'align/absent-among-near-names']
 
 /**
  * What a page copied from a board component must still carry of it: the component's own classes, roles and nesting.
@@ -115,8 +119,36 @@ const INVENTED: Record<string, readonly string[]> = {
 /** A page copied from a component is that component among much else: a short page is a sketch. */
 const MIN_COPIED_PAGE = 2000
 
-/** The twenty cases: seventeen as they were in `cases/<name>/case.json` before they moved into `align/` and `space/` (#2011), and the three held out that #2012 wrote. */
+/** The twenty-four cases: the four #2019 wrote on two large pages (two pages, each in two folders), then seventeen as they were in `cases/<name>/case.json` before they moved into `align/` and `space/` (#2011), and the three held out that #2012 wrote. */
 const TABLE: readonly (readonly [string, string, 'pass' | 'fail', boolean, string])[] = [
+  [
+    'align/row-by-title-and-member',
+    'check: align top of the button "Renew" in the row of "The Salt Road" lent to Jon Marsh and the button "Return" in the row of "The Salt Road" lent to Jon Marsh',
+    'fail',
+    false,
+    'in row 50 the "Return" button is 3 px lower than "Renew", while every other row has them level',
+  ],
+  [
+    'align/absent-among-near-names',
+    'check: align left of the heading "Loans" and the link "The Salt Rose"',
+    'fail',
+    true,
+    'no title is "The Salt Rose", though nine are "The Salt Road", so the step is red as not found',
+  ],
+  [
+    'space/hours-of-one-branch',
+    'check: same space left and right of the opening hours of the branch "North Quay" in the panel of that branch',
+    'pass',
+    false,
+    'the opening hours group of North Quay is centred in its panel with the same space on both sides',
+  ],
+  [
+    'align/edit-under-notices',
+    'check: align left of the heading "Old Mill" and the button "Edit" under "Notices" of the branch "Old Mill"',
+    'pass',
+    true,
+    'the Edit button under Notices of Old Mill starts where the heading Old Mill starts',
+  ],
   [
     'align/align-centre',
     'check: align center of the heading "Totals" and the button "Close"',
@@ -260,14 +292,14 @@ const TABLE: readonly (readonly [string, string, 'pass' | 'fail', boolean, strin
 ]
 
 describe('evals/layout/cases', () => {
-  it('reads twenty cases and refuses none', () => {
+  it('reads twenty-four cases and refuses none', () => {
     expect(refused).toEqual([])
-    expect(cases).toHaveLength(20)
+    expect(cases).toHaveLength(24)
   })
 
-  it('has sixteen under align/ and four under space/', () => {
-    expect(cases.filter((c) => c.scenario === 'align')).toHaveLength(16)
-    expect(cases.filter((c) => c.scenario === 'space')).toHaveLength(4)
+  it('has nineteen under align/ and five under space/', () => {
+    expect(cases.filter((c) => c.scenario === 'align')).toHaveLength(19)
+    expect(cases.filter((c) => c.scenario === 'space')).toHaveLength(5)
   })
 
   it('keeps each case: its step, expected result, why, heldOut and page', () => {
@@ -280,9 +312,9 @@ describe('evals/layout/cases', () => {
     expect(Object.keys(PAGE_SHA256).sort()).toEqual(TABLE.map((r) => r[0]).sort())
   })
 
-  it('has ten faulty pages and six held out', () => {
-    expect(cases.filter((c) => c.expected.result === 'fail')).toHaveLength(10)
-    expect(cases.filter((c) => c.heldOut)).toHaveLength(6)
+  it('has twelve faulty pages and eight held out', () => {
+    expect(cases.filter((c) => c.expected.result === 'fail')).toHaveLength(12)
+    expect(cases.filter((c) => c.heldOut)).toHaveLength(8)
   })
 
   it('has at least four built from a board component', () => {
