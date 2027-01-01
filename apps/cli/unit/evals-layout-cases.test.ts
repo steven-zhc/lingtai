@@ -40,7 +40,7 @@ const PAGE_SHA256: Record<string, string> = {
   'align/missing-button': '615220072b6e50d953e61b4ff086955ae5436d48798703e1f9ec9c63a83a8c91',
   'align/left-aligned': 'bafefd256af04e60d4329795a3a1db7e4a988576252fafabaa97d085bd06c91a',
   'align/missing-element': '8a6ac05df4cedb9646d51d699722a10f0a512dbf28255377007b03b45a1e41b2',
-  'align/near-name-buttons': '3a195ab435c95e9f6e385e1f74b456d4ece3c1553c697e451de065bf3b45ca5f',
+  'align/near-name-buttons': '844cc4025e5294bbd9f0642f80be55d5982f777c6f00573c47b8e188cff8d4cc',
   'align/off-left-2px': '0554111b0c6a56d1e3fc6f1540ca796f6e25c53a86986daa70c5f0d787c93d23',
   'align/off-top-2px': '0915a43923b92156546db1c5405b78f9879a3f1b9db408afe1da16ef7c0982ef',
   'align/padding-hides': 'abe14d5be2f9664241b82ea68a90b184f5b782003e370f620184698c9629b661',
@@ -341,6 +341,12 @@ describe('evals/layout/cases', () => {
       if (c.expected.a === null || c.expected.b === null)
         expect(Object.keys(HIDDEN).concat(MISSING), c.name).toContain(c.name)
     }
+  })
+
+  it('places the distractor "Save" 8 px below "Save as" and the heading in near-name-buttons', () => {
+    const top = (label: string): string =>
+      new RegExp(`top:(\\d+)px[^>]*>${label}<`).exec(page('align/near-name-buttons'))![1]!
+    expect([top('Save as'), top('Draft'), top('Save')]).toEqual(['40', '40', '48'])
   })
 
   it('has, in a page whose element is missing, no text or attribute that says the missing name', () => {
