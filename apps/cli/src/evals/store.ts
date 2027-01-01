@@ -114,8 +114,7 @@ export const scrubber = (where: { home: string; user: string }) => {
   ]
     .filter(([p]) => p !== undefined && p.length > 1)
     .sort((a, b) => b[0]!.length - a[0]!.length)
-  return (text: string): string =>
-    paths.reduce((t, [p, as]) => t.split(p!).join(as!), text).replace(UUID, '<session>')
+  return (text: string): string => paths.reduce((t, [p, as]) => t.split(p!).join(as!), text).replace(UUID, '<session>')
 }
 
 /** The result as it is saved: every string passed through `scrub`, so that nothing is left in the report either. */

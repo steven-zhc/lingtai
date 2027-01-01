@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 /**
  * `pnpm evals [<eval>[/<scenario>[/<case>]]] [--dry] [--model <name>]` (#1995, #2011, #2013, ADR 0133): a
  * developer's entry, never a `lingtai` command and never reached from `entry.ts`. An eval is any `evals/<name>/` that
@@ -12,6 +11,7 @@ import { homedir } from 'node:os'
  */
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { homedir } from 'node:os'
 import { dirname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
