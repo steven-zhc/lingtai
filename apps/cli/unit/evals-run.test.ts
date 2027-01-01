@@ -1640,7 +1640,7 @@ describe('a paid run shows that it is working (#2025)', () => {
 
   it('numbers finished cases from 1 to N in the order they finish, whichever they were asked in', async () => {
     const ids = ['a', 'b', 'c', 'd']
-    const gates = new Map(ids.map((i) => [`align/${i}`, Deferred.makeUnsafe<void>()]))
+    const latches = new Map(ids.map((i) => [`align/${i}`, Deferred.makeUnsafe<void>()]))
     const printed = [1, 2, 3, 4].map(() => Deferred.makeUnsafe<void>())
     const asked = Deferred.makeUnsafe<void>()
     let out = 0
@@ -1648,7 +1648,7 @@ describe('a paid run shows that it is working (#2025)', () => {
       cases: ids.map((i) => caseOf('align', i)),
       model: (a) => {
         if (++out === 4) Effect.runSync(Deferred.succeed(asked, undefined))
-        return Deferred.await(gates.get(a.id)!).pipe(Effect.as(ok('yes')))
+        return Deferred.await(latches.get(a.id)!).pipe(Effect.as(ok('yes')))
       },
     })
     const put = t.d.out
@@ -1660,7 +1660,7 @@ describe('a paid run shows that it is working (#2025)', () => {
     const done = Effect.runPromise(evalsMain(['layout'], t.d))
     await Effect.runPromise(Deferred.await(asked))
     for (const [k, id] of [...ids].reverse().entries()) {
-      Effect.runSync(Deferred.succeed(gates.get(`align/${id}`)!, undefined))
+      Effect.runSync(Deferred.succeed(latches.get(`align/${id}`)!, undefined))
       await Effect.runPromise(Deferred.await(printed[k]!))
     }
     expect(await done).toBe(0)
