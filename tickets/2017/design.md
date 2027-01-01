@@ -66,13 +66,14 @@ Move all four into `evals/adopt.ts`. Have `store.ts` import them, or re-export t
 
 **The commit is a new `RealDeps` member: `commitAdoption(cwd, eval, subject)` → `'committed' | 'nothing'`, or a failure carrying git's stderr.** The ticket's two paths hold these rules:
 
-- The paths to commit come from `git status --porcelain --untracked-files=all -- evals/<eval>/live.json evals/<eval>/results`. Empty means `'nothing'`: print *Nothing to commit* and exit 0. Status compares against HEAD, which gives the ticket's *"what would be written is what HEAD has"*.
+- `commitAdoption` takes the write (or the removal) of `live.json` as a step it runs itself, so the write, the staging and the commit are one operation under one lock: a directory in the git dir, made with `mkdir`, so a second `--adopt` is turned away instead of overwriting the file before the first commits it.
+- The paths come from the working tree against HEAD (`git diff HEAD`, never status, which also reports what only the index differs in), what is untracked under the two paths, and what the index holds differently from HEAD there. Each is brought to the working tree (`git add -A` where the file exists, `git rm --cached --ignore-unmatch` where it does not, so a staged deletion from a refused commit is not staged twice). What then differs in the index from HEAD is committed; empty means `'nothing'`: print *Nothing to commit* and exit 0, which gives the ticket's *"what would be written is what HEAD has"*.
 - Only the paths status listed go to `git add --` and then `git commit -m <subject> -- <paths>`. An explicit pathspec is `--only`. It commits those paths and leaves another eval's staged result staged, which the integration test checks.
   - The pathspec has to come from status. `--adopt none` when HEAD has no file, or a `live.json` that is neither tracked nor present, would make `git add`/`git commit` fail with *pathspec did not match*.
 - The subject is `evals(<eval>): adopt <run>` or `evals(<eval>): adopt none`. It never pushes.
 - The `git` helper at `run.ts:1218` keeps only `e.message`. Carry `stderr` as well, so a hook's own reason is what gets printed. The files stay where they are.
 
-**Why the same command can make a commit that failed.** Rerunning reads HEAD's `live.json` again and finds it unchanged. `DIRTY_ARGS` leaves the `live.json` left behind out of the dirty check. So the rerun passes the same refusals and finds the same paths still pending. This is also the answer when a process dies after the write and before the commit, and when two `--adopt` run at once: the second hits git's `index.lock`, prints git's reason, and is rerun.
+**Why the same command can make a commit that failed.** Rerunning reads HEAD's `live.json` again and finds it unchanged. `DIRTY_ARGS` leaves the `live.json` left behind out of the dirty check. So the rerun passes the same refusals and finds the same paths still pending. This is also the answer when a process dies after the write and before the commit, and when two `--adopt` run at once: the second is turned away by the lock, says so, and is rerun.
 
 No new `async` and no new `Effect.run*`:
 
