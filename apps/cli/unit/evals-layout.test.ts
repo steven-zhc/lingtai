@@ -10,7 +10,7 @@ import { Effect } from 'effect'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { type Case, type Read, parseCase, readCases } from '../src/evals/cases.ts'
-import { type Loaded, chromiumReady, evalsMain, loadEval, listEvals } from '../src/evals/run.ts'
+import { type EvalsDeps, type Loaded, chromiumReady, evalsMain, loadEval, listEvals } from '../src/evals/run.ts'
 
 const evalsDir = fileURLToPath(new URL('../../../evals', import.meta.url))
 
@@ -36,7 +36,7 @@ beforeAll(async () => {
 function synthesized(c: AnyCase): { snapshot: string; rects: Record<string, Rect> } {
   const e = c.expected as { result: 'pass' | 'fail'; a: string | null; b?: string | null }
   const step = (c.input as { step: string }).step
-  const refs: Record<string, string | null> = { a: null, b: null }
+  const refs: { a: string | null; b: string | null } = { a: null, b: null }
   const lines: string[] = []
   let n = 0
   for (const [key, label] of [
@@ -54,8 +54,7 @@ function synthesized(c: AnyCase): { snapshot: string; rects: Record<string, Rect
   }
   const ok = e.result === 'pass'
   const rects: Record<string, Rect> = {}
-  const a = refs['a']
-  const b = refs['b']
+  const { a, b } = refs
   if (step.includes('same space') && step.endsWith('in the window')) {
     if (a !== null) rects[a] = { left: ok ? 540 : 500, top: 0, right: ok ? 740 : 700, bottom: 50 }
   } else if (step.includes('same space')) {
@@ -182,7 +181,7 @@ const setup = (over: Setup = {}) => {
     },
   }
   const controller = new AbortController()
-  const d = {
+  const d: EvalsDeps & { real: NonNullable<EvalsDeps['real']> } = {
     evalsDir,
     ...(over.realCases === true ? {} : { read: () => Effect.succeed(readOf(over.cases ?? [aligned()], over.refused)) }),
     launch:
@@ -211,7 +210,7 @@ const setup = (over: Setup = {}) => {
   return { d, out, ids, files, launched, served }
 }
 
-const main = (args: string[], d: ReturnType<typeof setup>['d']) => Effect.runPromise(evalsMain(args, d))
+const main = (args: string[], d: EvalsDeps) => Effect.runPromise(evalsMain(args, d))
 
 describe('--dry, free, on what is there', () => {
   const dry = async (args: string[]) => {
@@ -219,7 +218,7 @@ describe('--dry, free, on what is there', () => {
     // The pages of the real cases are made from the cases: a fake browser has no Chromium to draw them.
     s.d.launch = () => Effect.succeed(browserOf({ byCase: real.cases }))
     const code = await main(args, s.d)
-    return { code, out: s.out, ...s }
+    return { code, ...s }
   }
 
   it('checks all twenty cases of every eval there is, with no name', async () => {
