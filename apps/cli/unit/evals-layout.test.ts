@@ -234,18 +234,18 @@ describe('--dry, free, on what is there', () => {
 
   it('checks all twenty cases of every eval there is, with no name', async () => {
     const r = await dry(['--dry'])
-    expect(r.out.filter((l) => l.startsWith('对  '))).toHaveLength(20)
-    // 14 is the fake browser's number: it draws each page from its labels. Only `pnpm evals --dry layout` shows Chromium's.
-    expect(r.out.at(-1)).toBe('对 20 / 共 20 · 14 个不同的问题')
+    expect(r.out.filter((l) => l.startsWith('对  '))).toHaveLength(24)
+    // 18 is the fake browser's number: it draws each page from its labels. Only `pnpm evals --dry layout` shows Chromium's.
+    expect(r.out.at(-1)).toBe('对 24 / 共 24 · 18 个不同的问题')
     expect(r.code).toBe(0)
     expect(r.served).toEqual([`${evalsDir}/layout/cases`])
   })
 
   it('checks one eval, one scenario and one case by their names', async () => {
     const all = await dry(['--dry', 'layout'])
-    expect(all.out.at(-1)).toBe('对 20 / 共 20 · 14 个不同的问题')
+    expect(all.out.at(-1)).toBe('对 24 / 共 24 · 18 个不同的问题')
     const align = await dry(['--dry', 'layout/align'])
-    expect(align.out.filter((l) => l.startsWith('对  align/'))).toHaveLength(16)
+    expect(align.out.filter((l) => l.startsWith('对  align/'))).toHaveLength(19)
     expect(align.out.at(-1)).toMatch(/^对 16 \/ 共 16 · \d+ 个不同的问题$/)
     const space = await dry(['--dry', 'layout/space'])
     expect(space.out.at(-1)).toMatch(/^对 4 \/ 共 4 · \d+ 个不同的问题$/)
