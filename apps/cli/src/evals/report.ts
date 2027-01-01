@@ -2,6 +2,8 @@
  * The report (ADR 0133 §9): the one file a person reads, in Chinese, made from a saved result and nothing else. Pure,
  * so its tests read a literal result and start no browser. Comparing is #2015's; until then the title says so.
  */
+import { type Comparison, type Listed, type Overall, type Was, compare } from '@lingtai/evals/adopt'
+
 import type { CaseRecord, Earlier, RunResult } from './store.ts'
 
 const sum = (ns: readonly number[]) => ns.reduce((a, b) => a + b, 0)
@@ -70,6 +72,118 @@ export interface ReportContext {
   earlier?: Earlier
   /** Where the JSON is, as a person reads it; null where it was not saved. */
   json?: string | null
+  /** What the run is compared with; absent, nothing is (there is no `live.json` in HEAD). */
+  was?: Was
+  /** Set by `--against <run>`: the section is then called after that run, even where it is the one in use. */
+  against?: string
+}
+
+const OVERALL: Record<Overall, string> = { better: '变好', worse: '变差', mixed: '有好有坏', unchanged: '没变化' }
+const LISTS: readonly { key: Listed; title: string }[] = [
+  { key: 'better', title: '变好的' },
+  { key: 'worse', title: '变差的' },
+  { key: 'newlyWrong', title: '新做错的' },
+  { key: 'newlyRight', title: '新做对的' },
+  { key: 'wavered', title: '有波动的' },
+  { key: 'bothWrong', title: '两次都错的' },
+]
+
+/** The lines of `was` that are not in `now` (`-`), and of `now` that are not in `was` (`+`), by longest common run. */
+export function changedLines(was: string, now: string): string[] {
+  const a = was.split('\n')
+  const b = now.split('\n')
+  const n = a.length
+  const m = b.length
+  const lcs: number[][] = Array.from({ length: n + 1 }, () => Array.from({ length: m + 1 }, () => 0))
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      lcs[i]![j] = a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!)
+    }
+  }
+  const out: string[] = []
+  let i = 0
+  let j = 0
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) {
+      i++
+      j++
+    } else if (j >= m || (i < n && lcs[i + 1]![j]! >= lcs[i]![j + 1]!)) out.push(`- ${a[i++]!}`)
+    else out.push(`+ ${b[j++]!}`)
+  }
+  return out
+}
+
+/** `## 和在用的比` (or after the named run): the table, the lists, and the wrong cases the other run has no case for. */
+function comparisonLines(r: RunResult, c: Comparison, title: string): string[] {
+  const byName = new Map(r.cases.map((x) => [x.name, x]))
+  const lines: string[] = [`## ${title}`, '']
+  lines.push(
+    c.model === c.againstModel
+      ? `- 模型：都是 ${c.model}`
+      : `- 模型不一样：${c.against} 用 ${c.againstModel}，这次用 ${c.model}`,
+    `- 比的是两边都考了的 ${c.shared.length} 道题的前 ${3} 遍`,
+    '',
+  )
+  const scenarios = unique([...Object.keys(c.was.scenarios), ...Object.keys(c.now.scenarios)]).sort()
+  const of = (s: { cases: number; right: number } | undefined) =>
+    s === undefined ? '—' : `对 ${s.right} / 共 ${s.cases} 道`
+  const money = (n: number | null) => (n === null ? '—（有调用没有价格）' : usd(n))
+  lines.push(
+    ...table(
+      ['', c.against, '这次'],
+      [
+        ['题', `${c.shared.length} 道`, `${c.shared.length} 道`],
+        ['遍数', `对 ${c.was.right} / 共 ${c.was.runs} 遍`, `对 ${c.now.right} / 共 ${c.now.runs} 遍`],
+        ...scenarios.map((s) => [`场景 ${s}`, of(c.was.scenarios[s]), of(c.now.scenarios[s])]),
+        ['heldOut 的题', `${c.was.heldOut} 道`, `${c.now.heldOut} 道`],
+        ['生产代码又问了一次的遍数', `${c.was.askedAgain} 遍`, `${c.now.askedAgain} 遍`],
+        [c.costComparable ? '花费' : '花费没法比', money(c.was.costUsd), money(c.now.costUsd)],
+        ['等模型的时间', secs(c.was.seconds), secs(c.now.seconds)],
+      ],
+    ),
+    '',
+  )
+  for (const { key, title: name } of LISTS) {
+    const all = c.shared.filter((x) => x.list === key)
+    if (all.length === 0) continue
+    const held = all.filter((x) => x.heldOut).length
+    lines.push(`### ${name}（${all.length} 道）`, '')
+    for (const x of all.filter((y) => !y.heldOut)) {
+      const changed = x.wasRight !== x.nowRight && (key === 'better' || key === 'worse')
+      const now = byName.get(x.name)
+      const why = now !== undefined && !x.nowRight ? wrongOf(now) : ''
+      lines.push(
+        `- \`${x.name}\`：前三遍 ${x.wasFirst} / 3 → ${x.nowFirst} / 3${changed ? `，题${x.wasRight ? '从对变成了错' : '从错变成了对'}` : ''}${why === '' ? '' : `；错在：${why}`}`,
+      )
+    }
+    if (held > 0) lines.push(`- 另有 ${held} 道 heldOut 的题，哪一道不在这里说`)
+    lines.push('')
+  }
+  const formChanged = c.shared.filter((x) => x.formChanged)
+  if (formChanged.length > 0) {
+    lines.push(
+      `提示词的哈希一样，发出去的提示词不一样的题有 ${formChanged.length} 道：提示词的形式变了。${formChanged
+        .filter((x) => !x.heldOut)
+        .map((x) => ` \`${x.name}\``)
+        .join('')}`,
+      '',
+    )
+  }
+  const lone = c.notShared.filter((x) => !x.heldOut)
+  const loneHeld = c.notShared.length - lone.length
+  if (c.notShared.length > 0) {
+    lines.push(`### ${c.against} 没有考的题里，这次做错的（${c.notShared.length} 道）`, '')
+    for (const x of lone) {
+      const k = byName.get(x.name)
+      lines.push(`- \`${x.name}\`${k === undefined ? '' : `：${wrongOf(k)}`}`)
+    }
+    if (loneHeld > 0) lines.push(`- 另有 ${loneHeld} 道 heldOut 的题，哪一道不在这里说`)
+    lines.push('')
+  }
+  if (!LISTS.some((l) => c.shared.some((x) => x.list === l.key)) && c.notShared.length === 0) {
+    lines.push('两边共有的题都没有变化。', '')
+  }
+  return lines
 }
 
 /**
@@ -101,7 +215,18 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
   const itemNames = unique(runs.flatMap((x) => x.items.map((i) => i.item)))
   const broke = r.notRun.find((n) => n.stopped !== null)
   const met = r.ended === 'finished' && allWrong.length === 0
-  const title = full ? (r.ended === 'interrupted' ? '没考完' : met ? '达到标准' : '没达到标准') : '没法比'
+  const compared = ctx.was === undefined ? ({ tag: 'none' } as const) : compare(r, ctx.was)
+  const title = full
+    ? r.ended === 'interrupted'
+      ? '没考完'
+      : met
+        ? '达到标准'
+        : '没达到标准'
+    : r.ended === 'interrupted'
+      ? '没考完'
+      : compared.tag === 'compared'
+        ? OVERALL[compared.comparison.overall]
+        : '没法比'
   const lines: string[] = [`# ${full ? r.eval : target}：${title}`, '']
 
   const stoppedAt =
@@ -114,10 +239,19 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
     full && r.ended === 'finished'
       ? `**${met ? '达到标准。' : '没达到标准。'}** 标准是没有一道题做错。${r.cases.length} 道题，${allWrong.length === 0 ? '全部做对' : `做错 ${allWrong.length} 道`}。`
       : r.ended === 'finished'
-        ? `**没法比：** 这个版本还没有和别的结果比，要等比较做出来。${r.cases.length} 道题，${wrong.length === 0 ? '全部做对' : `做错 ${wrong.length} 道`}。`
+        ? `**${compared.tag === 'compared' ? `${OVERALL[compared.comparison.overall]}。** 和 ${compared.comparison.against} 比，两边都考了的有 ${compared.comparison.shared.length} 道题。` : `没法比：** ${compared.tag === 'cannot' ? compared.reason : '提交里没有 live.json，没有什么可比的'}。`}${r.cases.length} 道题，${wrong.length === 0 ? '全部做对' : `做错 ${wrong.length} 道`}。`
         : `**没有考完。** ${r.stoppedBy === null ? '' : `${STOPPED_BY[r.stoppedBy]}。`}${stoppedAt}${broke === undefined ? (r.notRun[0]?.why ?? '') : ''} 考了 ${r.cases.length} 道，${r.notRun.length} 道没考。`,
     '',
   )
+
+  // A full run's heading is its own (until #2016), so what could not be compared is said here, with the baseline named.
+  if (full && ctx.was !== undefined && compared.tag !== 'compared') {
+    const baseline = ctx.against === undefined ? '' : `和 ${ctx.against} `
+    lines.push(
+      `**${baseline}没法比：** ${compared.tag === 'cannot' ? compared.reason : '提交里没有 live.json，没有什么可比的'}。`,
+      '',
+    )
+  }
 
   lines.push('## 考的是什么', '')
   lines.push(
@@ -184,6 +318,12 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
   }
   lines.push('')
 
+  if (compared.tag === 'compared') {
+    lines.push(
+      ...comparisonLines(r, compared.comparison, ctx.against === undefined ? '和在用的比' : `和 ${ctx.against} 比`),
+    )
+  }
+
   lines.push('## 做错的题', '')
   if (wrong.length === 0) lines.push(full && heldWrong.length > 0 ? '没有做错的普通题。' : '没有做错的题。')
   else {
@@ -197,6 +337,26 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
   lines.push('')
 
   lines.push('## 提示词', '')
+  if (ctx.was?.tag === 'run' && compared.tag === 'compared') {
+    const before = ctx.was.result.prompt
+    if (before.hash === r.prompt.hash) lines.push(`和 ${compared.comparison.against} 的提示词一样。`, '')
+    else {
+      lines.push(`和 ${compared.comparison.against} 的提示词不一样，改了的行（\`-\` 是删去的，\`+\` 是加上的）：`, '')
+      const beforeTexts = before.texts ?? []
+      const count = Math.max(beforeTexts.length, r.prompt.texts.length)
+      for (let k = 0; k < count; k++) {
+        const was = beforeTexts[k]
+        const now = r.prompt.texts[k]
+        const diff =
+          was === undefined
+            ? ['（这个样例是新加的）', ...now!.split('\n').map((l) => `+ ${l}`)]
+            : now === undefined
+              ? ['（这个样例没有了）', ...was.split('\n').map((l) => `- ${l}`)]
+              : changedLines(was, now)
+        lines.push(`样例 ${k + 1}：`, '', ...(diff.length === 0 ? ['没有改'] : fenced(diff.join('\n'))), '')
+      }
+    }
+  }
   lines.push(
     ...r.prompt.texts.flatMap((text, k) => [
       `<details${k === 0 ? ' open' : ''}>`,

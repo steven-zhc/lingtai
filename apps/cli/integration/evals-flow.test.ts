@@ -14,7 +14,7 @@ import { Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { Case } from '../src/evals/cases.ts'
-import { type EvalsDeps, evalsMain, gitDirty, gitHead, nodeFs } from '../src/evals/run.ts'
+import { type EvalsDeps, evalsMain, gitDirty, gitHead, gitLiveAtHead, nodeFs } from '../src/evals/run.ts'
 
 const grader: Grader<unknown, unknown, unknown> = {
   kind: 'code',
@@ -88,6 +88,7 @@ const full = () => {
       now: () => new Date('2027-01-05T09:30:00Z'),
       head: gitHead,
       dirty: gitDirty,
+      liveAtHead: gitLiveAtHead,
       evalsDir: join(root, 'evals'),
       home,
       userHome: '/nonexistent',

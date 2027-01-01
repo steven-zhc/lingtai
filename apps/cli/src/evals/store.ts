@@ -24,11 +24,19 @@ export interface RunRecord {
   seconds: number
 }
 
+/** `evals/<eval>/live.json`: the run in use. */
+export interface LiveRecord {
+  commit: string
+  model: string
+  run: string
+}
+
 export interface CaseRecord {
   name: string
   heldOut: boolean
   hash: string
-  promptHash: string
+  /** The hash of the prompt that was sent; null in a format 1 result, which kept the samples' hash here. */
+  promptHash: string | null
   input: unknown
   expected: unknown
   right: boolean
@@ -44,7 +52,8 @@ export interface NotRun {
 }
 
 export interface RunResult {
-  format: 1
+  /** 2 since #2015: a case's `promptHash` is the prompt that was sent. 1 is read too, with that hash unknown. */
+  format: 2
   run: string
   eval: string
   kind: 'full' | 'part'
@@ -64,8 +73,10 @@ export interface RunResult {
   notRun: NotRun[]
   ended: 'finished' | 'interrupted'
   stoppedBy: StoppedBy | null
-  live: null
-  against: null
+  /** What HEAD's `live.json` held, or the hash of its text where it was not readable; null where HEAD has none. */
+  live: LiveRecord | { unreadable: string | null } | null
+  /** The run it was compared with, or null. */
+  against: string | null
   advice: null
   rules: typeof RULES
   grader: { kind: string; version: number }
@@ -77,6 +88,9 @@ export interface RunResult {
   cost: { pricedUsd: number; unpricedCalls: number; waitedSeconds: number }
   recordsLost: string[]
 }
+
+/** The formats of `result.json` this code reads. */
+export const FORMATS: readonly number[] = [1, 2]
 
 /** The first 12 hex digits of a SHA-256 over the JSON of `value`. */
 export const hashOf = (value: unknown): string =>
@@ -143,7 +157,7 @@ export interface ResultInput {
   startedAt: string
   seconds: number
   /** Cases whose runs all finished, in the order they were asked for. */
-  done: readonly Omit<CaseRecord, 'promptHash' | 'right'>[]
+  done: readonly Omit<CaseRecord, 'right'>[]
   notRun: readonly NotRun[]
   halt: Halt | null
   priced: number
@@ -151,12 +165,14 @@ export interface ResultInput {
   /** Every call's time in ms, those of a case that did not finish too. */
   waitedMs: number
   recordsLost: readonly string[]
+  live?: RunResult['live']
+  against?: string | null
 }
 
 export function resultOf(i: ResultInput): RunResult {
   const promptHash = promptHashOf(i.prompt)
   return {
-    format: 1,
+    format: 2,
     run: i.run,
     eval: i.eval,
     kind: i.kind,
@@ -171,12 +187,12 @@ export function resultOf(i: ResultInput): RunResult {
     agent: i.agent,
     model: i.model,
     productionModel: i.productionModel,
-    cases: i.done.map((c) => ({ ...c, promptHash, right: caseRight(c.runs.map((r) => r.right)) })),
+    cases: i.done.map((c) => ({ ...c, right: caseRight(c.runs.map((r) => r.right)) })),
     notRun: [...i.notRun],
     ended: i.halt === null ? 'finished' : 'interrupted',
     stoppedBy: i.halt?.by ?? null,
-    live: null,
-    against: null,
+    live: i.live ?? null,
+    against: i.against ?? null,
     advice: null,
     rules: RULES,
     grader: i.grader,
@@ -226,7 +242,7 @@ export function earlierOf(files: readonly CaseFile[], same: { promptHash: string
     } catch {
       r = null
     }
-    if (r === null || typeof r !== 'object' || r.format !== 1 || !Array.isArray(r.cases)) {
+    if (r === null || typeof r !== 'object' || !FORMATS.includes(r.format as number) || !Array.isArray(r.cases)) {
       unreadable.push(f.name)
       continue
     }
@@ -293,4 +309,82 @@ export const saveFull = (
       else reportError = d.failure
     }
     return { json, report: saved, repoError, jsonError, reportError }
+  })
+
+/**
+ * `live.json` as HEAD holds it: `text` is null where HEAD has no such file, and a file that is not JSON or lacks a
+ * string `commit`, `model` or `run` is unreadable, with the hash of its text for the result to keep.
+ */
+export function readLive(
+  text: string | null,
+): { tag: 'none' } | { tag: 'live'; live: LiveRecord } | { tag: 'unreadable'; hash: string } {
+  if (text === null) return { tag: 'none' }
+  try {
+    const v = JSON.parse(text) as Record<string, unknown> | null
+    if (
+      v !== null &&
+      typeof v === 'object' &&
+      [v.commit, v.model, v.run].every((x) => typeof x === 'string' && x !== '')
+    ) {
+      return { tag: 'live', live: { commit: v.commit as string, model: v.model as string, run: v.run as string } }
+    }
+  } catch {
+    // unreadable, below
+  }
+  return { tag: 'unreadable', hash: hashOf(text) }
+}
+
+/** A saved result by its run's name, read from the files of `results/` and of the runs under `LINGTAI_HOME`. */
+export function findRun(
+  name: string,
+  repoFiles: readonly CaseFile[],
+  homeFiles: readonly CaseFile[],
+): RunResult | null {
+  for (const f of [
+    ...repoFiles.filter((x) => x.name === `${name}.json`),
+    ...homeFiles.filter((x) => x.name === `${name}.json`),
+  ]) {
+    const r = parsedResult(f.text)
+    if (r !== null) return r
+  }
+  return null
+}
+
+/** A result that parses, of a format this code knows, with its cases; or the reason it is refused, by name. */
+export function readResult(text: string): { result: RunResult } | { refused: string } {
+  let r: Partial<RunResult> | null
+  try {
+    r = JSON.parse(text) as Partial<RunResult> | null
+  } catch {
+    return { refused: '不是 JSON' }
+  }
+  if (r === null || typeof r !== 'object') return { refused: '不是一个结果' }
+  if (!FORMATS.includes(r.format as number)) return { refused: `format ${String(r.format)} 这份代码不认识` }
+  if (
+    !Array.isArray(r.cases) ||
+    typeof r.run !== 'string' ||
+    typeof r.model !== 'string' ||
+    typeof r.ended !== 'string'
+  ) {
+    return { refused: '缺了 run、model、ended 或 cases' }
+  }
+  if (r.grader === undefined || typeof r.prompt?.hash !== 'string') return { refused: '缺了 grader 或 prompt.hash' }
+  const result = r as RunResult
+  // Format 1 stored the samples' hash as each case's `promptHash`, which is not what format 2 stores (the prompt that was
+  // sent): read as unknown, so that the two are never compared.
+  if ((r.format as number) === 1)
+    return { result: { ...result, cases: result.cases.map((c) => ({ ...c, promptHash: null })) } }
+  return { result }
+}
+
+export const parsedResult = (text: string): RunResult | null => {
+  const r = readResult(text)
+  return 'result' in r ? r.result : null
+}
+
+/** Every saved result that reads, by run name. `home` files are named `<run>.json` by the caller. */
+export const resultsOf = (files: readonly CaseFile[]): RunResult[] =>
+  files.flatMap((f) => {
+    const r = parsedResult(f.text)
+    return r === null ? [] : [r]
   })
