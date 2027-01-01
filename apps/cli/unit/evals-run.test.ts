@@ -1303,6 +1303,20 @@ describe('--adopt (#2017)', () => {
     expect(await main(['layout', '--adopt', RUN_A], yes.d)).toBe(0)
   })
 
+  it('checks HEAD again inside the lock: a run validated against no live.json is refused once another names A', async () => {
+    const RUN_B = '2027-01-06-0900'
+    const s = setup({ results: [saved(), saved({ run: RUN_B })] })
+    let reads = 0
+    // The first read (before the lock) sees no live.json; by the time the lock is held, A has been adopted.
+    s.d.real!.liveAtHead = () =>
+      Effect.sync(() =>
+        reads++ === 0 ? null : JSON.stringify({ commit: 'abc123456', model: present.model, run: RUN_A }),
+      )
+    expect(await main(['layout', '--adopt', RUN_B], s.d)).toBe(1)
+    expect(s.files.has('/e/layout/live.json')).toBe(false)
+    expect(s.out.join('\n')).toContain('another live.json')
+  })
+
   it('adopts the run in use again, and exits 0 on nothing to commit', async () => {
     const s = setup({
       results: [saved()],

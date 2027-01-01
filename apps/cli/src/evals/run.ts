@@ -277,6 +277,9 @@ interface Parsed {
   refused: string | null
 }
 
+/** What the checks made again inside the lock found: HEAD is not what `--adopt` first saw. */
+class AdoptStale extends Error {}
+
 const RUN_NAME = /^\d{4}-\d{2}-\d{2}-\d{4}$/
 
 function parseArgs(args: readonly string[]): Parsed {
@@ -802,9 +805,33 @@ function adoptRun(evalName: string, which: string | true, real: RealDeps, deps: 
       for (const l of dirty.success) deps.out(`  ${l}`)
       return 1
     }
-    const commitWith = (subject: string, apply: Effect.Effect<void, Error>) =>
+    // Run again inside the lock, before anything is written: HEAD may have moved since the checks above were made.
+    const dirtyAgain: Effect.Effect<string | null> = real.dirty(cwd).pipe(
+      Effect.result,
+      Effect.map((d) =>
+        d._tag === 'Failure'
+          ? `读不到 git 的状态，所以不采用：${d.failure.message}`
+          : d.success.length > 0
+            ? `--adopt 要按提交了的代码来，这些改动还没提交：${d.success.join(', ')}`
+            : null,
+      ),
+    )
+    const commitWith = (
+      subject: string,
+      apply: Effect.Effect<void, Error>,
+      again: Effect.Effect<string | null> = Effect.succeed(null),
+    ) =>
       Effect.gen(function* () {
-        const done = yield* real.commitAdoption(cwd, evalName, subject, apply).pipe(Effect.result)
+        const checked = Effect.gen(function* () {
+          const why = (yield* dirtyAgain) ?? (yield* again)
+          if (why !== null) return yield* Effect.fail(new AdoptStale(why))
+          yield* apply
+        })
+        const done = yield* real.commitAdoption(cwd, evalName, subject, checked).pipe(Effect.result)
+        if (done._tag === 'Failure' && done.failure instanceof AdoptStale) {
+          deps.out(done.failure.message)
+          return 1
+        }
         if (done._tag === 'Failure') {
           deps.out(`提交没有成功，文件还在原处；再跑一次同样的命令就会再提交。git 说：${done.failure.message}`)
           return 1
@@ -876,18 +903,28 @@ function adoptRun(evalName: string, which: string | true, real: RealDeps, deps: 
       promptHash: promptHashOf(loaded.success.ev.prompt),
       model: loaded.success.ev.runtime.model,
     }
+    const refusal = (now: LiveRead): Effect.Effect<string | null> =>
+      Effect.gen(function* () {
+        const first = adoptRefusal(result!, present, now, true)
+        if (first !== null) return first
+        if (!needsHistory(result!, now)) return null
+        const ever = yield* real.liveEverNamed(cwd, evalName, result!.run).pipe(Effect.result)
+        if (ever._tag === 'Failure') return `读不了 live.json 的历史：${ever.failure.message}`
+        return adoptRefusal(result!, present, now, ever.success)
+      })
     const refused = (why: string) => {
       deps.out(`不能采用 ${result!.run}：${why}`)
       return 1
     }
-    const first = adoptRefusal(result!, present, today, true)
-    if (first !== null) return refused(first)
-    if (needsHistory(result!, today)) {
-      const ever = yield* real.liveEverNamed(cwd, evalName, result!.run).pipe(Effect.result)
-      if (ever._tag === 'Failure') return refused(`读不了 live.json 的历史：${ever.failure.message}`)
-      const why = adoptRefusal(result!, present, today, ever.success)
-      if (why !== null) return refused(why)
-    }
+    const why = yield* refusal(today)
+    if (why !== null) return refused(why)
+    // The same refusals against HEAD's `live.json` as it is once the lock is held, not as it was a moment ago.
+    const again = Effect.gen(function* () {
+      const text = yield* real.liveAtHead(cwd, evalName).pipe(Effect.result)
+      const now: LiveRead = text._tag === 'Success' ? readLive(text.success) : { tag: 'unreadable', hash: '' }
+      const w = yield* refusal(now)
+      return w === null ? null : `不能采用 ${result!.run}：${w}`
+    })
     // A result saved before there was advice has no such property at all.
     const advice = result!.advice ?? null
     deps.out(
@@ -903,6 +940,7 @@ function adoptRun(evalName: string, which: string | true, real: RealDeps, deps: 
           `${JSON.stringify({ commit: result!.commit, model: result!.model, run: result!.run }, null, 2)}\n`,
         )
         .pipe(Effect.mapError((e) => new Error(`写不了 ${liveFile}：${e.message}`))),
+      again,
     )
   })
 }
