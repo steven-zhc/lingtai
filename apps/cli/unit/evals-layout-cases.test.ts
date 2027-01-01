@@ -92,26 +92,146 @@ const MIN_COPIED_PAGE = 2000
 
 /** The twenty cases as they were in `cases/<name>/case.json` before they moved into `align/` and `space/` (#2011). */
 const TABLE: readonly (readonly [string, string, 'pass' | 'fail', boolean, string])[] = [
-  ["align/align-1px-apart", "check: align left of the heading \"Totals\" and the button \"Close\"", "pass", true, "the button starts 1 px right of the heading, which the 1 px tolerance allows"],
-  ["align/align-bottom", "check: align bottom of the heading \"Totals\" and the button \"Close\"", "pass", true, "the heading and the button both end 50 px from the top"],
-  ["align/align-centre", "check: align center of the heading \"Totals\" and the button \"Close\"", "pass", false, "the heading and the button are both centred at 100 px"],
-  ["align/align-right", "check: align right of the heading \"Totals\" and the button \"Close\"", "pass", false, "the heading and the button both end at 220 px"],
-  ["align/align-top", "check: align top of the heading \"Totals\" and the button \"Close\"", "pass", false, "the heading and the button both start 40 px from the top"],
-  ["align/bar-middle", "check: align middle of the logo and the button \"Search\"", "pass", false, "the logo and the search button are both centred 24 px from the top of the bar"],
-  ["align/headings-near-names", "check: align left of the heading \"Queued\" and the logo", "fail", false, "the heading \"Queued\" starts 8 px right of the logo, while \"Queue\" starts at it"],
-  ["align/hidden-element", "check: align left of the heading \"Board\" and the button \"Save\"", "fail", false, "the Save button is hidden, so the step is red as not found"],
-  ["align/left-aligned", "check: align left of the heading \"Board\" and the logo", "pass", false, "the heading and the logo both start at 16 px"],
-  ["align/missing-element", "check: align left of the heading \"Board\" and the logo", "fail", false, "the page has no logo, so the step is red as not found"],
-  ["align/off-centre-2px", "check: align center of the heading \"Totals\" and the button \"Close\"", "fail", true, "the button is centred 2 px right of the heading"],
-  ["align/off-left-2px", "check: align left of the heading \"Totals\" and the button \"Close\"", "fail", false, "the button starts 2 px right of the heading"],
-  ["align/off-top-2px", "check: align top of the heading \"Totals\" and the button \"Close\"", "fail", false, "the button starts 2 px below the top of the heading"],
-  ["align/padding-hides", "check: align left of the heading \"Board\" and the logo", "fail", false, "the heading's box shares the logo's left edge, and its text is 24 px further in"],
-  ["align/table-buttons-one-name", "check: align right of the button \"Show all\" in the second panel and the heading \"Tickets in the earlier window\"", "fail", true, "the \"Show all\" button in the second panel ends 8 px right of its heading, while the one in the first panel ends at its own heading"],
-  ["align/task-head-padding-in-line", "check: align left of the heading \"Running Add retry to the importer\" and the status icon", "pass", true, "the heading's text starts at 40 px, where the status icon does, whatever its padding"],
-  ["space/footer-space-unequal", "check: same space left and right of the spend meter in the region \"Footer\"", "fail", true, "the meter has 4 px more space on its left than on its right inside the footer"],
-  ["space/space-equal-in-container", "check: same space left and right of the heading \"Card\" in the region \"Panel\"", "pass", false, "the heading has 100 px of space on both its left and its right inside the panel"],
-  ["space/space-equal-in-window", "check: same space left and right of the heading \"Card\" in the window", "pass", false, "the heading has 540 px of space on both its left and its right"],
-  ["space/space-in-window", "check: same space left and right of the heading \"Card\" in the window", "fail", false, "the heading has 4 px more space on its left than on its right"],
+  [
+    'align/align-1px-apart',
+    'check: align left of the heading "Totals" and the button "Close"',
+    'pass',
+    true,
+    'the button starts 1 px right of the heading, which the 1 px tolerance allows',
+  ],
+  [
+    'align/align-bottom',
+    'check: align bottom of the heading "Totals" and the button "Close"',
+    'pass',
+    true,
+    'the heading and the button both end 50 px from the top',
+  ],
+  [
+    'align/align-centre',
+    'check: align center of the heading "Totals" and the button "Close"',
+    'pass',
+    false,
+    'the heading and the button are both centred at 100 px',
+  ],
+  [
+    'align/align-right',
+    'check: align right of the heading "Totals" and the button "Close"',
+    'pass',
+    false,
+    'the heading and the button both end at 220 px',
+  ],
+  [
+    'align/align-top',
+    'check: align top of the heading "Totals" and the button "Close"',
+    'pass',
+    false,
+    'the heading and the button both start 40 px from the top',
+  ],
+  [
+    'align/bar-middle',
+    'check: align middle of the logo and the button "Search"',
+    'pass',
+    false,
+    'the logo and the search button are both centred 24 px from the top of the bar',
+  ],
+  [
+    'align/headings-near-names',
+    'check: align left of the heading "Queued" and the logo',
+    'fail',
+    false,
+    'the heading "Queued" starts 8 px right of the logo, while "Queue" starts at it',
+  ],
+  [
+    'align/hidden-element',
+    'check: align left of the heading "Board" and the button "Save"',
+    'fail',
+    false,
+    'the Save button is hidden, so the step is red as not found',
+  ],
+  [
+    'align/left-aligned',
+    'check: align left of the heading "Board" and the logo',
+    'pass',
+    false,
+    'the heading and the logo both start at 16 px',
+  ],
+  [
+    'align/missing-element',
+    'check: align left of the heading "Board" and the logo',
+    'fail',
+    false,
+    'the page has no logo, so the step is red as not found',
+  ],
+  [
+    'align/off-centre-2px',
+    'check: align center of the heading "Totals" and the button "Close"',
+    'fail',
+    true,
+    'the button is centred 2 px right of the heading',
+  ],
+  [
+    'align/off-left-2px',
+    'check: align left of the heading "Totals" and the button "Close"',
+    'fail',
+    false,
+    'the button starts 2 px right of the heading',
+  ],
+  [
+    'align/off-top-2px',
+    'check: align top of the heading "Totals" and the button "Close"',
+    'fail',
+    false,
+    'the button starts 2 px below the top of the heading',
+  ],
+  [
+    'align/padding-hides',
+    'check: align left of the heading "Board" and the logo',
+    'fail',
+    false,
+    "the heading's box shares the logo's left edge, and its text is 24 px further in",
+  ],
+  [
+    'align/table-buttons-one-name',
+    'check: align right of the button "Show all" in the second panel and the heading "Tickets in the earlier window"',
+    'fail',
+    true,
+    'the "Show all" button in the second panel ends 8 px right of its heading, while the one in the first panel ends at its own heading',
+  ],
+  [
+    'align/task-head-padding-in-line',
+    'check: align left of the heading "Running Add retry to the importer" and the status icon',
+    'pass',
+    true,
+    "the heading's text starts at 40 px, where the status icon does, whatever its padding",
+  ],
+  [
+    'space/footer-space-unequal',
+    'check: same space left and right of the spend meter in the region "Footer"',
+    'fail',
+    true,
+    'the meter has 4 px more space on its left than on its right inside the footer',
+  ],
+  [
+    'space/space-equal-in-container',
+    'check: same space left and right of the heading "Card" in the region "Panel"',
+    'pass',
+    false,
+    'the heading has 100 px of space on both its left and its right inside the panel',
+  ],
+  [
+    'space/space-equal-in-window',
+    'check: same space left and right of the heading "Card" in the window',
+    'pass',
+    false,
+    'the heading has 540 px of space on both its left and its right',
+  ],
+  [
+    'space/space-in-window',
+    'check: same space left and right of the heading "Card" in the window',
+    'fail',
+    false,
+    'the heading has 4 px more space on its left than on its right',
+  ],
 ]
 
 describe('evals/layout/cases', () => {
@@ -192,7 +312,8 @@ describe('evals/layout/cases', () => {
       expect(c.expected.absent, name).toBeDefined()
     }
     for (const c of cases) {
-      if (c.expected.a === null || c.expected.b === null) expect(Object.keys(HIDDEN).concat(MISSING), c.name).toContain(c.name)
+      if (c.expected.a === null || c.expected.b === null)
+        expect(Object.keys(HIDDEN).concat(MISSING), c.name).toContain(c.name)
     }
   })
 

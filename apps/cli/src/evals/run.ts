@@ -346,7 +346,7 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
     const parsed = parseArgs(args)
     if (parsed.refused !== null) return refuse(deps, parsed.refused)
     if (parsed.names.length === 0 && !parsed.dry) return refuse(deps, '没有写名字')
-    const [evalName, scenario, caseName, ...rest] = (parsed.names[0] ?? '').split('/')
+    const [evalName, scenario, caseName, ...rest] = parsed.names.length === 0 ? [] : parsed.names[0]!.split('/')
     const parts = [evalName, scenario, caseName]
     if (parsed.names.length > 0 && (rest.length > 0 || parts.some((p) => p === ''))) {
       return refuse(deps, `名字要写成 <eval>[/<场景>[/<题>]]，收到了 ${parsed.names[0]}`)
@@ -361,7 +361,7 @@ export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effe
       deps.out(`没有 eval "${evalName}"；有的是：${there.join('、')}`)
       return 2
     }
-    if (!parsed.dry && evalName !== 'layout') {
+    if (!parsed.dry && parsed.names[0] !== 'layout') {
       return refuse(deps, '不加 --dry 的付费跑只能是 layout（不分场景，也不分题）')
     }
     const real = deps.real

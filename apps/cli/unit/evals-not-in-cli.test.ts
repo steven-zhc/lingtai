@@ -98,7 +98,10 @@ describe('the evals are a developer entry (ADR 0133)', () => {
   it('has at least the layout eval, and none of its entries reaches the runner', () => {
     expect(evalEntries.length).toBeGreaterThan(0)
     for (const entry of evalEntries) {
-      expect([...reachable(entry)].filter((f) => f.startsWith(RUNNER)), entry).toEqual([])
+      expect(
+        [...reachable(entry)].filter((f) => f.startsWith(RUNNER)),
+        entry,
+      ).toEqual([])
     }
   })
 })
