@@ -81,6 +81,7 @@ import {
   before,
   examMoving,
   examPlain,
+  after,
   finishedLine,
   freeCheckMoving,
   freeCheckPlain,
@@ -1352,8 +1353,14 @@ function realRun(
       if (saved.json !== null && saved.report !== null) {
         const lines = text.split('\n')
         deps.out(lines[0]!)
-        // An interrupted run says on the screen why it stopped, and where a held-out case's name is.
-        if (result.ended === 'interrupted' && lines[2] !== undefined) deps.out(lines[2])
+        // The result, between the heading and the path; a stop says why, and where a held-out case's name is (#2026).
+        for (const l of after(result, {
+          compared,
+          json: { at: saved.json.at, shown: scrub(shown(saved.json.path)) },
+          scrub,
+        })) {
+          deps.out(l)
+        }
         deps.out(scrub(shown(saved.report.path)))
         if (saved.json.at === 'home' || saved.report.at === 'home') {
           deps.out(`没能写进仓库（${saved.repoError?.message ?? ''}），留在了 ${scrub(runDir)}`)
@@ -1374,6 +1381,7 @@ function realRun(
     const heading = report.split('\n')[0]!
     if (saved.result === null && saved.report === null) {
       deps.out(heading)
+      for (const l of after(result, { compared, json: null, scrub })) deps.out(l)
       deps.out(scrub(join(runDir, 'report.md')))
     } else if (saved.result === null || saved.report === null) {
       deps.out(report)

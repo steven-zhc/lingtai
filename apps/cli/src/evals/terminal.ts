@@ -1,12 +1,14 @@
 /**
- * What a paid run says before its first call (#2024): what is measured, on which commit, how many cases, the cap, and
- * which run is in use. A pure function of counts and names, so it cannot print a case or a path: a held-out case's
- * name, and a changed file's path, never reach it. No line starts with `# `: that is the report's heading alone.
+ * What a paid run says before its first call (#2024) and after its last (#2026). Both are pure functions. `before` takes
+ * counts and names only. `after` takes the whole result, and what protects the output is what it prints: counts, the
+ * code's own words, values that pass `RUN_NAME` or `MODEL_NAME`, and advice that passed `cleanReason`. It never prints
+ * a case's name, a grader's reason, a page detail or the text of an error. No line starts with `# `: that is the
+ * report's heading alone.
  */
-import { type Was, caseRight } from '@lingtai/evals/adopt'
+import { type Compared, type Was, caseRight } from '@lingtai/evals/adopt'
 
-import { runsOf, secs } from './report.ts'
-import { MODEL_NAME, RUN_NAME } from './store.ts'
+import { OVERALL, STOPPED_BY, STOPPED_KIND, costText, runsOf, secs } from './report.ts'
+import { MODEL_NAME, RUN_NAME, type RunResult } from './store.ts'
 
 export interface Facts {
   /** The target as it was typed. */
@@ -98,4 +100,106 @@ export function finishedLine(
   if (c.heldOut) return `${at} 考完 留到最后的一道题`
   const wait = c.runs.reduce((a, r) => a + r.seconds, 0)
   return `${at} ${caseRight(c.runs.map((r) => r.right)) ? '对' : '错'}  ${c.name}  ${runsOf(c)}  ${secs(wait)}`
+}
+
+/*
+ * What a paid run says when it ends (#2026): the result between the heading and the path.
+ */
+
+const SUMMARY_GENERIC = '总结见报告。'
+
+const escapes = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
+/** No escape sequence, no control or format character (whitespace is a space), runs of spaces as one, trimmed. */
+const flat = (text: string): string =>
+  text
+    .replace(escapes, '')
+    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+const regexEscape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const ABSOLUTE = /(^|[\s(（"'`])\/[^\s/]+\/|[A-Za-z]:\\/
+
+/**
+ * The agent's reason as one plain line, or `总结见报告。` where it is empty, names a held-out case (whole or by its
+ * basename, in any case), repeats the reason of an item that failed, or still holds an absolute path. The scrubber runs
+ * after the control characters are gone: a control character inside a home path hides it from a scrubber that ran first.
+ */
+export function cleanReason(reason: string, r: RunResult, scrub: (text: string) => string): string {
+  const clean = flat(scrub(flat(reason)))
+  if (clean === '') return SUMMARY_GENERIC
+  const low = clean.toLowerCase()
+  const held = [...r.cases, ...r.notRun].filter((c) => c.heldOut).map((c) => flat(c.name).toLowerCase())
+  const names = held.flatMap((n) => [n, n.slice(n.lastIndexOf('/') + 1)]).filter((n) => n !== '')
+  const edge = '[\\p{L}\\p{N}_./-]'
+  for (const n of names) {
+    if (new RegExp(`(?<!${edge})${regexEscape(n)}(?!${edge})`, 'u').test(low)) return SUMMARY_GENERIC
+  }
+  const failed = r.cases
+    .flatMap((c) => c.runs)
+    .flatMap((run) => run.items)
+    .filter((i) => i.result === 'fail')
+    .map((i) => flat(i.reason).toLowerCase())
+    .filter((t) => t !== '')
+  if (failed.some((t) => low.includes(t))) return SUMMARY_GENERIC
+  if (ABSOLUTE.test(clean)) return SUMMARY_GENERIC
+  return clean
+}
+
+export interface After {
+  compared: Compared
+  /** Where the result JSON was saved and how it is shown; null for a part. */
+  json: { at: 'repo' | 'home'; shown: string } | null
+  scrub: (text: string) => string
+}
+
+/** The lines between the heading and the report's path. */
+export function after(r: RunResult, i: After): string[] {
+  const lines: string[] = []
+  const full = r.kind === 'full'
+  const finished = r.ended === 'finished'
+  if (full && finished && r.advice !== null) lines.push(cleanReason(r.advice.reason, r, i.scrub))
+
+  const unfinished = r.notRun.length > 0 ? `，${r.notRun.length} 道没考完` : ''
+  const runs = r.cases.flatMap((c) => c.runs)
+  lines.push(
+    `- 题：对 ${r.cases.filter((c) => c.right).length} / 共 ${r.cases.length} 道${unfinished}；遍数：对 ${runs.filter((x) => x.right).length} / 共 ${runs.length} 遍`,
+  )
+  const held = r.cases.filter((c) => c.heldOut)
+  if (held.length > 0)
+    lines.push(`- 留到最后的题：考完 ${held.length} 道，做错 ${held.filter((c) => !c.right).length} 道`)
+
+  if (i.compared.tag === 'compared') {
+    const c = i.compared.comparison
+    const against = RUN_NAME.test(c.against) ? `和在用的 ${c.against} 比` : '和在用的比'
+    lines.push(`- ${against}：${OVERALL[c.overall]}，两边都考了的有 ${c.shared.length} 道题`)
+  } else if (i.compared.tag === 'cannot') {
+    lines.push('- 没法和在用的比')
+  }
+
+  lines.push(`- ${costText(r)}`)
+  lines.push(`- 考试用时：${secs(r.seconds)}；等考试模型的时间加起来：${secs(r.cost.waitedSeconds)}（都不算写总结）`)
+
+  if (!finished) {
+    const broke = r.notRun.find((n) => n.stopped !== null)
+    const by = r.stoppedBy === null ? '没有考完' : STOPPED_BY[r.stoppedBy]
+    const kind = broke?.stopped == null ? '' : `（${STOPPED_KIND[broke.stopped]}）`
+    const where =
+      broke?.heldOut === true
+        ? `，是 heldOut 的一道题${i.json === null ? '，名字没有保存' : `，名字在 \`${i.json.shown}\` 里`}`
+        : ''
+    lines.push(`- 没有考完：${by}${kind}${where}`)
+  }
+
+  const gitFailed = r.live !== null && 'unreadable' in r.live && r.live.unreadable === null
+  if (full && finished && i.json?.at === 'repo' && !gitFailed) {
+    if (r.model === r.productionModel) {
+      lines.push(`- 要采用：pnpm evals ${r.eval} --adopt ${r.run}`)
+    } else {
+      const m = (x: string) => (MODEL_NAME.test(x) ? x : null)
+      const used = m(r.model) ?? '这一次用的模型'
+      const prod = m(r.productionModel)
+      lines.push(`- 要采用，生产得先改用${used}${prod === null ? '' : `（现在是 ${prod}）`}，并且提交这个改动`)
+    }
+  }
+  return lines
 }

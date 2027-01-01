@@ -49,12 +49,12 @@ function targetOf(r: RunResult): string {
   return scenarios.length === 1 ? `${r.eval}/${scenarios[0]}` : r.eval
 }
 
-const STOPPED_BY = {
+export const STOPPED_BY = {
   case: '一道题出了故障或服务调用失败',
   cap: '花到了上限',
   'ctrl-c': '被 Ctrl+C 打断',
 } as const
-const STOPPED_KIND = {
+export const STOPPED_KIND = {
   page: '页面操作失败',
   measurement: '量页面失败',
   case: '题目本身有问题',
@@ -96,7 +96,12 @@ export interface ReportContext {
   against?: string
 }
 
-const OVERALL: Record<Overall, string> = { better: '变好', worse: '变差', mixed: '有好有坏', unchanged: '没变化' }
+export const OVERALL: Record<Overall, string> = {
+  better: '变好',
+  worse: '变差',
+  mixed: '有好有坏',
+  unchanged: '没变化',
+}
 const LISTS: readonly { key: Listed; title: string }[] = [
   { key: 'better', title: '变好的' },
   { key: 'worse', title: '变差的' },
