@@ -9,8 +9,8 @@ import type { CaseRecord, Earlier, RunResult } from './store.ts'
 export const ADVICE_WORD = { adopt: '建议采用', keep: '不建议采用', unknown: '没法判断' } as const
 const sum = (ns: readonly number[]) => ns.reduce((a, b) => a + b, 0)
 const unique = (xs: readonly string[]) => [...new Set(xs)]
-const usd = (n: number) => `$${n.toFixed(4)}`
-const secs = (n: number) => `${n.toFixed(1)} 秒`
+export const usd = (n: number) => `$${n.toFixed(4)}`
+export const secs = (n: number) => `${n.toFixed(1)} 秒`
 const cell = (s: string) => s.replaceAll('|', '\\|').replaceAll('\n', ' ')
 const table = (head: readonly string[], rows: readonly (readonly string[])[]): string[] => [
   `| ${head.join(' | ')} |`,
@@ -22,6 +22,23 @@ const fenced = (text: string): string[] => {
   const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((m) => m.length))
   const fence = '`'.repeat(longest + 1)
   return [fence, text, fence]
+}
+
+/**
+ * The text of the `花费` line, from `花费：` to the end of the line; the bullet is the report's. A full run's line has the
+ * total, the exam and the summary where the summary was asked and priced. The summary is never added into
+ * `cost.pricedUsd` (two runs are compared without it, ADR 0133 §7), so the total is made here. It reads the run's own
+ * `advice`, which `--against` hides from the heading but which was paid for all the same.
+ */
+export function costText(r: RunResult): string {
+  const exam = r.cost.pricedUsd
+  const partial = r.cost.unpricedCalls > 0
+  const tail = `；没有价格的调用 ${r.cost.unpricedCalls} 个（各按 $0.10 算进上限，不在这个数里）`
+  const advice = r.advice ?? null
+  if (advice === null || advice.model === null) return `花费：${usd(exam)}${tail}`
+  const examWord = partial ? '考试已知的' : '考试'
+  if (advice.costUsd === null) return `花费：${examWord} ${usd(exam)}，总结的价格不知道${tail}`
+  return `花费：${partial ? '已知的' : ''}一共 ${usd(exam + advice.costUsd)}（${examWord} ${usd(exam)}，总结 ${usd(advice.costUsd)}）${tail}`
 }
 
 /** `layout/align` where every case is of one scenario, else the eval. */
@@ -218,7 +235,7 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
   const met = r.ended === 'finished' && allWrong.length === 0
   const compared = ctx.was === undefined ? ({ tag: 'none' } as const) : compare(r, ctx.was)
   // Advice is a full run's own, and `--against` never advises (ADR 0133 §8).
-  const advice = r.kind === 'full' && r.advice !== null && ctx.against === undefined ? r.advice : null
+  const advice = r.kind === 'full' && (r.advice ?? null) !== null && ctx.against === undefined ? r.advice : null
   const title =
     advice !== null
       ? ADVICE_WORD[advice.recommend]
@@ -295,7 +312,7 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
       (name) =>
         `- ${name}：${runs.filter((x) => x.items.some((i) => i.item === name && i.result === 'pass')).length} / ${runs.length} 遍通过`,
     ),
-    `- 花费：${usd(r.cost.pricedUsd)}；没有价格的调用 ${r.cost.unpricedCalls} 个（各按 $0.10 算进上限，不在这个数里）`,
+    `- ${costText(r)}`,
     `- 这次一共用了：${secs(r.seconds)}`,
     `- 等模型的时间加起来：${secs(r.cost.waitedSeconds)}`,
   )

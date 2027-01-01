@@ -2,7 +2,7 @@ import { RULES } from '@lingtai/evals/adopt'
 /** The report is made from a saved result and nothing else: these read literal results and start nothing. */
 import { describe, expect, it } from 'vitest'
 
-import { reportOf } from '../src/evals/report.ts'
+import { costText, reportOf, secs, usd } from '../src/evals/report.ts'
 import type { CaseRecord, RunRecord, RunResult } from '../src/evals/store.ts'
 
 const run = (over: Partial<RunRecord> = {}): RunRecord => ({
@@ -392,5 +392,79 @@ describe('the comparison with the run in use (#2015)', () => {
     const t = text(now({ model: 'claude-other-1' }))
     expect(t).toContain('模型不一样')
     expect(t).toContain('claude-other-1')
+  })
+
+  it('has the same 花费 row with and without a summary’s cost', () => {
+    const row = (t: string) => t.split('\n').find((l) => l.startsWith('| 花费 |'))
+    const advised = (costUsd: number | null) =>
+      now({
+        kind: 'full',
+        advice: { reason: 'r', recommend: 'keep', model: 'claude-prod-1', costUsd },
+      })
+    const bare = row(text(now({ kind: 'full' })))
+    expect(bare).toBeDefined()
+    expect(row(text(advised(0.0054)))).toBe(bare)
+    expect(row(text(advised(null)))).toBe(bare)
+  })
+})
+
+describe('the 花费 line of a full run (#2023)', () => {
+  const tail = '；没有价格的调用 0 个（各按 $0.10 算进上限，不在这个数里）'
+  const advice = (costUsd: number | null, model: string | null = 'claude-prod-1') => ({
+    reason: 'r',
+    recommend: 'keep' as const,
+    model,
+    costUsd,
+  })
+  const full = (over: Partial<RunResult> = {}) =>
+    result({ kind: 'full', cost: { pricedUsd: 0.04912745, unpricedCalls: 0, waitedSeconds: 3 }, ...over })
+  const partial = { pricedUsd: 0.04912745, unpricedCalls: 2, waitedSeconds: 3 }
+  const tail2 = '；没有价格的调用 2 个（各按 $0.10 算进上限，不在这个数里）'
+
+  it('gives the total, the exam and the summary where all is priced', () => {
+    expect(costText(full({ advice: advice(0.00539) }))).toBe(`花费：一共 $0.0545（考试 $0.0491，总结 $0.0054）${tail}`)
+  })
+
+  it('says the figures are the known part where an exam call had no price', () => {
+    expect(costText(full({ cost: partial, advice: advice(0.00539) }))).toBe(
+      `花费：已知的一共 $0.0545（考试已知的 $0.0491，总结 $0.0054）${tail2}`,
+    )
+  })
+
+  it('gives no total where the summary has no price', () => {
+    expect(costText(full({ advice: advice(null) }))).toBe(`花费：考试 $0.0491，总结的价格不知道${tail}`)
+    expect(costText(full({ cost: partial, advice: advice(null) }))).toBe(
+      `花费：考试已知的 $0.0491，总结的价格不知道${tail2}`,
+    )
+  })
+
+  it('is the old line where no agent was asked, advice is null, or the field is absent', () => {
+    const old = `花费：$0.0491${tail}`
+    expect(costText(full({ advice: advice(null, null) }))).toBe(old)
+    expect(costText(full({ advice: null }))).toBe(old)
+    const absent = full()
+    delete (absent as Partial<RunResult>).advice
+    expect(costText(absent)).toBe(old)
+    expect(() => reportOf(absent)).not.toThrow()
+    expect(reportOf(absent)).toContain(`- ${old}`)
+  })
+
+  it('adds first and formats after, so the figures may differ by $0.0001', () => {
+    expect(costText(full({ cost: { ...full().cost, pricedUsd: 0.00004 }, advice: advice(0.00004) }))).toContain(
+      '一共 $0.0001（考试 $0.0000，总结 $0.0000）',
+    )
+  })
+
+  it('is in the report as a bullet, and under --against too, though the heading does not advise', () => {
+    const r = full({ advice: advice(0.00539) })
+    expect(reportOf(r)).toContain(`- 花费：一共 $0.0545（考试 $0.0491，总结 $0.0054）${tail}`)
+    const against = reportOf(r, { against: '2027-01-05-0930', was: { tag: 'none' } })
+    expect(against).toContain(`- 花费：一共 $0.0545（考试 $0.0491，总结 $0.0054）${tail}`)
+    expect(against.split('\n')[0]).not.toContain('不建议采用')
+  })
+
+  it('exports the formats the screen will share', () => {
+    expect(usd(0.5)).toBe('$0.5000')
+    expect(secs(1.25)).toBe('1.3 秒')
   })
 })
