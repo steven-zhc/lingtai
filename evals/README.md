@@ -69,9 +69,12 @@ A report opens `# <eval>：<title>`. What the title says depends on the run:
 - A `--full` run: the agent's advice, `建议采用` (adopt), `不建议采用` (do not) or `没法判断` (cannot tell).
   Where there is no advice, `达到标准` (met the standard: no case wrong), `没达到标准` (did not) or `没考完`
   (not finished).
-- `--against <run>`: no advice is given, but the heading is still the run's own. The saved results are full
-  runs, so it is `达到标准`, `没达到标准` or `没考完`: whether that run met the absolute standard, **not** whether
-  it improved on `<run>`. The comparison is in the `## 和 <run> 比` section below it.
+- `--against <run>`: no advice is given, and the report is of the **latest saved result other than `<run>`**,
+  full or part, and that result counts part runs kept under `LINGTAI_HOME` too. If the latest is a full run, the
+  heading is its own, `达到标准`, `没达到标准` or `没考完`: whether that run met the absolute standard, **not**
+  whether it improved on `<run>`. If the latest is a part run (for example after `pnpm evals layout/align`), the
+  heading is the part run's, compared with `<run>`, as in the next item. The comparison is in the `## 和 <run> 比`
+  section either way.
 - A part run: no advice is given. The title is how the run compares with the version in use: `变好` (better),
   `变差` (worse), `有好有坏` (mixed), `没变化` (no change), or `没法比` (cannot compare); `没考完` where it did
   not finish.
