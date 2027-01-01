@@ -1,38 +1,19 @@
-# 0.18.0: tickets made on the board
+# 0.18.0: drafting tickets on the board
 
-Everything written while planning 0.18.0, in one place. The milestone on GitHub
-is `0.18.0`. Nothing here is decided or ticketed yet.
+[Discussion draft](0.18-zh.md) (Chinese)
 
-## The goal
+The proposal starts before a ticket exists. Discuss a requirement on the
+board, then turn the agreed scope into one or more tickets.
 
-A person discusses a requirement on the board, over several turns, and the
-board turns the conclusion into tickets. The tickets follow what this
-repository has learnt about writing them: one pass each, every claim about the
-code with a `file:line`, the four-row table, Edges and Out of scope, a *Done
-when* a test can check, the chain in *blocked by*.
+## Design questions
 
-## What already exists
-
-- **A discussion on a ticket** ([0033](../../decisions-archive/0033-the-third-kind-of-agent.md)):
-  the task page's discussion box, an assistant with no tools that reads the code
-  from the mirror, and two outputs, *Use for the next run* and *Add to the
-  ticket* (`apps/board/src/app/discussion.tsx`, `apps/cli/src/discuss.ts`).
-  It discusses a ticket that exists; 0.18.0 starts before there is one.
-- **How a ticket is written here**: CLAUDE.md's *Opening an issue* and the
-  `write-ticket` procedure (verify, draft, review cold, ask the operator, open).
-- **Small tickets are worth more than a better model**: the same evening cost
-  $0.92 against $17.24 on ticket size alone.
-
-## To discuss before cutting
-
-- **Where it lives.** A project-level page, not the task page; one discussion
-  becoming several tickets.
-- **What the assistant may read and do.** 0033's containment (no tools, reads
-  the mirror) holds for the talk; verifying a `file:line` needs the code at a
-  known commit.
-- **The five questions.** `write-ticket` asks the person the decisions that
-  change the most; on the board that is the conversation's last turns.
-- **Where tickets go.** GitHub issues, or local tickets (#1226, #1227) for a
-  project without GitHub; kind label, `agent:hold` by default, *blocked by*.
-- **The acceptance from 0.17.0.** A ticket written here can carry what its
-  acceptance will check.
+- Where should a project discussion live? On an existing ticket you can
+  already choose *Use for the next attempt*, *Add to the ticket* or, when
+  available, *Add to this decision*.
+- How should the assistant verify code references at a known commit?
+  Copilot cannot guarantee a discussion without tools.
+- Which questions should the assistant ask before drafting use cases and
+  acceptance criteria?
+- How should the board publish to GitHub or the local store? The proposal
+  gives each ticket a configured kind and `lingtai:hold` by default, with
+  dependencies recorded as *blocked by*.
