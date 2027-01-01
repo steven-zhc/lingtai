@@ -56,6 +56,13 @@ describe('the report of a full run', () => {
     expect(text).toContain('元素：要的是 `heading "Queued"`，给的是 `heading "Queue"`')
   })
 
+  it('says how long the run took apart from the time spent waiting for the model', () => {
+    const text = report(better, was)
+    // 63 runs of 2 seconds: the three more count here, and not in the comparison.
+    expect(text).toContain('从开始到结束用了 300 秒。等模型的时间，各遍相加是 126 秒，同时考的几道题各算各的')
+    expect(text).toContain('| 等模型的时间，各遍相加 | 120 秒 | 120 秒 | 一样 |')
+  })
+
   it('shows the lines of the prompt that changed, and each sample whole', () => {
     const text = report(better, was)
     expect(text).toContain(' Second line.\n+Added line.')
@@ -162,6 +169,17 @@ describe('the report of a part', () => {
 })
 
 describe('--against', () => {
+  it('names the other run, and never calls it the one in use, though it was when the run began', () => {
+    const now = resultOf({ cases: [...better.cases, caseOf('align/new', 'xxx')] })
+    expect(now.live?.run).toBe(was.run)
+    const text = comparisonOf({ ...input(now, was), was })
+    expect(text).toContain('## 和 2027-01-05-0930 比')
+    expect(text).toContain('|  | 这次 | 2027-01-05-0930 |')
+    expect(text).toContain('| 题目 | 2027-01-05-0930 | 这次 | 2027-01-05-0930 错在哪里 |')
+    expect(text).toContain('### 2027-01-05-0930 没考过的题里，做错的：1 道')
+    expect(text).not.toContain('在用')
+  })
+
   it('compares two saved runs, and gives no advice', () => {
     const old = liveResult({ run: '2026-12-31-0000', cases: was.cases })
     const text = comparisonOf({ ...input(better, old), was: old })

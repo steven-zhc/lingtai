@@ -23,10 +23,15 @@ export interface ReportInput {
   target: string
   entry: Pick<Eval<unknown, unknown, unknown>, 'prompt' | 'runtime'>
   items: Grader<unknown, unknown, unknown>['items']
+  /** For `--against`: the other run goes by its name, since it need not be the one in use. */
+  byName?: boolean
 }
 
 /** What the other run is called: the one in use, or its own name. */
-const oldName = ({ now, was }: ReportInput) => (was === null ? '' : was.run === now.live?.run ? '在用的' : was.run)
+const oldName = ({ now, was, byName }: ReportInput) =>
+  was === null ? '' : byName !== true && was.run === now.live?.run ? '在用的' : was.run
+/** `和在用的比`, `和 2027-01-01-0328 比`. */
+const against = (r: ReportInput) => (oldName(r) === '在用的' ? '和在用的比' : `和 ${oldName(r)} 比`)
 
 const OVERALL = { better: '变好', worse: '变差', mixed: '有好有坏', unchanged: '没变化' } as const
 const ADVICE = { adopt: '建议采用', keep: '不建议采用', unknown: '没法判断' } as const
@@ -126,7 +131,7 @@ function head(r: ReportInput, c: Comparison | null, not: string | null): string[
     now.ended === 'interrupted'
       ? `**没有考完。** ${interrupted}。`
       : c !== null
-        ? `**和${oldName(r)}比：${OVERALL[c.overall]}。** ${moved}。`
+        ? `**${against(r)}：${OVERALL[c.overall]}。** ${moved}。`
         : not !== null
           ? `**没法比：** ${not}。`
           : `**还没有在用的版本可比。** ${now.cases.length} 道题，${wrong === 0 ? '全部做对' : `做错 ${wrong} 道`}。`
@@ -216,6 +221,7 @@ function results(r: ReportInput): string[] {
         ? `**${total} 道题全部做对${now.kind === 'full' ? '，达到标准' : ''}。** 全部考完，没有中断。`
         : `**${total} 道题做对 ${right} 道${now.kind === 'full' ? '，没达到标准' : ''}。** 标准是一道都不错。全部考完，没有中断。`
   const advice = now.advice?.costUsd
+  const waited = sum(now.cases.flatMap((c) => c.runs).map((x) => x.seconds))
   const unpriced = now.cost.unpricedCalls === 0 ? '' : `，另有 ${now.cost.unpricedCalls} 次查不到价格`
   return [
     '## 这次的结果',
@@ -236,6 +242,8 @@ function results(r: ReportInput): string[] {
     ),
     '',
     `一共花了 ${usd(now.cost.pricedUsd)}${advice === null || advice === undefined ? '' : `，其中写总结 ${usd(advice)}`}${unpriced}。`,
+    '',
+    `从开始到结束用了 ${now.seconds} 秒。等模型的时间，各遍相加是 ${waited.toFixed(0)} 秒，同时考的几道题各算各的。`,
     ...(now.notRun.length === 0
       ? []
       : [
@@ -273,9 +281,9 @@ function comparison(r: ReportInput & { was: RunResult }, c: Comparison): string[
   const cost = [costOf(olds), costOf(news)] as const
   const time = [secondsOf(olds), secondsOf(news)] as const
   return [
-    `## 和${oldName(r)}比`,
+    `## ${against(r)}`,
     '',
-    `${scope}${was.model === now.model ? '' : `**两次的模型不同：** 那次是 \`${was.model}\`，这次是 \`${now.model}\`。`}遍数、花费和用时只算每道题的前三遍，用时是等模型回答的时间；做对的题，算上再考的。`,
+    `${scope}${was.model === now.model ? '' : `**两次的模型不同：** 那次是 \`${was.model}\`，这次是 \`${now.model}\`。`}遍数、花费和等模型的时间只算每道题的前三遍；做对的题，算上再考的。`,
     ...(was.prompt.hash === now.prompt.hash && sent > 0
       ? ['', `提示词没变，但有 ${sent} 道题真正发给模型的内容变了，例如页面快照的格式。`]
       : []),
@@ -301,7 +309,7 @@ function comparison(r: ReportInput & { was: RunResult }, c: Comparison): string[
               '花费没法比',
             ]
           : ['花费', usd(cost[0]), usd(cost[1]), share(cost[0], cost[1])],
-        ['用时', `${time[0].toFixed(0)} 秒`, `${time[1].toFixed(0)} 秒`, share(time[0], time[1])],
+        ['等模型的时间，各遍相加', `${time[0].toFixed(0)} 秒`, `${time[1].toFixed(0)} 秒`, share(time[0], time[1])],
       ],
     ),
   ]
@@ -314,7 +322,7 @@ function caseLists(r: ReportInput, c: Comparison | null): string[] {
     // Said only where the runs do not say it: one wrong, and then another of the three more.
     const mark = (x: CaseResult) =>
       `${runsOf(x)}${x.right || x.runs.length === firstRuns(x).length ? '' : '，**算错**'}`
-    const wrong = { was: `${oldName(r)}错在哪里`, now: '这次错在哪里' }
+    const wrong = { was: `${oldName(r)}${oldName(r) === '在用的' ? '' : ' '}错在哪里`, now: '这次错在哪里' }
     const columns = (['was', 'now'] as const).filter(
       (k) => k === which || (which === 'both' && open.some((s) => wrongOf(s[k], items) !== '—')),
     )
@@ -378,7 +386,7 @@ function caseLists(r: ReportInput, c: Comparison | null): string[] {
       : []),
     ...(c.nowOnly.some((x) => !x.right)
       ? alone(
-          `${oldName(r)}那版没考过的题里，做错的`,
+          `${oldName(r)}${oldName(r) === '在用的' ? '那版' : ' '}没考过的题里，做错的`,
           c.nowOnly.filter((x) => !x.right),
         )
       : []),
@@ -428,10 +436,11 @@ function prompt(r: ReportInput): string[] {
 /** Two saved runs side by side, for `--against`: no advice. */
 export function comparisonOf(r: ReportInput & { was: RunResult }): string {
   const not = incomparable(r.now, r.was)
+  const named = { ...r, byName: true }
   if (not !== null) return `${r.now.run} 和 ${r.was.run} 没法比：${not}\n`
   const c = compare(r.now, r.was)
   const title = `# ${r.now.eval}：${r.now.run} 和 ${r.was.run} 比，${OVERALL[c.overall]}`
-  return `${[title, '', ...measured(r), '', ...comparison(r, c), '', ...caseLists(r, c)]
+  return `${[title, '', ...measured(named), '', ...comparison(named, c), '', ...caseLists(named, c)]
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trimEnd()}\n`
