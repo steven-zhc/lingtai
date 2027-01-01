@@ -230,3 +230,153 @@ describe('the report of a full run', () => {
     expect(text).toContain('2026-12-31-0900：对 19 / 共 20')
   })
 })
+
+describe('the comparison with the run in use (#2015)', () => {
+  const right3 = () => [run(), run(), run()]
+  const wrong2of3 = () => [run(), wrongRun(), wrongRun()]
+  const kaseH = (name: string, runs: RunRecord[], right: boolean, hash: string, heldOut = false): CaseRecord => ({
+    ...kase(name, runs, right),
+    hash,
+    heldOut,
+  })
+  const was = (over: Partial<RunResult> = {}): RunResult =>
+    result({
+      run: '2027-01-05-0930',
+      kind: 'full',
+      prompt: {
+        file: 'f',
+        function: 'g',
+        hash: 'cccccccccccc',
+        recipeHash: null,
+        texts: ['line one\nline two', 'SECOND sample'],
+        answerForm: {},
+      },
+      cases: [
+        kaseH('align/a', [wrongRun(), wrongRun(), run()], false, 'h1'),
+        kaseH('align/b', right3(), true, 'h2'),
+        kaseH('space/c', wrong2of3(), false, 'h3'),
+        kaseH('space/d', right3(), true, 'h4'),
+        kaseH('space/h', right3(), true, 'h5', true),
+      ],
+      ...over,
+    })
+  const now = (over: Partial<RunResult> = {}): RunResult =>
+    result({
+      prompt: {
+        file: 'f',
+        function: 'g',
+        hash: 'bbbbbbbbbbbb',
+        recipeHash: null,
+        texts: ['line one\nline 2', 'SECOND sample'],
+        answerForm: {},
+      },
+      cases: [
+        // better: 1 of 3 to 3 of 3
+        kaseH('align/a', right3(), true, 'h1'),
+        // newly wrong: 3 of 3 to 2 of 3 and a second three that fails
+        kaseH('align/b', [run(), run(), wrongRun(), run(), wrongRun(), run()], false, 'h2'),
+        kaseH('space/c', wrong2of3(), false, 'h3'),
+        kaseH('space/d', right3(), true, 'h4'),
+        kaseH('space/h', wrong2of3(), false, 'h5', true),
+        kaseH('space/new', wrong2of3(), false, 'h9'),
+      ],
+      ...over,
+    })
+  const text = (r = now(), w = was()) => reportOf(r, { was: { tag: 'run', result: w } })
+
+  it('puts the overall word in the part heading, and nothing compared in it where there is no live.json', () => {
+    expect(reportOf(now()).split('\n')[0]).toBe('# layout：没法比')
+    expect(reportOf(now(), { was: { tag: 'none' } })).toContain('没有 live.json')
+    expect(text().split('\n')[0]).toMatch(/^# layout：(变好|变差|有好有坏|没变化)$/)
+  })
+
+  it('says 没法比 and the reason where the runs cannot be compared, and 没考完 where this one did not finish', () => {
+    const w = was({ grader: { kind: 'code', version: 2 } })
+    const t = reportOf(now(), { was: { tag: 'run', result: w } })
+    expect(t.split('\n')[0]).toContain('没法比')
+    expect(t.split('\n')[2]).toContain('评分不一样')
+    const t2 = reportOf(now({ ended: 'interrupted', stoppedBy: 'ctrl-c' }), { was: { tag: 'run', result: was() } })
+    expect(t2.split('\n')[0]).toContain('没考完')
+    expect(reportOf(now(), { was: { tag: 'missing', run: '2027-01-01-0000' } }).split('\n')[2]).toContain(
+      '2027-01-01-0000',
+    )
+  })
+
+  it('has the table with a row for cases, runs, each scenario, held-out cases, asking again, cost and the waiting, so labelled', () => {
+    const t = text()
+    expect(t).toContain('## 和在用的比')
+    for (const label of [
+      '| 题 |',
+      '| 遍数 |',
+      '| 场景 align |',
+      '| 场景 space |',
+      '| heldOut 的题 |',
+      '| 生产代码又问了一次的遍数 |',
+      '| 花费 |',
+      '| 等模型的时间 |',
+    ]) {
+      expect(t).toContain(label)
+    }
+  })
+
+  it('says the cost cannot be compared where a call has no price, and never says cheaper', () => {
+    const priceless = now({
+      cases: [kaseH('align/a', [run({ costUsd: null }), run(), run()], true, 'h1')],
+    })
+    const t = text(priceless)
+    expect(t).toContain('| 花费没法比 |')
+    expect(t).not.toContain('便宜')
+  })
+
+  it('lists a newly wrong case in 新做错的 with its reason, and not among the wavered', () => {
+    const t = text()
+    const section = (title: string) => t.split(`### ${title}`)[1]?.split('\n###')[0]?.split('\n## ')[0] ?? ''
+    expect(section('新做错的')).toContain('`align/b`')
+    expect(section('新做错的')).toContain('要的是 `img "Logo"`')
+    expect(t).not.toContain('### 有波动的')
+    expect(section('变好的')).toContain('`align/a`')
+  })
+
+  it('counts a held-out case in its list and never names it', () => {
+    const t = text(now({ kind: 'full' }))
+    expect(t).toContain('另有 1 道 heldOut 的题')
+    expect(t).not.toContain('space/h')
+  })
+
+  it('lists the wrong cases the other run has no case for, apart', () => {
+    const t = text()
+    expect(t).toContain('没有考的题里，这次做错的')
+    expect(t).toContain('`space/new`')
+  })
+
+  it('shows the lines of the prompt that changed before the full example', () => {
+    const t = text()
+    const changed = t.indexOf('- line two')
+    expect(changed).toBeGreaterThan(-1)
+    expect(t).toContain('+ line 2')
+    expect(changed).toBeLessThan(t.indexOf('<details open>'))
+    expect(t).not.toContain('- line one')
+  })
+
+  it('says where the prompt is the same, and where only the form that was sent differs', () => {
+    const same = now({ prompt: { ...now().prompt, hash: 'cccccccccccc' } })
+    const a = was()
+    const b = same
+    b.cases[0]!.promptHash = 'changed-form'
+    const t = reportOf(b, { was: { tag: 'run', result: a } })
+    expect(t).toContain('提示词的形式变了')
+    expect(t).toContain('提示词一样')
+  })
+
+  it('names the run compared with in the section where --against gave it, even where it is the one in use', () => {
+    const t = reportOf(now(), { was: { tag: 'run', result: was() }, against: '2027-01-05-0930' })
+    expect(t).toContain('## 和 2027-01-05-0930 比')
+    expect(t).not.toContain('## 和在用的比')
+  })
+
+  it('names both models where they differ', () => {
+    const t = text(now({ model: 'claude-other-1' }))
+    expect(t).toContain('模型不一样')
+    expect(t).toContain('claude-other-1')
+  })
+})

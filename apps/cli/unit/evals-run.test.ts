@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Case, Read } from '../src/evals/cases.ts'
 import { type EvalsDeps, type Loaded, evalsMain } from '../src/evals/run.ts'
-import type { RunResult } from '../src/evals/store.ts'
+import { type RunResult, hashOf } from '../src/evals/store.ts'
 
 type AnyCase = Case<unknown, unknown>
 type Input = { id: string; twice?: boolean }
@@ -368,7 +368,8 @@ describe('what is written', () => {
     })
     expect(r.prompt.hash).toMatch(/^[0-9a-f]{12}$/)
     expect(r.cases[0]!.hash).toMatch(/^[0-9a-f]{12}$/)
-    expect(r.cases[0]!.promptHash).toBe(r.prompt.hash)
+    // The hash of the prompt that was sent (`P <id>`), not of the samples: that is what §9 says a case stores.
+    expect(r.cases[0]!.promptHash).toBe(hashOf('P align/a'))
     expect(r.cost.pricedUsd).toBeCloseTo(0.03)
     expect(s.files.get(`${RUN}/report.md`)).toContain('## 做错的题')
     expect(s.out).toEqual(['# layout/align/a：没法比', `${RUN}/report.md`])
@@ -839,3 +840,148 @@ describe('--full: every case, on committed code, saved in the repository', () =>
 
 const resultOf2 = (files: Map<string, string>): RunResult =>
   JSON.parse(files.get('/e/layout/results/2026-12-29-0905.json')!) as RunResult
+
+describe('comparing with the run in use, and --against (#2015)', () => {
+  /** A saved result, made by a real run of the fake eval at `at`. */
+  async function saved(at: string, model?: (a: Ask) => Reply): Promise<{ run: string; text: string }> {
+    const s = setup({ now: () => new Date(`${at}:00Z`), ...(model === undefined ? {} : { model }) })
+    await main(['layout'], s.d)
+    const [path, text] = [...s.files].find(([p]) => p.endsWith('/result.json'))!
+    return { run: path.split('/').at(-2)!, text }
+  }
+  const asFiles = (...rs: { run: string; text: string }[]) => rs.map((r) => ({ name: `${r.run}.json`, text: r.text }))
+  const liveOf = (run: string) => JSON.stringify({ commit: 'c3b2f0d2b', model: 'claude-prod-1', run })
+  const later = () => new Date('2027-01-06T10:00:00Z')
+  const runOf = (s: ReturnType<typeof setup>) =>
+    JSON.parse(s.files.get('/h/evals/layout/2027-01-06-1000/result.json')!) as RunResult
+
+  it('compares with the run live.json names in HEAD, records both, and puts the comparison in the report', async () => {
+    const was = await saved('2026-12-29T09:05')
+    const s = setup({ now: later, live: liveOf(was.run), homeRuns: asFiles(was) })
+    expect(await main(['layout'], s.d)).toBe(0)
+    const r = runOf(s)
+    expect(r.live).toEqual({ commit: 'c3b2f0d2b', model: 'claude-prod-1', run: was.run })
+    expect(r.against).toBe(was.run)
+    expect(s.files.get('/h/evals/layout/2027-01-06-1000/report.md')).toContain('## 和在用的比')
+    expect(s.out[0]).toBe('# layout/align/a：没变化')
+  })
+
+  it('finds the named run among the repository’s results too', async () => {
+    const was = await saved('2026-12-29T09:05')
+    const s = setup({ now: later, live: liveOf(was.run), results: asFiles(was) })
+    await main(['layout'], s.d)
+    expect(runOf(s).against).toBe(was.run)
+  })
+
+  it('compares nothing where HEAD has no live.json, even if the working tree has one', async () => {
+    // The fake `fs` has no read of the working tree at all: the only way to `live.json` is `liveAtHead`, which says null.
+    const s = setup({ now: later })
+    await main(['layout'], s.d)
+    expect(runOf(s).live).toBeNull()
+    expect(runOf(s).against).toBeNull()
+    expect(s.out[0]).toBe('# layout/align/a：没法比')
+    expect(s.files.get('/h/evals/layout/2027-01-06-1000/report.md')).toContain('没有 live.json')
+  })
+
+  it.each([
+    ['is not JSON', 'not json'],
+    ['lacks a field', JSON.stringify({ commit: 'c', run: 'r' })],
+    ['has a field of the wrong type', JSON.stringify({ commit: 'c', model: 1, run: 'r' })],
+  ])('says 没法比, keeps the hash of the text, and does not stop the run where live.json %s', async (_, text) => {
+    const s = setup({ now: later, live: text })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(runOf(s).live).toEqual({ unreadable: hashOf(text) })
+    expect(runOf(s).against).toBeNull()
+    expect(s.out[0]).toBe('# layout/align/a：没法比')
+    expect(s.asked.length).toBeGreaterThan(0)
+  })
+
+  it('records an unreadable live.json as unreadable without a hash where git itself failed', async () => {
+    const s = setup({ now: later, liveFails: 'git: not a repository' })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(runOf(s).live).toEqual({ unreadable: null })
+  })
+
+  it('says 没法比 with the reason where live.json names a run that is not there', async () => {
+    const s = setup({ now: later, live: liveOf('2020-01-01-0000') })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(runOf(s).live).toMatchObject({ run: '2020-01-01-0000' })
+    expect(runOf(s).against).toBeNull()
+    expect(s.files.get('/h/evals/layout/2027-01-06-1000/report.md')).toContain('2020-01-01-0000')
+  })
+
+  it('says 没法比 where the named run is of a format this code does not know', async () => {
+    const was = await saved('2026-12-29T09:05')
+    const odd = { name: `${was.run}.json`, text: JSON.stringify({ ...JSON.parse(was.text), format: 9 }) }
+    const s = setup({ now: later, live: liveOf(was.run), results: [odd] })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(runOf(s).against).toBeNull()
+  })
+
+  describe('--against', () => {
+    it('prints the comparison of the latest result with the named one, asking nothing and writing nothing', async () => {
+      const a = await saved('2026-12-29T09:05')
+      const b = await saved('2026-12-30T09:05', (x) => ok(x.nth === 1 ? 'no' : 'yes'))
+      const s = setup({ results: asFiles(a, b) })
+      expect(await main(['layout', '--against', a.run], s.d)).toBe(0)
+      const text = s.out.join('\n')
+      expect(text).toContain(`## 和 ${a.run} 比`)
+      expect(text).toContain(b.run)
+      expect(s.asked).toHaveLength(0)
+      expect(s.launched.n).toBe(0)
+      expect(s.files.size).toBe(0)
+    })
+
+    it('names the other run also where it is the one in use, and reads the runs under LINGTAI_HOME too', async () => {
+      const a = await saved('2026-12-29T09:05')
+      const b = await saved('2026-12-30T09:05')
+      const s = setup({ results: asFiles(a), homeRuns: asFiles(b), live: liveOf(a.run) })
+      expect(await main(['layout', '--against', a.run], s.d)).toBe(0)
+      expect(s.out.join('\n')).toContain(`## 和 ${a.run} 比`)
+    })
+
+    it('compares the latest that is not the named one, and exits 0 on 没法比', async () => {
+      const a = await saved('2026-12-29T09:05')
+      const b = await saved('2026-12-30T09:05')
+      const s = setup({ results: asFiles(a, b) })
+      expect(await main(['layout', '--against', b.run], s.d)).toBe(0)
+      expect(s.out.join('\n')).toContain(`## 和 ${b.run} 比`)
+      expect(s.out.join('\n')).toContain(`考的是什么`)
+    })
+
+    it('says so and exits 1 where the only result is the one named, or the name is not there', async () => {
+      const a = await saved('2026-12-29T09:05')
+      const only = setup({ results: asFiles(a) })
+      expect(await main(['layout', '--against', a.run], only.d)).toBe(1)
+      expect(only.out.join('\n')).toContain(a.run)
+      const none = setup({ results: asFiles(a) })
+      expect(await main(['layout', '--against', '2020-01-01-0000'], none.d)).toBe(1)
+      expect(none.out.join('\n')).toContain('2020-01-01-0000')
+    })
+
+    it('refuses a named result of a format this code does not know, by name', async () => {
+      const a = await saved('2026-12-29T09:05')
+      const b = await saved('2026-12-30T09:05')
+      const s = setup({
+        results: [
+          asFiles(a)[0]!,
+          { name: `${b.run}.json`, text: JSON.stringify({ ...JSON.parse(b.text), format: 9 }) },
+        ],
+      })
+      expect(await main(['layout', '--against', b.run], s.d)).toBe(1)
+      expect(s.out.join('\n')).toContain('format 9')
+    })
+
+    it.each([
+      [['layout', '--against', 'x', '--full']],
+      [['layout', '--against', 'x', '--dry']],
+      [['layout', '--against', 'x', '--model', 'claude-x-1']],
+      [['layout/align', '--against', 'x']],
+      [['layout', '--against']],
+    ])('refuses %j before anything is read or asked', async (args) => {
+      const s = setup({})
+      expect(await main(args, s.d)).toBe(2)
+      expect(s.asked).toHaveLength(0)
+    })
+  })
+})
