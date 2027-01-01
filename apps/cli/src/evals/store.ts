@@ -2,9 +2,7 @@
  * The saved form of a run (ADR 0133 §9): `result.json`, and what it is made from. Everything here is pure or an
  * Effect over a `write` that is handed in; `run.ts`'s `nodeFs` is the one place a promise is wrapped.
  */
-import { createHash } from 'node:crypto'
-
-import { RULES, caseRight } from '@lingtai/evals/adopt'
+import { type LiveRecord, RULES, caseRight, hashOf, promptHashOf, readLive } from '@lingtai/evals/adopt'
 import type { Item } from '@lingtai/evals/define'
 import type { JsonSchema } from '@lingtai/verify'
 import { Effect } from 'effect'
@@ -22,13 +20,6 @@ export interface RunRecord {
   costUsd: number | null
   /** The calls' time, added up. */
   seconds: number
-}
-
-/** `evals/<eval>/live.json`: the run in use. */
-export interface LiveRecord {
-  commit: string
-  model: string
-  run: string
 }
 
 export interface CaseRecord {
@@ -98,24 +89,17 @@ export interface RunResult {
   recordsLost: string[]
 }
 
+export { hashOf, promptHashOf, readLive }
+export type { LiveRecord }
+
 /** The formats of `result.json` this code reads. */
 export const FORMATS: readonly number[] = [1, 2]
-
-/** The first 12 hex digits of a SHA-256 over the JSON of `value`. */
-export const hashOf = (value: unknown): string =>
-  createHash('sha256')
-    .update(JSON.stringify(value) ?? 'null')
-    .digest('hex')
-    .slice(0, 12)
 
 /** A file of a case's folder other than `case.json`. */
 export interface CaseFile {
   name: string
   text: string
 }
-
-export const promptHashOf = (prompt: { samples: readonly { text: string }[]; answerForm: JsonSchema }): string =>
-  hashOf([prompt.samples.map((s) => s.text), prompt.answerForm])
 
 /** Over the input, the expected result and the files; never the name, `why`, `heldOut` or `from`. */
 export const caseHashOf = (c: { input: unknown; expected: unknown }, files: readonly CaseFile[]): string =>
@@ -319,29 +303,6 @@ export const saveFull = (
     }
     return { json, report: saved, repoError, jsonError, reportError }
   })
-
-/**
- * `live.json` as HEAD holds it: `text` is null where HEAD has no such file, and a file that is not JSON or lacks a
- * string `commit`, `model` or `run` is unreadable, with the hash of its text for the result to keep.
- */
-export function readLive(
-  text: string | null,
-): { tag: 'none' } | { tag: 'live'; live: LiveRecord } | { tag: 'unreadable'; hash: string } {
-  if (text === null) return { tag: 'none' }
-  try {
-    const v = JSON.parse(text) as Record<string, unknown> | null
-    if (
-      v !== null &&
-      typeof v === 'object' &&
-      [v.commit, v.model, v.run].every((x) => typeof x === 'string' && x !== '')
-    ) {
-      return { tag: 'live', live: { commit: v.commit as string, model: v.model as string, run: v.run as string } }
-    }
-  } catch {
-    // unreadable, below
-  }
-  return { tag: 'unreadable', hash: hashOf(text) }
-}
 
 /** A saved result by its run's name, read from the files of `results/` and of the runs under `LINGTAI_HOME`. */
 export function findRun(
