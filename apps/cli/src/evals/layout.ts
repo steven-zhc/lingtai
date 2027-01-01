@@ -12,6 +12,8 @@ import {
   type Browser,
   type Model,
   type ModelAnswer,
+  type Page,
+  type PageError,
   type RunSummary,
   WriteFailed,
   asPlace,
@@ -137,6 +139,36 @@ export interface Recording {
   calls: Call[]
   /** Set when a label was refused at the first call: the run is stopped and no inner call was made. */
   refusal: string | null
+  /** The first measurement the page failed to make (#2010), in the page's own words; a later try never clears it. */
+  broken: string | null
+}
+
+/**
+ * Hands the runner a page that is the real one, except that a failed `seen`, `window` or `unstyled` is kept in `rec`
+ * as it happens. The runner still sees the failure and tries again; a good second try must not hide the first.
+ */
+export function watching(browser: Browser, rec: Recording): Browser {
+  return {
+    useCase: (name, body) =>
+      browser.useCase(name, (page) => {
+        const keep =
+          <A extends unknown[], T>(call: (a: A) => string, f: (...a: A) => Effect.Effect<T, PageError>) =>
+          (...a: A) =>
+            f.apply(page, a).pipe(
+              Effect.tapError((e) =>
+                Effect.sync(() => {
+                  rec.broken ??= `the page broke: ${call(a)} failed: ${e.message}`
+                }),
+              ),
+            )
+        const watched = Object.assign(Object.create(page) as Page, {
+          seen: keep((a) => `seen(${String(a[0])})`, page.seen),
+          window: keep(() => 'window()', page.window),
+          unstyled: keep(() => 'unstyled()', page.unstyled),
+        })
+        return body(watched)
+      }),
+  }
 }
 
 /**
@@ -147,7 +179,7 @@ export interface Recording {
  * A real run (#1996) starts with a full `--dry` pass, so that every label is proven before any money is spent.
  */
 export function recording(inner: Model, c: CaseFile, abort: () => void): { model: Model; rec: Recording } {
-  const rec: Recording = { calls: [], refusal: null }
+  const rec: Recording = { calls: [], refusal: null, broken: null }
   const model: Model = {
     ask: (q) =>
       Effect.gen(function* () {
@@ -222,6 +254,7 @@ export type CaseResult = { case: CaseFile; graded: Graded } | { case: CaseFile; 
 export function stopOf(summary: RunSummary, rec: Recording): string | null {
   if (rec.refusal !== null) return rec.refusal
   if (summary.end !== 'finished') return `the run ended ${summary.end}`
+  if (rec.broken !== null) return rec.broken
   const uc = summary.results[0]
   if (uc === undefined) return 'the run wrote no result'
   const open = uc.steps[0]
@@ -252,7 +285,7 @@ export function runCase(c: CaseFile, deps: RunOne): Effect.Effect<CaseResult> {
     if (!parsed.ok) return { case: c, stop: `case ${c.name}: its step does not parse` }
     const { model, rec } = recording(deps.model, c, deps.abort)
     const summary = yield* runCases(parsed.useCases, {
-      browser: deps.browser,
+      browser: watching(deps.browser, rec),
       model,
       spent: () => Effect.void,
       stash: () => Effect.fail(new WriteFailed({ message: 'no case has a look:' })),
