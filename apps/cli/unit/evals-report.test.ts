@@ -45,6 +45,7 @@ const result = (over: Partial<RunResult> = {}): RunResult => ({
   },
   agent: 'claude-code',
   model: 'claude-prod-1',
+  productionModel: 'claude-prod-1',
   cases: [kase('align/a', [run(), run(), run()], true), kase('align/b', [run(), wrongRun(), wrongRun()], false)],
   notRun: [],
   ended: 'finished',
@@ -176,5 +177,56 @@ describe('the report of a saved result', () => {
   it('names the eval where the cases are of more than one scenario', () => {
     const text = reportOf(result({ cases: [kase('align/a', [run()], true), kase('space/b', [run()], true)] }))
     expect(text.split('\n')[0]).toBe('# layout：没法比')
+  })
+})
+
+describe('the report of a full run', () => {
+  const full = (over: Partial<RunResult> = {}) => result({ kind: 'full', ...over })
+  const held = (name: string, right: boolean): CaseRecord => ({
+    ...kase(name, right ? [run(), run(), run()] : [wrongRun(), wrongRun(), wrongRun()], right),
+    heldOut: true,
+  })
+
+  it('says the standard is met where no case is wrong, and not met where one is', () => {
+    const met = reportOf(full({ cases: [kase('align/a', [run(), run(), run()], true)] }))
+    expect(met.split('\n')[0]).toBe('# layout：达到标准')
+    expect(reportOf(full()).split('\n')[0]).toBe('# layout：没达到标准')
+  })
+
+  it('counts a wrong held-out case and the items, and names neither it nor why', () => {
+    const text = reportOf(full({ cases: [kase('align/a', [run(), run(), run()], true), held('align/zz-held', false)] }))
+    expect(text).toContain('heldOut 的题：1 道考了，做错 1 道')
+    expect(text).not.toContain('zz-held')
+    expect(text.split('\n')[0]).toBe('# layout：没达到标准')
+  })
+
+  it('says a held-out case stopped the run and where the JSON is, without the name', () => {
+    const r = full({
+      ended: 'interrupted',
+      stoppedBy: 'case',
+      cases: [kase('align/a', [run(), run(), run()], true)],
+      notRun: [{ name: 'align/zz-held', heldOut: true, why: 'PAGE-DETAIL', stopped: 'page' }],
+    })
+    const saved = reportOf(r, { json: 'evals/layout/results/x.json' })
+    expect(saved.split('\n')[0]).toBe('# layout：没考完')
+    expect(saved).toContain('名字在 `evals/layout/results/x.json` 里')
+    expect(reportOf(r, { json: null })).toContain('结果没有保存')
+    for (const text of [saved, reportOf(r, { json: null })]) {
+      expect(text).not.toContain('zz-held')
+      expect(text).not.toContain('PAGE-DETAIL')
+    }
+  })
+
+  it('counts a wrong held-out case in the number of cases that were right', () => {
+    const text = reportOf(full({ cases: [kase('align/a', [run(), run(), run()], true), held('align/zz-held', false)] }))
+    expect(text).toContain('题：对 1 / 共 2 道')
+  })
+
+  it('lists the earlier runs of the same version', () => {
+    const text = reportOf(full(), {
+      earlier: { runs: [{ run: '2026-12-31-0900', right: 19, total: 20 }], unreadable: [] },
+    })
+    expect(text).toContain('第 2 次全部考这个提示词和这个模型')
+    expect(text).toContain('2026-12-31-0900：对 19 / 共 20')
   })
 })

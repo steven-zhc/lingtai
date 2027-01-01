@@ -58,6 +58,8 @@ export interface RunResult {
   }
   agent: string
   model: string
+  /** The model production uses: the report says so where `--model` measured another. */
+  productionModel: string
   cases: CaseRecord[]
   notRun: NotRun[]
   ended: 'finished' | 'interrupted'
@@ -125,6 +127,7 @@ export const sealed = (r: RunResult, scrub: (text: string) => string): RunResult
 export interface ResultInput {
   run: string
   eval: string
+  kind: 'full' | 'part'
   prompt: {
     file: string
     function: string
@@ -133,6 +136,7 @@ export interface ResultInput {
   }
   agent: string
   model: string
+  productionModel: string
   grader: { kind: string; version: number }
   commit: string
   uncommittedChanges: string[]
@@ -155,7 +159,7 @@ export function resultOf(i: ResultInput): RunResult {
     format: 1,
     run: i.run,
     eval: i.eval,
-    kind: 'part',
+    kind: i.kind,
     prompt: {
       file: i.prompt.file,
       function: i.prompt.function,
@@ -166,6 +170,7 @@ export function resultOf(i: ResultInput): RunResult {
     },
     agent: i.agent,
     model: i.model,
+    productionModel: i.productionModel,
     cases: i.done.map((c) => ({ ...c, promptHash, right: caseRight(c.runs.map((r) => r.right)) })),
     notRun: [...i.notRun],
     ended: i.halt === null ? 'finished' : 'interrupted',
@@ -201,4 +206,91 @@ export const save = (
     const a = yield* write(`${runDir}/result.json`, `${JSON.stringify(result, null, 2)}\n`).pipe(Effect.result)
     const b = yield* write(`${runDir}/report.md`, report).pipe(Effect.result)
     return { result: a._tag === 'Failure' ? a.failure : null, report: b._tag === 'Failure' ? b.failure : null }
+  })
+
+/** The full runs of the same prompt and model that are already saved, as the report counts them (ADR 0133 §7). */
+export interface Earlier {
+  runs: { run: string; right: number; total: number }[]
+  /** Files of `results/` that did not parse or are of another format: the report names them, and does not count them. */
+  unreadable: string[]
+}
+
+/** `results/*.json`, read: the full runs with this prompt's hash and this model, by name. */
+export function earlierOf(files: readonly CaseFile[], same: { promptHash: string; model: string }): Earlier {
+  const runs: Earlier['runs'] = []
+  const unreadable: string[] = []
+  for (const f of [...files].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    let r: Partial<RunResult> | null = null
+    try {
+      r = JSON.parse(f.text) as Partial<RunResult>
+    } catch {
+      r = null
+    }
+    if (r === null || typeof r !== 'object' || r.format !== 1 || !Array.isArray(r.cases)) {
+      unreadable.push(f.name)
+      continue
+    }
+    if (r.kind !== 'full' || r.prompt?.hash !== same.promptHash || r.model !== same.model) continue
+    runs.push({
+      run: f.name.replace(/\.json$/, ''),
+      right: r.cases.filter((c) => c.right).length,
+      total: r.cases.length + (Array.isArray(r.notRun) ? r.notRun.length : 0),
+    })
+  }
+  return { runs, unreadable }
+}
+
+/** Where a saved file went: the repository's `results/`, or the run's folder under `LINGTAI_HOME`. */
+export type Place = 'repo' | 'home'
+
+export interface SavedFull {
+  json: { at: Place; path: string } | null
+  report: { at: Place; path: string } | null
+  /** Why the repository could not be written, where the JSON is not there. */
+  repoError: Error | null
+  /** The error of each file that is nowhere. */
+  jsonError: Error | null
+  reportError: Error | null
+}
+
+/**
+ * A full run's files: the JSON first, in the repository (never over a file: `writeNew`) and failing that under
+ * `LINGTAI_HOME`; then the report, made knowing where the JSON is, next to it under the same rule.
+ */
+export const saveFull = (
+  io: {
+    write: (path: string, text: string) => Effect.Effect<void, Error>
+    writeNew: (path: string, text: string) => Effect.Effect<void, Error>
+  },
+  where: { repoJson: string; repoReport: string; homeJson: string; homeReport: string },
+  result: RunResult,
+  reportFor: (jsonPath: string | null) => string,
+): Effect.Effect<SavedFull> =>
+  Effect.gen(function* () {
+    const text = `${JSON.stringify(result, null, 2)}\n`
+    let json: SavedFull['json'] = null
+    let repoError: Error | null = null
+    let jsonError: Error | null = null
+    const a = yield* io.writeNew(where.repoJson, text).pipe(Effect.result)
+    if (a._tag === 'Success') json = { at: 'repo', path: where.repoJson }
+    else {
+      repoError = a.failure
+      const b = yield* io.write(where.homeJson, text).pipe(Effect.result)
+      if (b._tag === 'Success') json = { at: 'home', path: where.homeJson }
+      else jsonError = b.failure
+    }
+    const report = reportFor(json?.path ?? null)
+    let saved: SavedFull['report'] = null
+    let reportError: Error | null = null
+    if (json?.at === 'repo') {
+      const c = yield* io.writeNew(where.repoReport, report).pipe(Effect.result)
+      if (c._tag === 'Success') saved = { at: 'repo', path: where.repoReport }
+      else repoError ??= c.failure
+    }
+    if (saved === null) {
+      const d = yield* io.write(where.homeReport, report).pipe(Effect.result)
+      if (d._tag === 'Success') saved = { at: 'home', path: where.homeReport }
+      else reportError = d.failure
+    }
+    return { json, report: saved, repoError, jsonError, reportError }
   })

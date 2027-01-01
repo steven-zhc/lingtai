@@ -24,6 +24,8 @@ export interface Halt {
   why: string
   caseName: string | null
   kind: StoppedKind | null
+  /** What the stopping case's own entry says, where `why` must not: a held-out case's fault describes its page. */
+  detail?: string
 }
 
 export interface Ledger {
@@ -71,6 +73,11 @@ export interface RecordedOptions {
   /** Where this run's records go: `<run>/<scenario>/<case>/<n>`. */
   dir: string
   caseName: string
+  /**
+   * What any text that is copied, printed or shared calls the case; absent, its name. A held-out case's is fixed
+   * wording: `caseName` still names it, for the one place that is allowed to (its own entry in the saved JSON).
+   */
+  label?: string
   write: (path: string, text: string) => Effect.Effect<void>
   /** Ends this run's case, through the case's own controller and never Ctrl+C's. */
   abort: () => void
@@ -83,6 +90,7 @@ export interface RecordedOptions {
  */
 export function recorded(inner: Model, o: RecordedOptions): { model: Model; state: RunState } {
   const { ledger } = o
+  const label = o.label ?? o.caseName
   const state = newRunState()
   const stopped = (): ModelAnswer => {
     o.abort()
@@ -158,8 +166,8 @@ export function recorded(inner: Model, o: RecordedOptions): { model: Model; stat
     stop(
       ledger,
       kind === 'usd'
-        ? { by: 'cap', why: `${o.caseName} 的一次调用花到了自己的上限：${r.failure}`, caseName: null, kind: null }
-        : { by: 'case', why: `${o.caseName} 的一次调用被取消：${r.failure}`, caseName: null, kind: null },
+        ? { by: 'cap', why: `${label} 的一次调用花到了自己的上限：${r.failure}`, caseName: null, kind: null }
+        : { by: 'case', why: `${label} 的一次调用被取消：${r.failure}`, caseName: null, kind: null },
     )
 
   const model: Model = {
@@ -184,7 +192,7 @@ export function recorded(inner: Model, o: RecordedOptions): { model: Model; stat
             else if (twice(k)) {
               stop(ledger, {
                 by: 'case',
-                why: `${o.caseName} 的调用失败了两次：${a.failure}；${got.failure}`,
+                why: `${label} 的调用失败了两次：${a.failure}；${got.failure}`,
                 caseName: o.caseName,
                 kind: 'service',
               })

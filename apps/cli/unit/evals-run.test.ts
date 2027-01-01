@@ -102,6 +102,12 @@ interface Setup {
   writeFails?: (path: string) => string | null
   signal?: AbortSignal
   uncommitted?: string[]
+  headFails?: string
+  /** Paths that already exist, for the repository's `results/`. */
+  exists?: string[]
+  /** What `results/` holds. */
+  results?: { name: string; text: string }[]
+  resultsFails?: string
 }
 
 const fakeBrowser: Browser = { useCase: () => Effect.die('no page is opened by this eval') }
@@ -112,6 +118,7 @@ function setup(o: Setup = {}) {
   const asked: Ask[] = []
   const counts = new Map<string, number>()
   const launched = { n: 0 }
+  const s = { cwds: [] as string[] }
   const model: Model = {
     ask: (q) => {
       const id = q.prompt.slice(2)
@@ -139,8 +146,14 @@ function setup(o: Setup = {}) {
     signal: o.signal ?? controller.signal,
     real: {
       now: o.now ?? (() => new Date('2026-12-29T09:05:00Z')),
-      commit: () => Effect.succeed('abc1234'),
-      uncommitted: () => Effect.succeed(o.uncommitted ?? []),
+      head: (cwd) => {
+        s.cwds.push(cwd)
+        return o.headFails === undefined ? Effect.succeed('abc123456') : Effect.fail(new Error(o.headFails))
+      },
+      dirty: (cwd) => {
+        s.cwds.push(cwd)
+        return Effect.succeed(o.uncommitted ?? [])
+      },
       evalsDir: '/e',
       home: '/h',
       userHome: '/u',
@@ -152,11 +165,20 @@ function setup(o: Setup = {}) {
           const why = o.writeFails?.(p) ?? null
           return why === null ? Effect.sync(() => void files.set(p, t)) : Effect.fail(new Error(why))
         },
+        writeNew: (p, t) => {
+          const why = o.writeFails?.(p) ?? null
+          if (why !== null) return Effect.fail(new Error(why))
+          if (files.has(p) || (o.exists ?? []).includes(p)) return Effect.fail(new Error('EEXIST'))
+          return Effect.sync(() => void files.set(p, t))
+        },
+        exists: (p) => Effect.succeed((o.exists ?? []).includes(p) || files.has(p)),
+        results: () =>
+          o.resultsFails === undefined ? Effect.succeed(o.results ?? []) : Effect.fail(new Error(o.resultsFails)),
       },
       makeModel: () => Effect.succeed(model),
     },
   }
-  return { d, out, files, asked, launched, controller }
+  return { d, out, files, asked, launched, controller, cwds: s.cwds }
 }
 
 const main = (args: string[], d: EvalsDeps) => Effect.runPromise(evalsMain(args, d))
@@ -325,7 +347,7 @@ describe('what is written', () => {
       live: null,
       against: null,
       advice: null,
-      commit: 'abc1234',
+      commit: 'abc123456',
       uncommittedChanges: [' M evals/layout/entry.ts'],
       grader: { kind: 'code', version: 1 },
       prompt: {
@@ -583,3 +605,229 @@ describe('a fault of a case', () => {
     expect(resultOf(s.files).notRun[0]).toMatchObject({ stopped, why: '坏了' })
   })
 })
+
+describe('--full: every case, on committed code, saved in the repository', () => {
+  const REPO = '/e/layout/results/2026-12-29-0905'
+  const HELD = 'align/zz-held'
+  const twenty = Array.from({ length: 17 }, (_, k) => caseOf('space', `c${k}`))
+  const all = [caseOf('align', 'a'), caseOf('align', 'b'), caseOf('align', 'h1', { heldOut: true }), ...twenty]
+  const jsonOf = (files: Map<string, string>): RunResult => JSON.parse(files.get(`${REPO}.json`)!) as RunResult
+
+  it('chooses all the cases, held-out ones too, and saves the pair under results/', async () => {
+    const s = setup({ cases: all })
+    expect(await main(['layout', '--full'], s.d)).toBe(0)
+    expect(new Set(s.asked.map((a) => a.id)).size).toBe(20)
+    const r = jsonOf(s.files)
+    expect(r).toMatchObject({
+      kind: 'full',
+      commit: 'abc123456',
+      uncommittedChanges: [],
+      productionModel: 'claude-prod-1',
+    })
+    expect(s.files.get(`${REPO}.md`)!.split('\n')[0]).toBe('# layout：达到标准')
+    expect(s.out).toEqual(['# layout：达到标准', 'evals/layout/results/2026-12-29-0905.md'])
+    expect(s.cwds).toEqual(['/', '/'])
+  })
+
+  it('refuses a tree that is not clean by the file, spending nothing and making no call', async () => {
+    const s = setup({ cases: all, uncommitted: [' M packages/verify/src/run.ts', '?? new/dir/held-case.html'] })
+    expect(await main(['layout', '--full'], s.d)).toBe(1)
+    expect(s.out.join('\n')).toContain(' M packages/verify/src/run.ts')
+    expect(s.out.join('\n')).toContain('?? new/dir/held-case.html')
+    expect(s.asked).toHaveLength(0)
+    expect(s.launched.n).toBe(0)
+    expect([...s.files.keys()]).toEqual([])
+  })
+
+  it('refuses where git cannot say what HEAD is', async () => {
+    const s = setup({ cases: all, headFails: 'not a git repository' })
+    expect(await main(['layout', '--full'], s.d)).toBe(1)
+    expect(s.out.join('\n')).toContain('not a git repository')
+    expect(s.asked).toHaveLength(0)
+  })
+
+  it('refuses --full with --dry, and with a scenario', async () => {
+    const s = setup({ cases: all })
+    expect(await main(['layout', '--full', '--dry'], s.d)).toBe(2)
+    expect(await main(['layout/align', '--full'], s.d)).toBe(2)
+    expect(s.out.join('\n')).toContain('整个 eval')
+    expect(s.asked).toHaveLength(0)
+  })
+
+  it('measures another model and says which one production uses; a malformed one is refused as before', async () => {
+    const s = setup({ cases: all })
+    expect(await main(['layout', '--full', '--model', 'claude-other-2'], s.d)).toBe(0)
+    expect(s.asked.every((a) => a.model === 'claude-other-2')).toBe(true)
+    expect(s.files.get(`${REPO}.md`)).toContain('生产用的是 claude-prod-1')
+    const bad = setup({ cases: all })
+    expect(await main(['layout', '--full', '--model', 'gpt-4'], bad.d)).toBe(2)
+    expect(bad.asked).toHaveLength(0)
+  })
+
+  it('keeps the result under LINGTAI_HOME and says so where the repository cannot be written', async () => {
+    const s = setup({ cases: all, writeFails: (p) => (p.startsWith('/e/') ? 'EACCES' : null) })
+    expect(await main(['layout', '--full'], s.d)).toBe(0)
+    expect(s.files.has('/h/evals/layout/2026-12-29-0905/result.json')).toBe(true)
+    expect(s.files.has('/h/evals/layout/2026-12-29-0905/report.md')).toBe(true)
+    expect(s.out.join('\n')).toContain('没能写进仓库')
+    expect(s.out.join('\n')).toContain('$LINGTAI_HOME')
+  })
+
+  it('prints the report and exits 1 where neither place can be written', async () => {
+    const s = setup({ cases: all, writeFails: (p) => (p.endsWith('.json') || p.endsWith('.md') ? 'EROFS' : null) })
+    expect(await main(['layout', '--full'], s.d)).toBe(1)
+    expect(s.out.join('\n')).toContain('# layout：达到标准')
+    expect(s.out.join('\n')).toContain('没有保存')
+  })
+
+  it('refuses a second run in one minute where the repository already has the first, before any call', async () => {
+    const s = setup({ cases: all, exists: [`${REPO}.md`] })
+    expect(await main(['layout', '--full'], s.d)).toBe(1)
+    expect(s.out.join('\n')).toContain('evals/layout/results/2026-12-29-0905.md 已经有了')
+    expect(s.asked).toHaveLength(0)
+  })
+
+  it('counts the earlier full runs of this prompt and model, and names what it cannot read', async () => {
+    const s0 = setup({ cases: all })
+    await main(['layout', '--full'], s0.d)
+    const first = jsonOf(s0.files)
+    const s = setup({
+      cases: all,
+      results: [
+        { name: '2026-12-01-0900.json', text: JSON.stringify(first) },
+        { name: '2026-12-02-0900.json', text: JSON.stringify({ ...first, model: 'claude-other' }) },
+        { name: '2026-12-03-0900.json', text: '{oops' },
+      ],
+    })
+    await main(['layout', '--full'], s.d)
+    const text = s.files.get(`${REPO}.md`)!
+    expect(text).toContain('第 2 次全部考这个提示词和这个模型')
+    expect(text).toContain('2026-12-01-0900：对 20 / 共 20')
+    expect(text).toContain('2026-12-03-0900.json')
+    expect(text).not.toContain('2026-12-02-0900')
+  })
+
+  it('refuses where results/ cannot be read, for free', async () => {
+    const s = setup({ cases: all, resultsFails: 'EIO' })
+    expect(await main(['layout', '--full'], s.d)).toBe(1)
+    expect(s.asked).toHaveLength(0)
+  })
+
+  it('counts a wrong held-out case and does not name it', async () => {
+    const cases = [caseOf('align', 'a'), caseOf('align', 'zz-held', { heldOut: true })]
+    const s = setup({ cases, model: (a) => ok(a.id === HELD ? 'no' : 'yes') })
+    expect(await main(['layout', '--full'], s.d)).toBe(0)
+    const md = s.files.get(`${REPO}.md`)!
+    expect(md.split('\n')[0]).toBe('# layout：没达到标准')
+    expect(md).toContain('heldOut 的题：1 道考了，做错 1 道（错在：answer）')
+    expect(md).not.toContain('zz-held')
+    expect(jsonOf(s.files).cases.map((c) => c.name)).toContain(HELD)
+  })
+
+  it('says one held-out case is wrong in the free check, and not which', async () => {
+    const cases = [
+      caseOf('align', 'a'),
+      caseOf('align', 'zz-held', { heldOut: true, input: { id: HELD, s: 'align', breakDry: true } }),
+    ]
+    const s = setup({ cases })
+    expect(await main(['layout', '--full'], s.d)).toBe(1)
+    expect(s.out.join('\n')).not.toContain('zz-held')
+    expect(s.out.join('\n')).toContain('pnpm evals --dry layout')
+    expect(s.asked).toHaveLength(0)
+  })
+
+  describe('a held-out case that stops the run is in the JSON and nowhere else', () => {
+    const fault = (kind: 'page' | 'case', measuring?: true) => () =>
+      new Fault({ kind, message: 'PAGE-DETAIL on the held page', ...(measuring === undefined ? {} : { measuring }) })
+    const stops: { name: string; fault?: () => Fault; model?: (a: Ask) => Reply; ctrlC?: true }[] = [
+      { name: 'page', fault: fault('page') },
+      { name: 'measurement', fault: fault('page', true) },
+      { name: 'case', fault: fault('case') },
+      { name: 'service', model: (a) => (a.id === HELD ? bad('error: boom') : ok('yes')) },
+      { name: 'cap, the call own', model: (a) => (a.id === HELD ? bad('out-of-usd: 0.5') : ok('yes')) },
+      { name: 'ctrl-c', ctrlC: true },
+    ]
+    it.each(stops)('$name', async (stop) => {
+      const cases = [caseOf('align', 'a'), caseOf('align', 'zz-held', { heldOut: true }), caseOf('space', 'c')]
+      const controller = new AbortController()
+      const s = setup({
+        cases,
+        signal: controller.signal,
+        model: (a) => {
+          if (stop.ctrlC === true && a.id === HELD) controller.abort()
+          return stop.model?.(a) ?? ok('yes')
+        },
+      })
+      if (stop.fault !== undefined) {
+        const f = stop.fault
+        s.d.load = () =>
+          Effect.succeed({
+            ...loaded,
+            // The free check runs before any paid call; only the paid run of the held-out case faults.
+            ev: {
+              ...ev,
+              run: (i, ctx) =>
+                ev
+                  .run(i, ctx)
+                  .pipe(
+                    Effect.flatMap((got) =>
+                      (i as Input).id === HELD && s.asked.length > 0 ? Effect.fail(f()) : Effect.succeed(got),
+                    ),
+                  ),
+            },
+          })
+      }
+      await main(['layout', '--full'], s.d)
+      const json = s.files.get(`${REPO}.json`)!
+      expect(json).toContain(HELD)
+      const shared = [
+        ...s.out,
+        s.files.get(`${REPO}.md`)!,
+        ...[...s.files].filter(([p]) => !p.endsWith('.json')).map(([, t]) => t),
+      ]
+      for (const text of shared) expect(text).not.toContain('zz-held')
+      for (const text of [...s.out, s.files.get(`${REPO}.md`)!]) expect(text).not.toContain('PAGE-DETAIL')
+      for (const p of s.files.keys()) expect(p).not.toContain('zz-held')
+      // The other cases' own entries carry what was copied onto them: that text names nothing either.
+      const r = resultOf2(s.files)
+      for (const n of r.notRun.filter((x) => x.name !== HELD)) expect(n.why).not.toContain('zz-held')
+    })
+  })
+
+  it('says on the screen that a held-out case stopped the run, and where its name is', async () => {
+    const cases = [caseOf('align', 'a'), caseOf('align', 'zz-held', { heldOut: true })]
+    const s = setup({ cases, model: (a) => (a.id === HELD ? bad('error: boom') : ok('yes')) })
+    expect(await main(['layout', '--full'], s.d)).toBe(1)
+    const screen = s.out.join('\n')
+    expect(screen).toContain('heldOut 的一道题')
+    expect(screen).toContain('名字在 `evals/layout/results/2026-12-29-0905.json` 里')
+    expect(screen).not.toContain('zz-held')
+  })
+
+  it('names no held-out case where a case is refused before the run', async () => {
+    const cases = [caseOf('align', 'a')]
+    const s = setup({ cases })
+    s.d.read = () => Effect.succeed({ cases, refused: ['align/zz-held："why" 要写一句话'], found: ['align/a'] })
+    expect(await main(['layout', '--full'], s.d)).toBe(1)
+    expect(s.out.join('\n')).not.toContain('zz-held')
+    expect(s.out.join('\n')).toContain('pnpm evals --dry')
+    s.d.read = () => Effect.fail(new Error('读不到 align/zz-held/case.json'))
+    const t = setup({ cases })
+    t.d.read = s.d.read
+    expect(await main(['layout', '--full'], t.d)).toBe(1)
+    expect(t.out.join('\n')).not.toContain('zz-held')
+    expect(await main(['layout/align/zz-held', '--full'], t.d)).toBe(2)
+    expect(t.out.join('\n')).not.toContain('zz-held')
+  })
+
+  it('names no held-out case where a record cannot be written', async () => {
+    const cases = [caseOf('align', 'a'), caseOf('align', 'zz-held', { heldOut: true })]
+    const s = setup({ cases, writeFails: (p) => (p.includes('/heldOut/') ? 'EIO' : null) })
+    await main(['layout', '--full'], s.d)
+    expect(s.out.join('\n')).not.toContain('zz-held')
+    expect(jsonOf(s.files).recordsLost.join('\n')).not.toContain('zz-held')
+  })
+})
+
+const resultOf2 = (files: Map<string, string>): RunResult =>
+  JSON.parse(files.get('/e/layout/results/2026-12-29-0905.json')!) as RunResult
