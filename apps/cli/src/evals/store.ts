@@ -89,6 +89,12 @@ export interface RunResult {
   recordsLost: string[]
 }
 
+/** The form of a run's id. */
+export const RUN_NAME = /^\d{4}-\d{2}-\d{2}-\d{4}$/
+
+/** A model the service could have: it says nothing about whether the service knows it. */
+export const MODEL_NAME = /^claude-[a-z0-9][a-z0-9.-]*$/
+
 export { hashOf, promptHashOf, readLive }
 export type { LiveRecord }
 

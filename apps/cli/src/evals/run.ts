@@ -63,9 +63,11 @@ import {
   earlierOf,
   findRun,
   hashOf,
+  MODEL_NAME,
   promptHashOf,
   readLive,
   readResult,
+  RUN_NAME,
   resultOf,
   runIdOf,
   save,
@@ -73,6 +75,7 @@ import {
   scrubber,
   sealed,
 } from './store.ts'
+import { before } from './terminal.ts'
 
 /** An eval as the runner holds it: what it reads and gives is its own, so the runner sees `unknown`. */
 export type AnyEval = Eval<unknown, unknown, unknown>
@@ -279,8 +282,6 @@ interface Parsed {
 
 /** What the checks made again inside the lock found: HEAD is not what `--adopt` first saw. */
 class AdoptStale extends Error {}
-
-const RUN_NAME = /^\d{4}-\d{2}-\d{2}-\d{4}$/
 
 function parseArgs(args: readonly string[]): Parsed {
   const names: string[] = []
@@ -497,8 +498,8 @@ interface Job {
   cases: readonly Case<unknown, unknown>[]
 }
 
-/** A model the service could have: it says nothing about whether the service knows it. */
-const MODEL_NAME = /^claude-[a-z0-9][a-z0-9.-]*$/
+/** How many cases are asked at once. */
+const CASES_AT_ONCE = 4
 
 /** The exit code: 0 where every case is right (`--dry`) or the run finished, whatever it found (the real run). */
 export function evalsMain(args: readonly string[], deps: EvalsDeps): Effect.Effect<number> {
@@ -985,6 +986,7 @@ function realRun(
     /** Where a person finds a file of the repository. */
     const shown = (path: string) =>
       path.startsWith(`${repoDir}/`) ? `evals/${loaded.name}/results/${path.slice(repoDir.length + 1)}` : path
+    const promptHash = promptHashOf(loaded.ev.prompt)
     let earlier: Earlier | undefined
     if (full) {
       // Read before the first call: a failure refuses the run for free, and a second run in one minute is refused
@@ -994,7 +996,7 @@ function realRun(
         deps.out(`cannot read ${repoDir}, so this run is refused: ${files.failure.message}`)
         return 1
       }
-      earlier = earlierOf(files.success, { promptHash: promptHashOf(loaded.ev.prompt), model })
+      earlier = earlierOf(files.success, { promptHash, model })
       for (const p of [repoJson, repoReport]) {
         const there = yield* real.fs.exists(p).pipe(Effect.result)
         if (there._tag === 'Failure' || there.success) {
@@ -1034,8 +1036,39 @@ function realRun(
     }
     // A full run has its commit and a clean tree already; a part is recorded as it is, and never refused for it.
     const cwd = dirname(real.evalsDir)
-    const commit = tree?.commit ?? (yield* real.head(cwd).pipe(Effect.orElseSucceed(() => 'unknown')))
-    const uncommittedChanges = tree?.dirty ?? (yield* real.dirty(cwd).pipe(Effect.orElseSucceed(() => ['unknown'])))
+    const headRead = tree === null ? yield* real.head(cwd).pipe(Effect.result) : null
+    const dirtyRead = tree === null ? yield* real.dirty(cwd).pipe(Effect.result) : null
+    const knownCommit: string | null =
+      tree !== null ? tree.commit : headRead!._tag === 'Success' ? headRead!.success : null
+    const knownChanges: readonly string[] | null =
+      tree !== null ? tree.dirty : dirtyRead!._tag === 'Success' ? dirtyRead!.success : null
+    const commit = knownCommit ?? 'unknown'
+    const uncommittedChanges = knownChanges === null ? ['unknown'] : [...knownChanges]
+    // Said once, before the first call: only counts go in, never a case or a path (a held-out case may be one).
+    for (const line of before({
+      target: parsed.names[0] ?? loaded.name,
+      full,
+      run,
+      model,
+      productionModel: loaded.ev.runtime.model,
+      agent: loaded.ev.runtime.agent,
+      promptFile: loaded.ev.prompt.file,
+      promptFunction: loaded.ev.prompt.function,
+      promptHash,
+      grader: { kind: loaded.grader.kind, version: loaded.grader.version },
+      commit: knownCommit,
+      changes: knownChanges === null ? null : knownChanges.length,
+      cases: cases.length,
+      heldOut: cases.filter((c) => c.heldOut).length,
+      atOnce: CASES_AT_ONCE,
+      runsPerCase: RULES.runsPerCase,
+      capUsd: CAP_USD,
+      asideUsd: SUMMARY_ASIDE_USD,
+      summaryModel: SUMMARY_MODEL,
+      was,
+    })) {
+      deps.out(line)
+    }
     // A record that cannot be written is said and kept for the report, and never stops a run that is spending.
     const recordsLost: string[] = []
     const write = (path: string, text: string): Effect.Effect<void> =>
@@ -1130,7 +1163,7 @@ function realRun(
 
     // The cases are the unit of concurrency, and a run of a case goes after the one before it. `forEach` returns
     // only when every case has, so every call still out has been waited for and counted by then.
-    const ended = yield* Effect.forEach(cases, toEnd, { concurrency: 4 }).pipe(
+    const ended = yield* Effect.forEach(cases, toEnd, { concurrency: CASES_AT_ONCE }).pipe(
       Effect.ensuring(Effect.sync(() => deps.signal.removeEventListener('abort', onCtrlC))),
     )
     const halt = ledger.halt
