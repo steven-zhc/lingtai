@@ -105,8 +105,9 @@ An eval measures a prompt with a model, on cases whose expected result a person 
 | **The standard** | No case is wrong. A case is right when its three runs are, or when one of them is wrong and three more are all right. | |
 | **Wavered** (有波动) | A case has one right run more or less, of its first three, than with the version in use. Two or three is *better* or *worse*. | |
 | **Fault** | The case or the code is wrong, and not the model. It interrupts the run. | |
-| **Miss** | A fault on the page that the answer did not find. | |
-| **False alarm** | A fault the answer named that is not on the page. | |
+| **Scenario** (场景) | The folder level under an eval's `cases/`, as in `layout/align`. Can be run alone. | |
+| **Part** (一部分) | A paid run without `--full`. It leaves held-out cases out (`--dry` is not one: it takes every case). | |
+| **Full run** (全部的题) | A run with `--full`: every case, held-out ones too. Only a full run can be adopted. | |
 
 ## The log and its states
 
