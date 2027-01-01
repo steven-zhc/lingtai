@@ -150,8 +150,8 @@ The authoritative workflow is [workflow.md](workflow.md). The established
 issue-writing rules are [CLAUDE.md](../../CLAUDE.md) and
 [write-ticket](../skills/write-ticket/SKILL.md).
 
-Each topic has one record below this directory, `<topic>/solution.md` and
-`<topic>/log.md`, however many meetings it takes, without changing the
+Each topic has one record below this directory, `YYYY-MM-DD-<topic>/`, with `solution.md` and
+`log.md`, however many meetings it takes, without changing the
 current ADR merely because a new meeting was convened. A meeting's solution
 is a proposal until approved, and an accepted Council decision does not by
 itself modify an ADR or the implementation.

@@ -77,18 +77,20 @@ is convened, open or continue the topic's record (section 2).
 
 ## 2. Open the meeting record
 
-One topic has one record: `doc/council/<topic>/`. A topic is a feature, such as
-`evals` or `acceptance`; the name is short, lowercase, hyphenated and has no
-date. Do not name it after an epic: an epic is opened only after a design is
+One topic has one record: `doc/council/YYYY-MM-DD-<topic>/`. The date is the day
+the topic's first discussion began, so the folders sort by time; later meetings
+never change it. A topic is a feature, such as `evals` or `acceptance`; the name
+is short, lowercase and hyphenated. Do not name it after an epic: an epic is opened only after a design is
 approved, and a topic may have none or several. Epic and ticket numbers go at
 the top of `log.md`.
 
-Before opening a record, look through the topics already there. A new meeting
+Before opening a record, look through the topics already there, by name and not
+by date. A new meeting
 on an existing topic continues its record. Open another topic only when it can
 be approved and delivered on its own.
 
 ```text
-<topic>/
+YYYY-MM-DD-<topic>/
   solution.md            what is decided now, and nothing else
   log.md                 one entry per discussion, newest first
   archive/               working files, kept on this machine, not in Git

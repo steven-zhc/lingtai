@@ -48,10 +48,10 @@ Do not invent telemetry or silently change the user's global Claude Code
 settings. Use a fresh context for each independent review even if the
 same role or host is reused.
 
-Keep one record per topic, `doc/council/<topic>/`, named after the feature, with
-no date: `solution.md` (what is decided now) and `log.md` (one short entry per
+Keep one record per topic, `doc/council/YYYY-MM-DD-<topic>/`: the day its first
+discussion began, which never changes, then the feature's name. It holds `solution.md` (what is decided now) and `log.md` (one short entry per
 discussion). Look for an existing topic before opening one. Working files go in
-`<topic>/archive/YYYY-MM-DD/`, the meeting directory, which is not in Git.
+`archive/YYYY-MM-DD/` inside it, the meeting directory, which is not in Git.
 Preserve proposals and reviews, anonymize submissions for reviewers,
 exclude self-review, hide author identities and earlier scores where
 possible, and record actual isolation limits. Apply the common rubric and
