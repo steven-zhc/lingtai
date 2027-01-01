@@ -128,7 +128,11 @@ describe('the result after a run (#2026)', () => {
       cost: { pricedUsd: 0.05, unpricedCalls: 0, waitedSeconds: 179.5 },
       ...over,
     }) as unknown as RunResult
-  const scrub = (t: string) => t.split('/home/me').join('~')
+  const scrub = (t: string) =>
+    t
+      .split('/home/me')
+      .join('~')
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>')
   const json: NonNullable<After['json']> = { at: 'repo', shown: 'evals/layout/results/x.json' }
   const none = { tag: 'none' } as const
   const run = (r: RunResult, j: After['json'] = json) => after(r, { compared: none, json: j, scrub }).join('\n')
@@ -205,22 +209,33 @@ describe('the result after a run (#2026)', () => {
       ['whitespace-variant failed text', 'the  button\noverlaps   the title here'],
       ['a short failed reason', 'x'],
       ['an absolute path', 'see /srv/app/file.ts'],
-      ['a path joined by a control character', 'at /home\u0000/me/x/y'],
+      ['a one-component path', 'see /secret'],
+      ['a path after Chinese punctuation', '路径：/srv/app/file.ts'],
+      ['a name inside Chinese prose', '这次align/Zz-Held做对了，可以采用。'],
+      ['a name before a full stop', 'The remaining failure was align/Zz-Held.'],
+      ['a name split by a non-space control', 'saw zz\u0000-held wrong'],
     ])('falls back for %s', (_w, text) => {
       const rr = text === 'x' ? { ...r, cases: [kase('align/a', {}, [item('fail', 'x')]), r.cases[1]!] } : r
+      expect(cleanReason(text, rr, scrub)).toBe(G)
+    })
+    it('compares a failed reason and the advice after the same scrubbing', () => {
+      const text = 'The button at /ho\u001b[0mme/me overlaps the title'
+      const rr = result({ cases: [kase('align/a', {}, [item('fail', text)])] })
       expect(cleanReason(text, rr, scrub)).toBe(G)
     })
     it('keeps an ordinary reason, and what only looks like a name or a fixed text', () => {
       expect(clean('Both cases right; cost similar.')).toBe('Both cases right; cost similar.')
       expect(clean('seen in other/zz-held-2 and a-zz-held')).not.toBe(G)
+      expect(clean('see https://example.com/x and a/b')).not.toBe(G)
       expect(clean('对了')).toBe('对了')
       expect(clean('没法判断')).toBe('没法判断')
       expect(cleanReason('fine', result({ cases: [kase('a/b', {}, [item('fail', '')])] }), scrub)).toBe('fine')
     })
     it('is one line with no control sequences, paths or uuids, also where a control splits them', () => {
       const out = clean('a\u001b[1mb\nc\u001b]0;t\u0007d session 12345678-1234-1234-12\u000034-123456789012 e')
-      expect(out).toBe('ab cd session 12345678-1234-1234-12 34-123456789012 e')
+      expect(out).toBe('ab cd session <id> e')
       expect(clean('~ ok /hom\u0000e/me')).not.toContain('/home')
+      expect(clean('at /home\u0000/me/x/y')).toBe('at ~/x/y')
     })
   })
 })

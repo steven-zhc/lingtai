@@ -99,14 +99,14 @@ cleanReason(reason: string, r: RunResult, scrub: (text: string) => string): stri
 - **Why it has to run the scrubber again:** `sealed` (`store.ts:137-138`) scrubs `JSON.stringify(r)`. A control character inside a home path is JSON-escaped at that point (`\u001b`), so the scrubber never saw the joined path. After the control characters are removed, running `scrub` again is what catches it.
 - **Order:**
   1. Strip CSI and OSC escape sequences.
-  2. Replace every `\p{Cc}`/`\p{Cf}` character with a space. Whitespace becomes a space.
+  2. Remove every `\p{Cc}`/`\p{Cf}` character that is not whitespace; whitespace becomes a space.
   3. Collapse runs of spaces.
   4. Run `scrub`.
   5. Trim.
 - **The tests that send it to `总结见报告。`:**
-  - Held-out names: every `heldOut` name in `r.cases` and `r.notRun`, in full and as its basename after the last `/`. Normalize each the same way and compare in lower case. Use the boundary `(?<![\p{L}\p{N}_./-])…(?![\p{L}\p{N}_./-])`, built on a regex-escaped name.
+  - Held-out names: every `heldOut` name in `r.cases` and `r.notRun`, in full and as its basename after the last `/`. Normalize each the same way and compare in lower case. Normalize with both the scrubber and the control removal (`flat(scrub(flat(x)))`), the advice too. Use an identifier boundary of letters (not Han), digits, `_`, `-`, a `/`, and a `.` that is followed or preceded by such a character, built on a regex-escaped name: Chinese prose and a closing full stop do not count as identifier.
   - Failed-item reasons: only items whose `result === 'fail'`, after the same normalization, ignoring empty ones. The fixed success and not-judged texts (`evals/layout/grader.ts:88`, `:97`, `:106`) are on `pass` and `not judged` items, so filtering on `result` leaves them out without naming the grader's strings.
-  - Absolute paths: anything left that matches `(^|[\s(（"'\`])/[^\s/]+/` or `[A-Za-z]:\\`.
+  - Absolute paths: anything left that has a `/` followed by a non-space, not preceded by a letter, digit, `_`, `.`, `~`, closing bracket, `-` or `/`, or matches `[A-Za-z]:\\`.
 - **`SUMMARY_FAILED`** (`run.ts:1391`) passes through the cleaner like any other reason.
 
 **8. Which values each line reads.**

@@ -111,15 +111,16 @@ const SUMMARY_GENERIC = '总结见报告。'
 // The point of this pattern is the control characters.
 // oxlint-disable-next-line no-control-regex
 const escapes = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
-/** No escape sequence, no control or format character (whitespace is a space), runs of spaces as one, trimmed. */
+/** No escape sequence, no control or format character (whitespace becomes a space, the rest is removed), one space, trimmed. */
 const flat = (text: string): string =>
   text
     .replace(escapes, '')
-    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+    .replace(/[\p{Cc}\p{Cf}]/gu, (c) => (/\s/u.test(c) ? ' ' : ''))
     .replace(/\s+/gu, ' ')
     .trim()
 const regexEscape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const ABSOLUTE = /(^|[\s(（"'`])\/[^\s/]+\/|[A-Za-z]:\\/
+// A slash that starts a path: after the start or a character that cannot end a word (prose punctuation included).
+const ABSOLUTE = /(?<![\p{L}\p{N}_.~)\]}/-])\/[^\s/]|[A-Za-z]:\\/u
 
 /**
  * The agent's reason as one plain line, or `总结见报告。` where it is empty, names a held-out case (whole or by its
@@ -127,20 +128,23 @@ const ABSOLUTE = /(^|[\s(（"'`])\/[^\s/]+\/|[A-Za-z]:\\/
  * after the control characters are gone: a control character inside a home path hides it from a scrubber that ran first.
  */
 export function cleanReason(reason: string, r: RunResult, scrub: (text: string) => string): string {
-  const clean = flat(scrub(flat(reason)))
+  const norm = (t: string): string => flat(scrub(flat(t)))
+  const clean = norm(reason)
   if (clean === '') return SUMMARY_GENERIC
   const low = clean.toLowerCase()
-  const held = [...r.cases, ...r.notRun].filter((c) => c.heldOut).map((c) => flat(c.name).toLowerCase())
+  const held = [...r.cases, ...r.notRun].filter((c) => c.heldOut).map((c) => norm(c.name).toLowerCase())
   const names = held.flatMap((n) => [n, n.slice(n.lastIndexOf('/') + 1)]).filter((n) => n !== '')
-  const edge = '[\\p{L}\\p{N}_./-]'
+  // Identifier characters: not the Chinese around a name, and not the full stop that ends a sentence.
+  const word = '(?:(?!\\p{Script=Han})[\\p{L}\\p{N}_-])'
   for (const n of names) {
-    if (new RegExp(`(?<!${edge})${regexEscape(n)}(?!${edge})`, 'u').test(low)) return SUMMARY_GENERIC
+    const re = new RegExp(`(?<!${word}|/|${word}\\.)${regexEscape(n)}(?!${word}|/|\\.${word})`, 'u')
+    if (re.test(low)) return SUMMARY_GENERIC
   }
   const failed = r.cases
     .flatMap((c) => c.runs)
     .flatMap((run) => run.items)
     .filter((i) => i.result === 'fail')
-    .map((i) => flat(i.reason).toLowerCase())
+    .map((i) => norm(i.reason).toLowerCase())
     .filter((t) => t !== '')
   if (failed.some((t) => low.includes(t))) return SUMMARY_GENERIC
   if (ABSOLUTE.test(clean)) return SUMMARY_GENERIC
