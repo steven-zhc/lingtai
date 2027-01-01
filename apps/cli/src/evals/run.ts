@@ -159,8 +159,8 @@ export interface RealDeps {
     exists: (path: string) => Effect.Effect<boolean, Error>
     /** The `.json` files of a folder, by name; none where the folder is not there. */
     results: (dir: string) => Effect.Effect<CaseFile[], Error>
-    /** Each saved run under `<home>/evals/<eval>/`: its `result.json`, named `<run>.json`. None where there is none. */
-    runs: (home: string, evalName: string) => Effect.Effect<CaseFile[], Error>
+    /** Each saved run under `dir` (`<home>/evals/<eval>`): its `result.json`, named `<run>.json`. None where there is none. */
+    runs: (dir: string) => Effect.Effect<CaseFile[], Error>
     /** A case's folder, the files other than `case.json`. */
     files: (dir: string) => Effect.Effect<CaseFile[], Error>
   }
@@ -671,7 +671,7 @@ function againstRun(evalName: string, named: string, real: RealDeps, deps: Evals
   return Effect.gen(function* () {
     const repoDir = join(real.evalsDir, evalName, 'results')
     const repo = yield* real.fs.results(repoDir).pipe(Effect.result)
-    const home = yield* real.fs.runs(real.home, evalName).pipe(Effect.result)
+    const home = yield* real.fs.runs(join(real.home, 'evals', evalName)).pipe(Effect.result)
     if (repo._tag === 'Failure' && home._tag === 'Failure') {
       deps.out(`读不到已经存下来的结果：${repo.failure.message}`)
       return 1
@@ -780,7 +780,9 @@ function realRun(
     if (live.tag === 'unreadable') was = { tag: 'unreadable' }
     if (live.tag === 'live') {
       const repoFiles = yield* real.fs.results(repoDir).pipe(Effect.orElseSucceed(() => [] as CaseFile[]))
-      const homeFiles = yield* real.fs.runs(real.home, loaded.name).pipe(Effect.orElseSucceed(() => [] as CaseFile[]))
+      const homeFiles = yield* real.fs
+        .runs(join(real.home, 'evals', loaded.name))
+        .pipe(Effect.orElseSucceed(() => [] as CaseFile[]))
       const found = findRun(live.live.run, repoFiles, homeFiles)
       was = found === null ? { tag: 'missing', run: live.live.run } : { tag: 'run', result: found }
     }
@@ -1030,10 +1032,10 @@ export const nodeFs: RealDeps['fs'] = {
       Effect.as(true),
       Effect.catch((e) => (e.code === 'ENOENT' ? Effect.succeed(false) : Effect.fail(e as Error))),
     ),
-  runs: (home, evalName) =>
+  runs: (dir) =>
     Effect.tryPromise({
       try: () =>
-        readdir(join(home, 'evals', evalName), { withFileTypes: true })
+        readdir(dir, { withFileTypes: true })
           .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? [] : Promise.reject(e)))
           .then((all) =>
             Promise.all(
@@ -1042,7 +1044,7 @@ export const nodeFs: RealDeps['fs'] = {
                 .map((e) => e.name)
                 .sort()
                 .map((run) =>
-                  readFile(join(home, 'evals', evalName, run, 'result.json'), 'utf8').then(
+                  readFile(join(dir, run, 'result.json'), 'utf8').then(
                     (text) => [{ name: `${run}.json`, text }],
                     (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? [] : Promise.reject(e)),
                   ),
