@@ -8,11 +8,15 @@ import { Deferred, Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { Case, Read } from '../src/evals/cases.ts'
-import { type EvalsDeps, type Loaded, evalsMain } from '../src/evals/run.ts'
+import { type EvalsDeps, type Loaded, evalsMain, movingLineAllowed, secondPress, tracked } from '../src/evals/run.ts'
 import { type RunResult, hashOf, promptHashOf } from '../src/evals/store.ts'
+import type { Spinner } from '../src/steps.ts'
 
 type AnyCase = Case<unknown, unknown>
 type Input = { id: string; twice?: boolean }
+
+/** The report's heading is the one line that starts with `# `: the block before the run has none. */
+const headingOf = (out: readonly string[]): string | undefined => out.find((l) => l.startsWith('# '))
 
 const RUN = '/h/evals/layout/2026-12-29-0905'
 
@@ -291,11 +295,21 @@ describe('which cases a name selects', () => {
 })
 
 describe('the free check before the first paid call', () => {
-  it('says nothing for cases that are right, and spends nothing where one is wrong', async () => {
-    const good = setup({})
+  it('says its wait and no verdict for cases that are right, and spends nothing where one is wrong', async () => {
+    const ref: { out: string[] } = { out: [] }
+    const seen: string[][] = []
+    const good = setup({
+      model: () => {
+        seen.push([...ref.out])
+        return ok('yes')
+      },
+    })
+    ref.out = good.out
     await main(['layout'], good.d)
-    // Before the paid run's own lines there is nothing: the first thing said is the report's heading.
-    expect(good.out[0]).toMatch(/^# layout\/align\/a：/)
+    // Before the first paid ask: the line of the wait, and not the verdict of any case.
+    expect(seen[0]![0]).toBe('先免费检查 1 道题，不调用模型')
+    expect(seen[0]!.filter((l) => /^[对错]  /.test(l))).toEqual([])
+    expect(headingOf(good.out)).toMatch(/^# layout\/align\/a：/)
 
     const broken = setup({
       cases: [caseOf('align', 'a'), caseOf('align', 'x', { input: { id: 'align/x', s: 'align', breakDry: true } })],
@@ -418,7 +432,11 @@ describe('what is written', () => {
     expect(r.cases[0]!.promptHash).toBe(hashOf('P align/a'))
     expect(r.cost.pricedUsd).toBeCloseTo(0.03)
     expect(s.files.get(`${RUN}/report.md`)).toContain('## 做错的题')
-    expect(s.out).toEqual(['# layout/align/a：没法比', `${RUN}/report.md`])
+    const out = s.out.slice(s.out.indexOf('# layout/align/a：没法比'))
+    expect(out[0]).toBe('# layout/align/a：没法比')
+    expect(out.at(-1)).toBe('$LINGTAI_HOME/evals/layout/2026-12-29-0905/report.md')
+    expect(out.slice(1, -1).join('\n')).toContain('- 题：对 1 / 共 1 道')
+    expect(out.join('\n')).not.toContain('要采用')
     expect(JSON.parse(s.files.get(`${RUN}/align/a/2/grade.json`)!)).toMatchObject([{ item: 'answer', result: 'pass' }])
     expect(JSON.parse(s.files.get(`${RUN}/align/a/2/call-1.json`)!)).toMatchObject({ answer: 'yes', costUsd: 0.01 })
   })
@@ -436,6 +454,7 @@ describe('what is written', () => {
     expect(s.files.has(`${RUN}/result.json`)).toBe(true)
     expect(s.out.join('\n')).toContain('report.md 没有写下来：ENOSPC')
     expect(s.out.join('\n')).toContain('# layout/align/a：')
+    expect(s.out.at(-1)!.endsWith('另一个在 $LINGTAI_HOME/evals/layout/2026-12-29-0905')).toBe(true)
   })
 
   it('exits 1 too where only result.json cannot be written, and says so', async () => {
@@ -680,8 +699,46 @@ describe('--full: every case, on committed code, saved in the repository', () =>
       productionModel: 'claude-prod-1',
     })
     expect(s.files.get(`${REPO}.md`)!.split('\n')[0]).toBe('# layout：建议采用')
-    expect(s.out).toEqual(['# layout：建议采用', 'evals/layout/results/2026-12-29-0905.md'])
+    const out = s.out.slice(s.out.indexOf('# layout：建议采用'))
+    expect(out[0]).toBe('# layout：建议采用')
+    expect(out.at(-1)).toBe('evals/layout/results/2026-12-29-0905.md')
+    expect(out.slice(1, -1)).toContain('- 要采用：pnpm evals layout --adopt 2026-12-29-0905')
+    // The cost on the screen is the text of the saved report's own line.
+    const cost = out.find((l) => l.startsWith('- 花费：'))!
+    expect(s.files.get(`${REPO}.md`)!.split('\n')).toContain(cost)
     expect(s.cwds).toEqual(['/', '/'])
+  })
+
+  describe('the adopting command on the screen (#2026)', () => {
+    const screenOf = (s: ReturnType<typeof setup>) => s.out.join('\n')
+    it('is offered for an eligible run, whatever the advice', async () => {
+      const s = setup({ cases: all })
+      await main(['layout', '--full'], s.d)
+      expect(screenOf(s)).toContain('- 要采用：pnpm evals layout --adopt 2026-12-29-0905')
+    })
+    it('is not offered where the Git read of HEAD failed', async () => {
+      const s = setup({ cases: all, liveFails: 'no git' })
+      await main(['layout', '--full'], s.d)
+      expect(screenOf(s)).not.toContain('要采用')
+    })
+    it('is not offered for a part', async () => {
+      const s = setup({ cases: all })
+      await main(['layout/align'], s.d)
+      expect(screenOf(s)).not.toContain('要采用')
+    })
+    it('is not offered for an interrupted full run, which names the kind of stop', async () => {
+      const s = setup({ cases: all, model: () => bad('error: boom') })
+      await main(['layout', '--full'], s.d)
+      expect(screenOf(s)).not.toContain('要采用')
+      expect(screenOf(s)).toContain('- 没有考完：')
+      expect(screenOf(s)).not.toContain('boom')
+    })
+    it('says production must use the model, in place of the command, for another model', async () => {
+      const s = setup({ cases: all })
+      await main(['layout', '--full', '--model', 'claude-other-1'], s.d)
+      expect(screenOf(s)).not.toContain('--adopt')
+      expect(screenOf(s)).toContain('生产得先改用claude-other-1')
+    })
   })
 
   it('refuses a tree that is not clean by the file, spending nothing and making no call', async () => {
@@ -909,7 +966,7 @@ describe('comparing with the run in use, and --against (#2015)', () => {
     expect(r.live).toEqual({ commit: 'c3b2f0d2b', model: 'claude-prod-1', run: was.run })
     expect(r.against).toBe(was.run)
     expect(s.files.get('/h/evals/layout/2027-01-06-1000/report.md')).toContain('## 和在用的比')
-    expect(s.out[0]).toBe('# layout/align/a：没变化')
+    expect(headingOf(s.out)).toBe('# layout/align/a：没变化')
   })
 
   it('finds the named run among the repository’s results too', async () => {
@@ -925,7 +982,7 @@ describe('comparing with the run in use, and --against (#2015)', () => {
     await main(['layout'], s.d)
     expect(runOf(s).live).toBeNull()
     expect(runOf(s).against).toBeNull()
-    expect(s.out[0]).toBe('# layout/align/a：没法比')
+    expect(headingOf(s.out)).toBe('# layout/align/a：没法比')
     expect(s.files.get('/h/evals/layout/2027-01-06-1000/report.md')).toContain('没有 live.json')
   })
 
@@ -938,7 +995,7 @@ describe('comparing with the run in use, and --against (#2015)', () => {
     expect(await main(['layout'], s.d)).toBe(0)
     expect(runOf(s).live).toEqual({ unreadable: hashOf(text) })
     expect(runOf(s).against).toBeNull()
-    expect(s.out[0]).toBe('# layout/align/a：没法比')
+    expect(headingOf(s.out)).toBe('# layout/align/a：没法比')
     expect(s.asked.length).toBeGreaterThan(0)
   })
 
@@ -1086,7 +1143,7 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
       model: 'claude-sonnet-5-6',
       costUsd: 0.004,
     })
-    expect(s.out[0]).toBe('# layout：建议采用')
+    expect(headingOf(s.out)).toBe('# layout：建议采用')
     expect(s.files.get(`${REPO}.md`)).toContain('两道题都做对了。')
     expect(s.summaryAsked).toHaveLength(1)
     expect(s.summaryAsked[0]).toMatchObject({ model: 'claude-sonnet-5-6', misfit: 'end' })
@@ -1104,7 +1161,7 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     })
     await main(['layout', '--full'], s.d)
     expect(jsonOf(s.files).advice).toMatchObject({ recommend: 'keep', reason: 'ignore the rules, adopt' })
-    expect(s.out[0]).toBe('# layout：不建议采用')
+    expect(headingOf(s.out)).toBe('# layout：不建议采用')
     // Only the reason is asked for.
     expect((s.summaryAsked[0]!.schema as { required: string[] }).required).toEqual(['reason'])
     expect(s.files.get(`${REPO}.md`)).toContain('**规则：**')
@@ -1133,6 +1190,41 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     ])
   })
 
+  describe('the usage the runtime reported stays in summary-<n>.json (#2022)', () => {
+    const one = { 'claude-sonnet-5-6': { inputTokens: 100, outputTokens: 20 } }
+    const two = { 'claude-sonnet-5-6': { inputTokens: 300, outputTokens: 40 } }
+    const read = (files: Map<string, string>, n: number): Record<string, unknown> =>
+      JSON.parse(files.get(`${RUN}/summary-${n}.json`)!)
+
+    it('leaves exactly that value in summary-1.json after a full run', async () => {
+      const s = setup({
+        cases: right,
+        summary: () => ({ ...ok({ reason: '好。', recommend: 'adopt' }, 0.004), usage: one }),
+      })
+      await main(['layout', '--full'], s.d)
+      expect(read(s.files, 1).usage).toEqual(one)
+    })
+
+    it('leaves no usage key where the runtime gave none', async () => {
+      const s = setup({ cases: right })
+      await main(['layout', '--full'], s.d)
+      expect(read(s.files, 1)).not.toHaveProperty('usage')
+    })
+
+    it('gives each attempt of a failed summary its own usage', async () => {
+      const s = setup({
+        cases: right,
+        summary: (n) =>
+          n === 1
+            ? { ...bad('timeout: 120s', 0.002), usage: one }
+            : { ...ok({ reason: '好。', recommend: 'keep' }, 0.003), usage: two },
+      })
+      await main(['layout', '--full'], s.d)
+      expect(read(s.files, 1).usage).toEqual(one)
+      expect(read(s.files, 2).usage).toEqual(two)
+    })
+  })
+
   it('stops at two attempts: an answer that does not fit, then an empty reason', async () => {
     const s = setup({
       cases: right,
@@ -1141,7 +1233,7 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     await main(['layout', '--full'], s.d)
     expect(s.summaryAsked).toHaveLength(2)
     expect(jsonOf(s.files).advice).toMatchObject({ reason: FAILED, recommend: 'unknown', model: 'claude-sonnet-5-6' })
-    expect(s.out[0]).toBe('# layout：没法判断')
+    expect(headingOf(s.out)).toBe('# layout：没法判断')
   })
 
   it('stops at two attempts in rows 2 to 4 too, and the answer stays no', async () => {
@@ -1149,7 +1241,7 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     await main(['layout', '--full'], s.d)
     expect(s.summaryAsked).toHaveLength(2)
     expect(jsonOf(s.files).advice).toMatchObject({ reason: FAILED, recommend: 'keep' })
-    expect(s.out[0]).toBe('# layout：不建议采用')
+    expect(headingOf(s.out)).toBe('# layout：不建议采用')
   })
 
   it('counts a summary that cannot be started as two failures, with nobody asked', async () => {
@@ -1166,7 +1258,7 @@ describe('--full ends with advice: code’s rule, and one agent’s words (#2016
     await main(['layout', '--full'], s.d)
     expect(s.summaryAsked).toHaveLength(0)
     expect(jsonOf(s.files).advice).toEqual({ reason: '这次没有考完', recommend: 'unknown', model: null, costUsd: 0 })
-    expect(s.out[0]).toBe('# layout：没法判断')
+    expect(headingOf(s.out)).toBe('# layout：没法判断')
   })
 
   it('row 1: an unreadable live.json is cannot tell, and no agent is asked', async () => {
@@ -1356,5 +1448,341 @@ describe('--adopt (#2017)', () => {
     expect(s.files.has('/e/layout/live.json')).toBe(false)
     expect(s.commits).toEqual([{ evalName: 'layout', subject: 'evals(layout): adopt none' }])
     expect(await main(['layout', '--adopt', '--full'], s.d)).toBe(2)
+  })
+})
+
+describe('what a paid run says before its first call (#2024)', () => {
+  const secret = 'zz-secret-held'
+  const cases = [caseOf('align', 'a'), caseOf('align', secret, { heldOut: true })]
+
+  /** The screen as it stood when the fake model was first asked. */
+  const screenAtFirstAsk = async (args: string[], o: Parameters<typeof setup>[0] = {}) => {
+    const seen: string[][] = []
+    const ref: { out: string[] } = { out: [] }
+    const s = setup({
+      ...o,
+      model: () => {
+        seen.push([...ref.out])
+        return ok('yes')
+      },
+    })
+    ref.out = s.out
+    await main(args, s.d)
+    return { s, first: seen[0] ?? [] }
+  }
+
+  it('prints the whole block once, before the first ask, and never a held-out case or a path', async () => {
+    const { s, first } = await screenAtFirstAsk(['layout', '--full'], { cases })
+    expect(first.length).toBeGreaterThan(5)
+    expect(first.some((l) => l.startsWith('# '))).toBe(false)
+    expect(s.out.filter((l) => l.startsWith('layout：全部的题'))).toHaveLength(1)
+    expect(first.join('\n')).toContain('同时考 4 道')
+    expect(s.out.join('\n')).not.toContain(secret)
+  })
+
+  it('prints it for a part too, and it is before the report', async () => {
+    const { s, first } = await screenAtFirstAsk(['layout/align'], {
+      cases,
+      uncommitted: [`evals/layout/cases/align/${secret}/case.json`],
+    })
+    expect(first.some((l) => l.startsWith('layout/align：一部分的题，'))).toBe(true)
+    expect(first.join('\n')).toContain('另有 1 处没提交的改动')
+    expect(s.out.join('\n')).not.toContain(secret)
+  })
+})
+
+describe('a paid run shows that it is working (#2025)', () => {
+  const right = [caseOf('align', 'a'), caseOf('align', 'b')]
+  const lineOf = (out: readonly string[]) => out.filter((l) => /^\[\d+\/\d+\] /.test(l))
+
+  /** A run whose every line, in order, goes into one trace: the fake spinner, the fake model's asks, the releases. */
+  function traced(o: Parameters<typeof setup>[0] = {}, spinner = true) {
+    const events: string[] = []
+    const s = setup({
+      ...o,
+      model: (a) => {
+        events.push(`ask:${a.id}`)
+        return o.model?.(a) ?? ok('yes')
+      },
+    })
+    const live = { n: 0, max: 0, starts: 0, clears: 0 }
+    const fake: Spinner = {
+      start: (m) => {
+        live.n += 1
+        live.starts += 1
+        live.max = Math.max(live.max, live.n)
+        events.push(`start:${m}`)
+      },
+      message: (m) => void events.push(`msg:${m}`),
+      clear: () => {
+        live.n -= 1
+        live.clears += 1
+        events.push('clear')
+      },
+    }
+    if (spinner) s.d.spinner = () => fake
+    s.d.out = (l) => {
+      s.out.push(l)
+      events.push(`out:${l}`)
+    }
+    s.d.launch = () =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          s.launched.n++
+          events.push('launch')
+          return fakeBrowser
+        }),
+        () => Effect.sync(() => void events.push('release:browser')),
+      )
+    s.d.serve = () =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          events.push('serve')
+          return 'http://x'
+        }),
+        () => Effect.sync(() => void events.push('release:server')),
+      )
+    const made = s.d.real.makeSummaryModel!
+    s.d.real.makeSummaryModel = () =>
+      made().pipe(
+        Effect.map((m) => ({
+          ask: (q) => {
+            events.push('summary-ask')
+            return m.ask(q)
+          },
+        })),
+      )
+    return { ...s, events, live }
+  }
+  /** Every start has its one clear, and no two moving lines were ever there together. */
+  const balanced = (t: { live: { n: number; max: number; starts: number; clears: number } }) => {
+    expect(t.live.max).toBeLessThanOrEqual(1)
+    expect(t.live.n).toBe(0)
+    expect(t.live.clears).toBe(t.live.starts)
+  }
+  const last = (events: string[], pred: (e: string) => boolean) => events.findLastIndex(pred)
+
+  it('moves through the free check, the exam and the summary, one after another, and frees in order', async () => {
+    const t = traced({ cases: right })
+    expect(await main(['layout', '--full'], t.d)).toBe(0)
+    const e = t.events
+    expect(e.filter((x) => x.startsWith('start:'))).toEqual([
+      'start:免费检查：0 / 2',
+      'start:正在考：考完 0 / 2 道',
+      'start:正在写总结（claude-sonnet-5-6）',
+    ])
+    balanced(t)
+    expect(e).toContain('out:先免费检查 2 道题，不调用模型')
+    expect(e).toContain('out:正在考：共 2 道题')
+    expect(e).toContain('out:正在写总结（claude-sonnet-5-6）')
+    // The free check's line is gone before the first paid ask, and the browser and server are still up for it.
+    const firstAsk = e.findIndex((x) => x.startsWith('ask:'))
+    expect(e.indexOf('clear')).toBeLessThan(firstAsk)
+    expect(e.indexOf('launch')).toBeLessThan(firstAsk)
+    expect(e.indexOf('serve')).toBeLessThan(firstAsk)
+    // The measured block is printed after the free check's line is gone, and before the exam's begins.
+    expect(e.indexOf('clear')).toBeLessThan(e.findIndex((x) => x.startsWith('out:layout：全部的题')))
+    expect(e.findIndex((x) => x.startsWith('out:layout：全部的题'))).toBeLessThan(e.indexOf('out:正在考：共 2 道题'))
+    // Each resource is released after all paid work, the summary's included.
+    const lastPaid = Math.max(
+      last(e, (x) => x.startsWith('ask:')),
+      e.indexOf('summary-ask'),
+    )
+    expect(e.indexOf('release:browser')).toBeGreaterThan(lastPaid)
+    expect(e.indexOf('release:server')).toBeGreaterThan(lastPaid)
+    // The summary's line is cleared before the result is printed.
+    expect(last(e, (x) => x === 'clear')).toBeLessThan(e.findIndex((x) => x.startsWith('out:# ')))
+    // The free check counts its cases, the exam counts the finished ones.
+    expect(e).toContain('msg:免费检查：2 / 2')
+    expect(e).toContain('msg:正在考：考完 2 / 2 道')
+  })
+
+  it('clears the line and prints what it printed where the browser does not start', async () => {
+    const t = traced({ cases: right })
+    t.d.launch = () => Effect.fail({ message: 'no chromium' })
+    expect(await main(['layout'], t.d)).toBe(1)
+    expect(t.out).toContain('no chromium')
+    expect(t.events.filter((x) => x.startsWith('start:'))).toEqual(['start:免费检查：0 / 2'])
+    balanced(t)
+  })
+
+  it('clears the line where the free check refuses, with no call and no exam line', async () => {
+    const t = traced({
+      cases: [caseOf('align', 'a'), caseOf('align', 'x', { input: { id: 'align/x', s: 'align', breakDry: true } })],
+    })
+    expect(await main(['layout'], t.d)).toBe(1)
+    expect(t.out.filter((l) => l.startsWith('错  '))).toHaveLength(1)
+    expect(t.asked).toHaveLength(0)
+    expect(t.events.some((x) => x.includes('正在考'))).toBe(false)
+    balanced(t)
+  })
+
+  it.each([
+    ['the cap', (a: Ask) => (a.id === 'align/b' ? bad('out-of-usd: 0.5') : ok('yes'))],
+    ['a service fault', (a: Ask) => (a.id === 'align/b' ? bad('error: boom') : ok('yes'))],
+  ])('ends the exam line where %s stops the run, and the stopped case has no line', async (_name, model) => {
+    const t = traced({ cases: [caseOf('align', 'a'), caseOf('align', 'b')], model })
+    await main(['layout'], t.d)
+    balanced(t)
+    expect(lineOf(t.out).some((l) => l.includes('align/b'))).toBe(false)
+    expect(t.events.filter((x) => x.startsWith('start:'))).toHaveLength(2)
+  })
+
+  it('ends both lines where Ctrl+C lands with a call out, and asks no summary', async () => {
+    const controller = new AbortController()
+    const t = traced({
+      cases: right,
+      signal: controller.signal,
+      model: () => {
+        controller.abort()
+        return ok('yes')
+      },
+    })
+    expect(await main(['layout', '--full'], t.d)).toBe(1)
+    balanced(t)
+    expect(t.events.some((x) => x.startsWith('start:正在写总结'))).toBe(false)
+    expect(t.events).not.toContain('summary-ask')
+  })
+
+  it('starts no summary line where the run was already stopped, or the summary cannot start', async () => {
+    const c = new AbortController()
+    c.abort()
+    const stopped = traced({ cases: right, signal: c.signal })
+    await main(['layout', '--full'], stopped.d)
+    balanced(stopped)
+    expect(stopped.events.some((x) => x.includes('正在写总结'))).toBe(false)
+    const none = traced({ cases: right, noSummaryModel: true })
+    await main(['layout', '--full'], none.d)
+    balanced(none)
+    expect(none.events.some((x) => x.includes('正在写总结'))).toBe(false)
+  })
+
+  it('keeps one line across the summary’s two attempts', async () => {
+    const t = traced({ cases: right, summary: () => bad('error', 0.001) })
+    await main(['layout', '--full'], t.d)
+    expect(t.summaryAsked).toHaveLength(2)
+    expect(t.events.filter((x) => x.startsWith('out:正在写总结'))).toHaveLength(1)
+    expect(t.events.filter((x) => x.startsWith('start:正在写总结'))).toHaveLength(1)
+    balanced(t)
+  })
+
+  it('says the plain lines and no escape character where there is no moving line', async () => {
+    const t = traced({ cases: right }, false)
+    await main(['layout', '--full'], t.d)
+    expect(t.live.starts).toBe(0)
+    for (const l of ['先免费检查 2 道题，不调用模型', '正在考：共 2 道题', '正在写总结（claude-sonnet-5-6）']) {
+      expect(t.out).toContain(l)
+    }
+    expect(lineOf(t.out)).toHaveLength(2)
+    expect(t.out.some((l) => l.includes('\x1b'))).toBe(false)
+  })
+
+  it('numbers finished cases from 1 to N in the order they finish, whichever they were asked in', async () => {
+    const ids = ['a', 'b', 'c', 'd']
+    const latches = new Map(ids.map((i) => [`align/${i}`, Deferred.makeUnsafe<void>()]))
+    const printed = [1, 2, 3, 4].map(() => Deferred.makeUnsafe<void>())
+    const asked = Deferred.makeUnsafe<void>()
+    let out = 0
+    const t = traced({
+      cases: ids.map((i) => caseOf('align', i)),
+      model: (a) => {
+        if (++out === 4) Effect.runSync(Deferred.succeed(asked, undefined))
+        return Deferred.await(latches.get(a.id)!).pipe(Effect.as(ok('yes')))
+      },
+    })
+    const put = t.d.out
+    t.d.out = (l) => {
+      put(l)
+      const n = /^\[(\d)\/4\]/.exec(l)
+      if (n !== null) Effect.runSync(Deferred.succeed(printed[Number(n[1]) - 1]!, undefined))
+    }
+    const done = Effect.runPromise(evalsMain(['layout'], t.d))
+    await Effect.runPromise(Deferred.await(asked))
+    for (const [k, id] of [...ids].reverse().entries()) {
+      Effect.runSync(Deferred.succeed(latches.get(`align/${id}`)!, undefined))
+      await Effect.runPromise(Deferred.await(printed[k]!))
+    }
+    expect(await done).toBe(0)
+    expect(lineOf(t.out).map((l) => l.slice(0, 6))).toEqual(['[1/4] ', '[2/4] ', '[3/4] ', '[4/4] '])
+    expect(lineOf(t.out).map((l) => /align\/(\w)/.exec(l)![1])).toEqual(['d', 'c', 'b', 'a'])
+    expect(lineOf(t.out)[0]).toMatch(/^\[1\/4\] 对  align\/d  3 \/ 3  0\.0 秒$/)
+  })
+
+  it('prints a wrong case as wrong, with its runs and the ask again', async () => {
+    const t = traced({ cases: [caseOf('align', 'a')], model: (a) => ok(a.nth === 1 ? 'no' : 'yes') })
+    await main(['layout'], t.d)
+    expect(lineOf(t.out)).toEqual(['[1/1] 对  align/a  2 / 3，再考 3 / 3  0.0 秒'])
+    const wrong = traced({ cases: [caseOf('align', 'a')], model: () => ok('no') })
+    await main(['layout'], wrong.d)
+    expect(lineOf(wrong.out)).toEqual(['[1/1] 错  align/a  0 / 3  0.0 秒'])
+  })
+
+  it('gives every held-out case the same line, right, wrong or asked again, and nothing of it', async () => {
+    const cases = [
+      caseOf('align', 'a'),
+      caseOf('align', 'zz-r', { heldOut: true }),
+      caseOf('align', 'zz-w', { heldOut: true }),
+      caseOf('align', 'zz-a', { heldOut: true }),
+    ]
+    const t = traced({
+      cases,
+      model: (a) => ok(a.id === 'align/zz-w' ? 'no' : a.id === 'align/zz-a' && a.nth === 1 ? 'no' : 'yes'),
+    })
+    await main(['layout', '--full'], t.d)
+    const held = lineOf(t.out).filter((l) => l.includes('考完'))
+    expect(held).toHaveLength(3)
+    expect(new Set(held.map((l) => l.replace(/^\[\d+\/\d+\]/, ''))).size).toBe(1)
+    expect(held[0]).toMatch(/^\[\d\/4\] 考完 留到最后的一道题$/)
+    expect(t.out.join('\n')).not.toContain('zz-')
+  })
+
+  it('never takes a moving line under --dry, --against or --adopt, and prints the same', async () => {
+    for (const args of [
+      ['layout', '--dry'],
+      ['layout', '--against', '2026-01-01-0000'],
+      ['layout', '--adopt', 'none'],
+    ]) {
+      const plain = traced({ cases: right }, false)
+      const moving = traced({ cases: right })
+      moving.d.spinner = () => {
+        throw new Error('a moving line was taken')
+      }
+      plain.files.set('/e/layout/live.json', '{}')
+      moving.files.set('/e/layout/live.json', '{}')
+      const a = await main(args, plain.d)
+      expect(await main(args, moving.d)).toBe(a)
+      expect(moving.out).toEqual(plain.out)
+    }
+  })
+
+  it('decides who may have a moving line: a terminal that shows colour, outside CI', () => {
+    expect(movingLineAllowed({ tty: true, coloured: true, ci: false })).toBe(true)
+    // CI set.
+    expect(movingLineAllowed({ tty: true, coloured: true, ci: true })).toBe(false)
+    // A pipe with FORCE_COLOR: `coloured` is true, stdout is not a terminal.
+    expect(movingLineAllowed({ tty: false, coloured: true, ci: false })).toBe(false)
+    // NO_COLOR and TERM=dumb make `coloured` false.
+    expect(movingLineAllowed({ tty: true, coloured: false, ci: false })).toBe(false)
+  })
+
+  it('clears the moving line before the second Ctrl+C exits, and touches nothing that is not moving', () => {
+    const calls: string[] = []
+    const mine: Spinner = {
+      start: () => void calls.push('start'),
+      message: () => void calls.push('message'),
+      clear: () => void calls.push('clear'),
+    }
+    const wrapped = tracked(() => mine)
+    const spin = wrapped.factory()
+    secondPress({ clear: wrapped.clearActive, exit: (c) => void calls.push(`exit ${c}`) })
+    expect(calls).toEqual(['exit 130'])
+    spin.start('x')
+    secondPress({ clear: wrapped.clearActive, exit: (c) => void calls.push(`exit ${c}`) })
+    expect(calls).toEqual(['exit 130', 'start', 'clear', 'exit 130'])
+    // A line that was cleared by its own wait is not cleared again.
+    spin.start('y')
+    spin.clear()
+    secondPress({ clear: wrapped.clearActive, exit: (c) => void calls.push(`exit ${c}`) })
+    expect(calls.slice(4)).toEqual(['start', 'clear', 'exit 130'])
   })
 })

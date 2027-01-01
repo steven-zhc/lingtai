@@ -642,6 +642,14 @@ export function slugify(text: string): string {
     .replace(/\s/gu, '-')
 }
 
+/** Apply the shared slug and duplicate numbering after each caller extracts heading text. */
+export function headingId(text: string, seen: Map<string, number>): string {
+  const base = slugify(text) || 'section'
+  const nth = seen.get(base) ?? 0
+  seen.set(base, nth + 1)
+  return nth === 0 ? base : `${base}-${nth}`
+}
+
 export interface Heading {
   depth: number
   text: string
@@ -691,14 +699,7 @@ export function headingsOf(body: string): Heading[] {
     if (hashes === undefined || label === undefined) continue
 
     const text = flatten(label)
-    // A heading of only punctuation or emoji slugifies to nothing, and an empty id is no anchor.
-    const base = slugify(text) || 'section'
-    // GitHub's own de-duplication: a second `## Done when` in one file is
-    // `#done-when-1`. Two headings sharing an id would send both contents
-    // entries to the first one.
-    const nth = seen.get(base) ?? 0
-    seen.set(base, nth + 1)
-    out.push({ depth: hashes.length, text, id: nth === 0 ? base : `${base}-${nth}`, line: index + 1 })
+    out.push({ depth: hashes.length, text, id: headingId(text, seen), line: index + 1 })
   }
 
   return out

@@ -141,9 +141,10 @@ register anything in Orca.
 ## 5. Normal operation
 
 Start the Chair with a request. Approve the solution only when its design
-and trade-offs are acceptable. After approval, the Chair produces and
-audits the issue plan. The Chair asks for explicit publication approval
-of the exact audited plan. Publication is separate from executing work;
+and trade-offs are acceptable. After design approval, the Ticket Planner drafts
+the issue plan and a fresh Ticket Auditor reviews it independently. The Chair
+asks for explicit publication approval of the exact audited plan. For Direct,
+one approval can cover both decisions if it explicitly covers the complete ticket. Publication is separate from executing work;
 the default for Lingtai issues is held, not ready for unattended execution.
 
 The authoritative workflow is [workflow.md](workflow.md). The established

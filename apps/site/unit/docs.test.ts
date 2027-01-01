@@ -501,10 +501,28 @@ describe('what a document says it is', () => {
 
   it("reads each decision's status out of doc/README.md", async () => {
     const status = await statuses()
-    // The index is the one place a decision's status is written, and a decision
-    // that is accepted with a part unbuilt has to say so on its page too.
-    expect(status.get('decisions/0100-one-append-only-log')).toMatch(/^accepted/)
-    expect(status.get('decisions/0103-a-pass-is-ten-fixed-steps')).toMatch(/not yet built/)
+    const decisions = SECTIONS.find((s) => s.id === 'decisions')!
+    const files = (await filesOf(decisions)).filter((file) => /^decisions\/\d{4}-/.test(file))
+    const index = await readFile(path.join(docRoot, 'README.md'), 'utf8')
+    const rows = [...index.matchAll(/^\| \[(\d{4})\]\((decisions\/[^)]+)\) \| ([^|]+) \| ([^|]+) \|$/gm)]
+    const listed = rows.map((row) => row[2]!)
+    const different =
+      files.find((file) => !listed.includes(file)) ?? listed.find((file) => !files.includes(file)) ?? 'unknown ADR'
+    const tableLine = index.slice(0, index.indexOf('| ADR |')).split('\n').length
+    expect(listed, `doc/README.md:${tableLine}: ADR ${different} is missing or extra; update the ADR table`).toEqual(
+      files,
+    )
+    for (const row of rows) {
+      const [, number, file, title, cell] = row
+      const adr = await readFile(path.join(docRoot, file!), 'utf8')
+      expect(adr.startsWith(`# ${number} `)).toBe(true)
+      expect(title!.trim()).not.toBe('')
+      const line = index.slice(0, row.index).split('\n').length
+      expect(cell, `doc/README.md:${line}: ADR ${number} status disagrees with ${file}; update the table status`).toBe(
+        /^\*\*Status\*\* (\w+)/m.exec(adr)?.[1],
+      )
+      expect(status.get(slugOf(file!))).toBe(cell)
+    }
   })
 
   it('gives every entry a title that is not just its filename', async () => {
@@ -771,10 +789,10 @@ describe("what a decision's page says about it", () => {
     expect(statusParts('accepted 2026', () => null)).toEqual([{ text: 'accepted ' }, { text: '2026' }])
   })
 
-  it("carries the repository's sentence and does not restate it", async () => {
+  it('distinguishes accepted decisions from proposals in the index', async () => {
     const status = await statuses()
-    expect(status.get('decisions/0100-one-append-only-log')).toBe('accepted')
-    expect(status.get('decisions/0103-a-pass-is-ten-fixed-steps')).toBe('accepted; part not yet built')
+    expect(status.get('decisions/0103-a-pass-is-ten-fixed-steps')).toBe('accepted')
+    expect(status.get('decisions/0131-a-pr-goes-from-draft-to-merged')).toBe('proposed')
   })
 })
 

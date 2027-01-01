@@ -7,6 +7,10 @@ settled, and compares the result with the version in use
 [doc/README.md](../doc/README.md) for where it lives now; the words are in
 [doc/glossary.md](../doc/glossary.md), *Words in the evals*).
 
+`pnpm evals --list` is free: it prints, for each eval, its prompt, model, grader and cases, the run in
+use, the last finished full run, and whether the prompt or the model is different since. It says that
+something *is different*, never that a run is needed.
+
 Nothing forces a run. Run one when you have changed a prompt, its answer form or its model, and
 want to know whether that is better. It costs money, and it is outside every suite and CI.
 How to write cases and graders is in [grading.md](grading.md).
@@ -29,6 +33,9 @@ Only `layout` exists today. A new eval's ticket adds its own line here.
 | `layout/unit/` | Ordinary unit tests of the eval's own code |
 
 ## After a prompt was changed
+
+Running cases with `pnpm evals` requires Chromium, even with `--dry`.
+From the repository root, run `pnpm lingtai verify install` to install it.
 
 | Step | Command | Costs |
 |---|---|---|
@@ -62,6 +69,53 @@ message begins `evals/layout/live.json: …` and ends with the two commands that
 A folder with no `live.json` passes. If the test is red and you only want it green while you keep working,
 `--adopt none` is free.
 
+## On the screen
+
+A paid run (`pnpm evals layout/align`, `pnpm evals layout --full`) writes to the terminal while it runs
+(`apps/cli/src/evals/terminal.ts`). The example lines below are made up.
+
+**At the start,** a title line, `全部的题` (all the cases) or `一部分的题` (a part of them), then seven lines that
+begin `- `: `模型` (model), `提示词` (prompt), `评分` (grader), `提交` (commit), `题` (cases), `上限` (cap) and
+`在用的` (the version in use). A full run's cap line says how much of it is kept for the summary. A part run's says
+`不做总结` (no summary), because a part run writes none and so pays for none.
+
+**While it runs,** each wait begins with a plain line:
+
+- `先免费检查 24 道题，不调用模型` (first a free check of 24 cases, no model called);
+- `正在考：共 24 道题` (examining: 24 cases in all);
+- `正在写总结（model）` (writing the summary), on a full run only.
+
+On a terminal that shows colour, outside CI, a moving line is drawn over the plain one: `正在考：考完 3 / 24 道`
+(examining: 3 of 24 done). A pipe, a terminal without colour, or CI gets the plain lines only.
+
+Each case that finishes leaves one line: `[3/24] 对  align/a  3 / 3  6.3 秒` (right, the case, runs right of runs,
+seconds waited), or `错` (wrong). **Every held-out case leaves the same line, right or wrong:**
+`[4/24] 考完 留到最后的一道题` (done: a held-out case). `留到最后的` is the runner's word for held-out; it does not
+describe an order, because cases are asked in the order of their names.
+
+**At the end,** the report's heading, then these lines, then the report's path:
+
+- the agent's reason, on a finished full run only, with any held-out case's name or any path replaced by `总结见报告。`
+  (see the report);
+- `题` and `遍数`: cases and runs right of all;
+- `留到最后的题：考完 X 道，做错 Y 道` (held-out cases: X done, Y wrong): this is where you learn how many
+  held-out cases were wrong, and not which;
+- the comparison with the version in use;
+- `花费` (cost) and the two times, below;
+- where the run did not finish, `没有考完` (not finished) and why;
+- on a finished full run saved in the repository, `要采用` (to adopt) with the command.
+
+A line that the write to the repository failed may follow the path.
+
+**The cost** is the exam's price alone on a part run. On a full run where the summary was priced it is
+`一共 $t（考试 $x，总结 $y）` (in all $t: exam $x, summary $y); where the summary's price is not known, `考试 $x，总结的价格不知道`
+(exam $x, the summary's price unknown). `已知的` (known) comes first when some calls had no price. The line always
+ends with the count of calls with no price: each counts $0.10 toward the cap and is not in the number. The summary is
+never added into the exam's cost, so that two runs compare without it.
+
+**The times** on the screen are `考试用时` (exam time) and `等考试模型的时间加起来（都不算写总结）` (time spent waiting
+for the exam model; neither counts the summary).
+
 ## Reading a report
 
 A report opens `# <eval>：<title>`. What the title says depends on the run:
@@ -90,19 +144,27 @@ Below it:
 - `## 和在用的比` (or `## 和 <run> 比` under `--against`), where there is something to compare with — the
   comparison, in lists: `变好的`, `变差的`, `新做错的`, `新做对的`, `有波动的`, `两次都错的`.
 - `## 做错的题` — the cases that came out wrong, with each item's reason.
-- Two times: `这次一共用了` (the whole run) and `等模型的时间加起来` (time spent waiting for the model).
+- Two times: `这次一共用了` (the whole run) and `等模型的时间加起来` (time spent waiting for the model). Both
+  measure the exam and leave the summary out.
+- `花费` (cost): the exam and the summary together where both are priced, as in *On the screen*.
 - `生产代码又问了一次的：N 遍，其中第二次答对了 M 遍` — how often production asked again.
 
-Production asks at most twice, and asks again only after getting nothing back (`layout/entry.ts`). In `layout`
-three cases have no such element — `align/missing-element`, `align/missing-button`, `align/hidden-element` —
-so production asks twice on each. Three cases of three runs is **9 of 60** runs when all is well; more is a
-finding about the prompt.
+The comparison uses the first three runs of the cases both results have.
+
+Production asks at most twice, and asks again after one of four things (`layout/entry.ts`): no answer, a null, a
+ref that is not in the snapshot, or one element named twice. A call that another call followed scored a fail,
+whatever the second call measured. Some cases have no such element (`expected.absent` in `case.json`), where
+production asks twice by design; a confirmation run and a first answer that failed raise the count too. So the count
+is not a rule. One observation: the saved full run `layout/results/2027-01-01-1634.md` recorded 12 of 72 graded runs
+in which production asked again, and the second answer was right in all 12. To count the cases without the element,
+search for `absent` in `evals/layout/cases/*/*/case.json`.
 
 ## Held-out cases
 
-A held-out case is not looked at while the prompt is being changed and is run at the end, so it shows whether
-the prompt also works on a page it was not tuned to. Only `--dry` names one. A `--full` report counts them
-without naming them. One that led you to change the prompt is no longer held out: set `"heldOut": false`.
+A held-out case is not looked at while the prompt is being changed, so it shows whether the prompt also works on a
+page it was not tuned to. Held-out cases stay out of prompt tuning and are included when you run the full exam.
+Normal paid-run summaries and progress leave held-out cases unnamed. `--dry` can name them for diagnosis. The saved
+result JSON does hold the names. One that led you to change the prompt is no longer held out: set `"heldOut": false`.
 
 ## Where things are kept
 
@@ -110,8 +172,11 @@ A **full run** saves its JSON to the repository's `evals/<eval>/results/`, and t
 `LINGTAI_HOME` when that write fails; the report goes next to it (`apps/cli/src/evals/store.ts`).
 
 A **part run** is not saved to the repository: its `result.json` and `report.md` are under
-`LINGTAI_HOME/evals/<eval>/<run>/`, and the command prints the report's heading and that path. Look there, not in
+`LINGTAI_HOME/evals/<eval>/<run>/`, and the command prints the report's heading, the lines in *On the screen*, and that path. Look there, not in
 `results/`, after `pnpm evals layout/align`. `--against` writes nothing.
 
 The model calls of a run are kept under `LINGTAI_HOME` too. In saved text a path under `LINGTAI_HOME` is written
 `$LINGTAI_HOME`.
+The record of each call is `call-<n>.json` (a run's questions) or `summary-<n>.json` (the summary's). Each holds
+`answer`, `failure`, `costUsd` and `unpriced`, and `usage` where the runtime reported it; `call-<n>.json` also holds
+`callId`. Where `usage` is missing, it was not recorded, which is not zero.

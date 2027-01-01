@@ -112,7 +112,7 @@ export function recorded(inner: Model, o: RecordedOptions): { model: Model; stat
 
   /** The record of one call, as it is written. */
   const recordOf = (got: ModelAnswer, callId: string): string =>
-    `${JSON.stringify({ answer: got.answer, failure: got.failure, costUsd: got.costUsd, unpriced: got.costUsd === null, callId }, null, 2)}\n`
+    `${JSON.stringify({ answer: got.answer, failure: got.failure, costUsd: got.costUsd, unpriced: got.costUsd === null, callId, ...(got.usage === undefined ? {} : { usage: got.usage }) }, null, 2)}\n`
 
   /**
    * One call to `inner`, or null where the command has stopped. `latch` sees the answer as soon as it is counted and

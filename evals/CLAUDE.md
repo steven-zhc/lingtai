@@ -9,13 +9,14 @@ Read before you work here:
 - [grading.md](grading.md): adding or changing a case or a grader.
 - [ADR 0133](../doc/decisions/0133-a-prompt-is-measured-by-evals.md): adding a new eval, or changing how one works.
 
-## Free, or a person's
+## Commands and decisions
 
 | Command | Who runs it |
 |---|---|
+| `pnpm evals --list` | You, freely. It calls no model and opens no browser: what each eval measures, the run in use, and whether the prompt or model is different since |
 | `pnpm evals --dry`, `pnpm evals --dry layout/align` | You, freely. It calls no model |
 | `pnpm evals layout --against <run>` | You, freely. It compares saved results |
-| `pnpm evals layout --adopt none` | You, when your change turned `unit/live.test.ts` red. Say so in the PR |
+| `pnpm evals layout --adopt none` | You, when your change turned `unit/live.test.ts` red. It marks the current prompt unmeasured and makes a commit; say so in the PR |
 | `pnpm evals layout/align`, `pnpm evals layout/align/<case>` | Costs money: a person asks for it first |
 | `pnpm evals layout --full` | Costs money, up to $5: a person asks for it first |
 | `pnpm evals layout --adopt [<run>]` | A person decides, after reading the report |
