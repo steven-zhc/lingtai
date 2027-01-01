@@ -1,7 +1,0 @@
-{
-  "step": "check: same space left and right of the heading \"Card\" in the window",
-  "expect": "pass",
-  "a": "heading \"Card\"",
-  "why": "the heading has 540 px of space on both its left and its right",
-  "heldOut": false
-}

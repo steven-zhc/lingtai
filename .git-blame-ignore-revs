@@ -6,8 +6,10 @@
 #     git config blame.ignoreRevsFile .git-blame-ignore-revs
 #
 # A commit belongs here only if `pnpm typecheck` and `pnpm test` were green
-# across it and it contains nothing but formatting. An `oxfmt` version bump
-# changes its output, so each bump's reformat is its own line here (#367).
+# across it and it contains nothing but formatting or a scripted rename of
+# identifiers and words. Separate any hand edits from a scripted rename; those
+# edits do not belong here. An `oxfmt` version bump changes its output, so each
+# bump's reformat is its own commit here (see #367).
 
 # style: the TypeScript is oxfmt's output and nothing else changed
 b56044f3ae432e94d2c1fd224c74fb6fde1fd661

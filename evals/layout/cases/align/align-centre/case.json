@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align center of the heading \"Totals\" and the button \"Close\""
+  },
+  "expected": {
+    "result": "pass",
+    "a": "heading \"Totals\"",
+    "b": "button \"Close\""
+  },
+  "why": "the heading and the button are both centred at 100 px",
+  "heldOut": false
+}

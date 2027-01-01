@@ -1,10 +1,8 @@
 /**
- * What acceptance can check (ADR 0134 §2): one list, with each ability's limit and whether it has been measured.
- * Pure data and three functions. Nothing reads `use` yet: the runner, the translation and the cases prompt are
+ * What acceptance can check (ADR 0134 §2): one list, with each ability's limit.
+ * Pure data and two functions. Nothing reads `use` yet: the runner, the translation and the cases prompt are
  * unchanged, and every entry is off.
  */
-import { createHash } from 'node:crypto'
-
 import { subjectOf, type Step } from './cases.ts'
 import { LOOK_MODEL, STEP_MODEL, type JsonSchema } from './ports.ts'
 import {
@@ -43,9 +41,6 @@ export type AbilityAsk = {
   model: string | null
 }
 
-/** `prompt` is `null` for an entry that asks nothing, as `promptIdOf` is. */
-export type Passed = { prompt: string | null; models: readonly (string | null)[]; at: string }
-
 export type Ability = {
   id: AbilityId
   kind: 'ability' | 'action'
@@ -58,13 +53,10 @@ export type Ability = {
   /** Examples as the full step line. */
   right: readonly string[]
   wrong: readonly { example: string; why: string }[]
-  /** The most false alarms allowed, or null while undecided. */
-  falseAlarms: number | null
   asks: readonly AbilityAsk[]
   /** False where the form parses and the runner skips it. */
   built: boolean
   use: 'off' | 'record' | 'on'
-  passed: Passed | null
 }
 
 const IN = {
@@ -105,11 +97,10 @@ const extractAsk = stepAsk(
   EXTRACT_SCHEMA,
 )
 
-const entry = (e: Omit<Ability, 'surface' | 'use' | 'passed' | 'built'> & { built?: false }): Ability => ({
+const entry = (e: Omit<Ability, 'surface' | 'use' | 'built'> & { built?: false }): Ability => ({
   surface: 'browser',
   built: true,
   use: 'off',
-  passed: null,
   ...e,
 })
 
@@ -129,7 +120,6 @@ export const ABILITIES: readonly Ability[] = [
     wrong: [
       { example: 'check: the page = "Welcome"', why: 'a check on the page takes contains or does not contain only' },
     ],
-    falseAlarms: null,
     asks: [],
   }),
   entry({
@@ -146,7 +136,6 @@ export const ABILITIES: readonly Ability[] = [
     decides: 'code',
     right: ['check: the title of "Book 1" = "Dune"', 'check: the address contains "/books"'],
     wrong: [{ example: 'check: the book looks tidy', why: 'it has no operator and no value to compare with' }],
-    falseAlarms: null,
     asks: [extractAsk],
   }),
   entry({
@@ -164,7 +153,6 @@ export const ABILITIES: readonly Ability[] = [
     wrong: [
       { example: 'check: the rows of the books table count = three', why: 'count = needs a non-negative integer' },
     ],
-    falseAlarms: null,
     asks: [stepAsk(countPrompt({ description: IN.description, snapshot: IN.snapshot }), COUNT_SCHEMA)],
   }),
   entry({
@@ -185,7 +173,6 @@ export const ABILITIES: readonly Ability[] = [
         why: 'a quoted word is text on the page, so it is read as a value',
       },
     ],
-    falseAlarms: null,
     asks: [extractAsk],
   }),
   entry({
@@ -204,7 +191,6 @@ export const ABILITIES: readonly Ability[] = [
     wrong: [
       { example: 'check: style color of the "Save" button contains "red"', why: 'a style check takes = or != only' },
     ],
-    falseAlarms: null,
     asks: [],
     built: false,
   }),
@@ -222,7 +208,6 @@ export const ABILITIES: readonly Ability[] = [
     decides: 'code',
     right: ['check: align left of "Name" and "Email"', 'check: same space left and right of the logo in the window'],
     wrong: [{ example: 'check: align left of "Name"', why: 'align takes two elements' }],
-    falseAlarms: 1,
     asks: [stepAsk(placePrompt({ a: IN.a, b: IN.b, snapshot: IN.snapshot }), PLACE_SCHEMA)],
   }),
   entry({
@@ -235,7 +220,6 @@ export const ABILITIES: readonly Ability[] = [
     decides: 'model',
     right: ['look: the page shows a red error banner'],
     wrong: [{ example: 'look:', why: 'a look needs a question' }],
-    falseAlarms: null,
     asks: [lookAsk],
   }),
   entry({
@@ -251,7 +235,6 @@ export const ABILITIES: readonly Ability[] = [
     decides: 'code',
     right: ['do: open /books', 'do: open /books at 390×800'],
     wrong: [{ example: 'do: open /books at 100×800', why: 'a window side must be 200–7680' }],
-    falseAlarms: null,
     asks: [],
   }),
   entry({
@@ -264,7 +247,6 @@ export const ABILITIES: readonly Ability[] = [
     decides: 'code',
     right: ['do: click the "Save" button'],
     wrong: [{ example: 'do: run the seed script', why: 'a step is one action on the page, never a shell command' }],
-    falseAlarms: null,
     asks: [stepAsk(actPrompt({ instruction: IN.instruction, snapshot: IN.snapshot }), ACT_SCHEMA)],
   }),
   entry({
@@ -280,7 +262,6 @@ export const ABILITIES: readonly Ability[] = [
     decides: 'code',
     right: ['given: book —— a book called Dune exists'],
     wrong: [{ example: 'given: —— a book exists', why: 'it names no seed' }],
-    falseAlarms: null,
     asks: [{ prompt: paramsPrompt([SEED], IN.sentence), schema: null, model: null }, lookAsk],
   }),
 ]
@@ -313,27 +294,4 @@ export function abilityOf(step: Step): AbilityId | null {
       return unreachable
     }
   }
-}
-
-/** The first 12 hex digits of the SHA-256 of what an entry asks without its models; `null` where it asks nothing. */
-export function promptIdOf(a: Pick<Ability, 'asks'>): string | null {
-  if (a.asks.length === 0) return null
-  const body = JSON.stringify(a.asks.map(({ prompt, schema }) => ({ prompt, schema })))
-  return createHash('sha256').update(body).digest('hex').slice(0, 12)
-}
-
-export type Measured = 'never' | 'measured' | 'changed' | 'unknown'
-
-/**
- * Whether an entry's passed result still holds. `models` are the ones in effect, in the order of `asks`; an
- * `undefined` is the entry's own model.
- */
-export function measured(a: Ability, models?: readonly (string | null | undefined)[]): Measured {
-  if (a.passed === null) return 'never'
-  if (promptIdOf(a) !== a.passed.prompt) return 'changed'
-  const inEffect = a.asks.map((ask, i) => models?.[i] ?? ask.model)
-  if (inEffect.some((m) => m === null)) return 'unknown'
-  const was = a.passed.models
-  if (inEffect.length !== was.length || inEffect.some((m, i) => m !== was[i])) return 'changed'
-  return 'measured'
 }

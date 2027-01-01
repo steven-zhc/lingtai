@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: same space left and right of the heading \"Card\" in the region \"Panel\""
+  },
+  "expected": {
+    "result": "pass",
+    "a": "heading \"Card\"",
+    "b": "region \"Panel\""
+  },
+  "why": "the heading has 100 px of space on both its left and its right inside the panel",
+  "heldOut": false
+}

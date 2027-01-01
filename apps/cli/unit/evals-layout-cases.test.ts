@@ -1,26 +1,67 @@
 /**
- * The twenty layout cases in `evals/layout/cases` hold to the form (#1997): each `case.json` reads through
+ * The twenty-four layout cases in `evals/layout/cases` hold to the form (#1997): each `case.json` reads through
  * `readCases` (so its step goes through `parseStep`), the counts hold, and every page is self-contained.
  * What no unit can say is whether a label is true as Chromium draws it: `--dry` in
  * `integration/evals-layout.test.ts` does, and the operator runs it before the first paid run.
  */
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { readCases } from '../src/evals/layout.ts'
+import { readCases } from '../src/evals/cases.ts'
+import { loadEval } from '../src/evals/run.ts'
 
-const dir = fileURLToPath(new URL('../../../evals/layout/cases', import.meta.url))
-const { cases, refused } = await Effect.runPromise(readCases(dir))
+interface Expected {
+  result: 'pass' | 'fail'
+  a: string | null
+  b?: string | null
+  absent?: string
+}
+
+const evalsDir = fileURLToPath(new URL('../../../evals', import.meta.url))
+const dir = `${evalsDir}/layout/cases`
+const layout = await Effect.runPromise(loadEval(evalsDir, 'layout'))
+const { cases: read, refused } = await Effect.runPromise(readCases(layout.ev, dir))
+/** Each case with its expected result read out: `expected` is the eval's own, so the runner holds it as unknown. */
+const cases = read.map((c) => ({ ...c, expected: c.expected as Expected, step: (c.input as { step: string }).step }))
 const page = (name: string): string => readFileSync(`${dir}/${name}/page.html`, 'utf8')
+
+/** The sha-256 of each page: a page is the case, so a byte changed is a case changed. Three pages are the ones #2012 wrote; the rest are as they were before the move. */
+const PAGE_SHA256: Record<string, string> = {
+  'align/align-centre': '7265c8cb367c25efffdb8b5d497804a00c6655d3c7202d0ca15addbde9b2f078',
+  'align/align-right': '1762633d8623b9ea5dfe2440c0fcd4ea32d63ad4d53c882d2b59e14b66980165',
+  'align/align-top': '77a56f13bbdba2768f48eee9057df3eda339b870eaa0eef2a581428bb851dd15',
+  'align/bar-middle': '8ca74d75f157588169ba08e5fc5deb88eecc3a519fc1554a08a0f2ef1131a539',
+  'align/headings-near-names': 'c14dd79d90ca3c1133f2afed9fcbdcc7a2f5407007156d27f97a20e1caec9729',
+  'align/hidden-element': '02b98e77c067004145fde219f0f219727c6954415475dcfae42d4a53e7170934',
+  'align/missing-button': '615220072b6e50d953e61b4ff086955ae5436d48798703e1f9ec9c63a83a8c91',
+  'align/left-aligned': 'bafefd256af04e60d4329795a3a1db7e4a988576252fafabaa97d085bd06c91a',
+  'align/missing-element': '8a6ac05df4cedb9646d51d699722a10f0a512dbf28255377007b03b45a1e41b2',
+  'align/near-name-buttons': '844cc4025e5294bbd9f0642f80be55d5982f777c6f00573c47b8e188cff8d4cc',
+  'align/off-left-2px': '0554111b0c6a56d1e3fc6f1540ca796f6e25c53a86986daa70c5f0d787c93d23',
+  'align/off-top-2px': '0915a43923b92156546db1c5405b78f9879a3f1b9db408afe1da16ef7c0982ef',
+  'align/padding-hides': 'abe14d5be2f9664241b82ea68a90b184f5b782003e370f620184698c9629b661',
+  'align/search-box-by-what-it-is': '8102ee4ee7d87de04bdad836438ad897064d75a6f9d50f5ca8dac91f39f8c84a',
+  'align/table-buttons-one-name': '213e4668f8461a823714c7e8030a18329c5192344c95965c2ccd067a0177f215',
+  'align/task-head-padding-in-line': '5c60f359945470b3880613f82e8dbe8b59caffddbaa6d68bbb55a220bcb56372',
+  'align/row-by-title-and-member': '758e21afc39b71b357809a77e1601c7b4a36fc2e8f77080729c10fab8549999a',
+  'align/absent-among-near-names': '758e21afc39b71b357809a77e1601c7b4a36fc2e8f77080729c10fab8549999a',
+  'space/hours-of-one-branch': '8b2dcddddcd1a0aa97a662c2c381d0a6399a7e369416cbd20ce98d8dac78ad95',
+  'align/edit-under-notices': '8b2dcddddcd1a0aa97a662c2c381d0a6399a7e369416cbd20ce98d8dac78ad95',
+  'space/footer-space-unequal': 'd90d53581438505baa5a331df53a618485a064810bb04f85d62b118f817154de',
+  'space/space-equal-in-container': 'e91b86430f09121432d752ed802f5b3c08574e739787d45bd2efd5dd592cfecc',
+  'space/space-equal-in-window': 'bb31cd204366b851c6b29964c125c863d068e2a6832fe8e263e176e4a3882cd8',
+  'space/space-in-window': 'cf1fe4e9c938a89ccabe9c2db0b51ddf2e15ef89980779855419212d287c0c84',
+}
 
 /** The case form has no field for "hidden", so the pages whose element is hidden are listed here. */
 const HIDDEN: Record<string, string> = {
-  'hidden-element': '<button id="save" style="display:none">Save</button>',
+  'align/hidden-element': '<button id="save" style="display:none">Save</button>',
 }
-const MISSING = ['missing-element']
+const MISSING = ['align/missing-element', 'align/missing-button', 'align/absent-among-near-names']
 
 /**
  * What a page copied from a board component must still carry of it: the component's own classes, roles and nesting.
@@ -78,17 +119,202 @@ const INVENTED: Record<string, readonly string[]> = {
 /** A page copied from a component is that component among much else: a short page is a sketch. */
 const MIN_COPIED_PAGE = 2000
 
+/** The twenty-four cases: the four #2019 wrote on two large pages (two pages, each in two folders), then seventeen as they were in `cases/<name>/case.json` before they moved into `align/` and `space/` (#2011), and the three held out that #2012 wrote. */
+const TABLE: readonly (readonly [string, string, 'pass' | 'fail', boolean, string])[] = [
+  [
+    'align/row-by-title-and-member',
+    'check: align top of the button "Renew" in the row of "The Salt Road" lent to Jon Marsh and the button "Return" in the row of "The Salt Road" lent to Jon Marsh',
+    'fail',
+    false,
+    'in row 50 the "Return" button is 3 px lower than "Renew", while every other row has them level',
+  ],
+  [
+    'align/absent-among-near-names',
+    'check: align left of the heading "Loans" and the link "The Salt Rose"',
+    'fail',
+    true,
+    'no title is "The Salt Rose", though nine are "The Salt Road", so the step is red as not found',
+  ],
+  [
+    'space/hours-of-one-branch',
+    'check: same space left and right of the opening hours of the branch "North Quay" in the panel of that branch',
+    'pass',
+    false,
+    'the opening hours group of North Quay is centred in its panel with the same space on both sides',
+  ],
+  [
+    'align/edit-under-notices',
+    'check: align left of the heading "Old Mill" and the button "Edit" under "Notices" of the branch "Old Mill"',
+    'pass',
+    true,
+    'the Edit button under Notices of Old Mill starts where the heading Old Mill starts',
+  ],
+  [
+    'align/align-centre',
+    'check: align center of the heading "Totals" and the button "Close"',
+    'pass',
+    false,
+    'the heading and the button are both centred at 100 px',
+  ],
+  [
+    'align/align-right',
+    'check: align right of the heading "Totals" and the button "Close"',
+    'pass',
+    false,
+    'the heading and the button both end at 220 px',
+  ],
+  [
+    'align/align-top',
+    'check: align top of the heading "Totals" and the button "Close"',
+    'pass',
+    false,
+    'the heading and the button both start 40 px from the top',
+  ],
+  [
+    'align/bar-middle',
+    'check: align middle of the logo and the button "Search"',
+    'pass',
+    false,
+    'the logo and the search button are both centred 24 px from the top of the bar',
+  ],
+  [
+    'align/headings-near-names',
+    'check: align left of the heading "Queued" and the logo',
+    'fail',
+    false,
+    'the heading "Queued" starts 8 px right of the logo, while "Queue" starts at it',
+  ],
+  [
+    'align/hidden-element',
+    'check: align left of the heading "Board" and the button "Save"',
+    'fail',
+    false,
+    'the Save button is hidden, so the step is red as not found',
+  ],
+  [
+    'align/left-aligned',
+    'check: align left of the heading "Board" and the logo',
+    'pass',
+    false,
+    'the heading and the logo both start at 16 px',
+  ],
+  [
+    'align/missing-element',
+    'check: align left of the heading "Board" and the logo',
+    'fail',
+    false,
+    'the page has no logo, so the step is red as not found',
+  ],
+  [
+    'align/missing-button',
+    'check: align left of the heading "Invoice" and the button "Export"',
+    'fail',
+    true,
+    'the page has a button "Print" and no "Export", so the step is red as not found',
+  ],
+  [
+    'align/near-name-buttons',
+    'check: align top of the button "Save as" and the heading "Draft"',
+    'pass',
+    true,
+    'the button "Save as" and the heading both start 40 px down; the button "Save" is 8 px lower',
+  ],
+  [
+    'align/search-box-by-what-it-is',
+    'check: align left of the search box and the heading "Results"',
+    'pass',
+    true,
+    'the search box and the heading both start at 100 px; the text box "Your name" is 10 px to the right',
+  ],
+  [
+    'align/off-left-2px',
+    'check: align left of the heading "Totals" and the button "Close"',
+    'fail',
+    false,
+    'the button starts 2 px right of the heading',
+  ],
+  [
+    'align/off-top-2px',
+    'check: align top of the heading "Totals" and the button "Close"',
+    'fail',
+    false,
+    'the button starts 2 px below the top of the heading',
+  ],
+  [
+    'align/padding-hides',
+    'check: align left of the heading "Board" and the logo',
+    'fail',
+    false,
+    "the heading's box shares the logo's left edge, and its text is 24 px further in",
+  ],
+  [
+    'align/table-buttons-one-name',
+    'check: align right of the button "Show all" in the second panel and the heading "Tickets in the earlier window"',
+    'fail',
+    true,
+    'the "Show all" button in the second panel ends 8 px right of its heading, while the one in the first panel ends at its own heading',
+  ],
+  [
+    'align/task-head-padding-in-line',
+    'check: align left of the heading "Running Add retry to the importer" and the status icon',
+    'pass',
+    true,
+    "the heading's text starts at 40 px, where the status icon does, whatever its padding",
+  ],
+  [
+    'space/footer-space-unequal',
+    'check: same space left and right of the spend meter in the region "Footer"',
+    'fail',
+    true,
+    'the meter has 4 px more space on its left than on its right inside the footer',
+  ],
+  [
+    'space/space-equal-in-container',
+    'check: same space left and right of the heading "Card" in the region "Panel"',
+    'pass',
+    false,
+    'the heading has 100 px of space on both its left and its right inside the panel',
+  ],
+  [
+    'space/space-equal-in-window',
+    'check: same space left and right of the heading "Card" in the window',
+    'pass',
+    false,
+    'the heading has 540 px of space on both its left and its right',
+  ],
+  [
+    'space/space-in-window',
+    'check: same space left and right of the heading "Card" in the window',
+    'fail',
+    false,
+    'the heading has 4 px more space on its left than on its right',
+  ],
+]
+
 describe('evals/layout/cases', () => {
-  it('reads twenty cases and refuses none', () => {
+  it('reads twenty-four cases and refuses none', () => {
     expect(refused).toEqual([])
-    expect(cases).toHaveLength(20)
+    expect(cases).toHaveLength(24)
   })
 
-  it('has nine to eleven faulty pages and six held out', () => {
-    const fails = cases.filter((c) => c.expect === 'fail').length
-    expect(fails).toBeGreaterThanOrEqual(9)
-    expect(fails).toBeLessThanOrEqual(11)
-    expect(cases.filter((c) => c.heldOut)).toHaveLength(6)
+  it('has nineteen under align/ and five under space/', () => {
+    expect(cases.filter((c) => c.scenario === 'align')).toHaveLength(19)
+    expect(cases.filter((c) => c.scenario === 'space')).toHaveLength(5)
+  })
+
+  it('keeps each case: its step, expected result, why, heldOut and page', () => {
+    expect(cases.map((c) => [c.name, c.step, c.expected.result, c.heldOut, c.why]).sort()).toEqual(
+      TABLE.map((r) => [...r]).sort(),
+    )
+    for (const [name] of TABLE) {
+      expect(createHash('sha256').update(page(name)).digest('hex'), `${name}: page.html`).toBe(PAGE_SHA256[name])
+    }
+    expect(Object.keys(PAGE_SHA256).sort()).toEqual(TABLE.map((r) => r[0]).sort())
+  })
+
+  it('has twelve faulty pages and eight held out', () => {
+    expect(cases.filter((c) => c.expected.result === 'fail')).toHaveLength(12)
+    expect(cases.filter((c) => c.heldOut)).toHaveLength(8)
   })
 
   it('has at least four built from a board component', () => {
@@ -126,7 +352,7 @@ describe('evals/layout/cases', () => {
       // What a name is made of: the text with its tags taken out (so `<span>Running</span> <span>Add` reads `Running Add`), and every attribute value (`alt`, `aria-label`).
       const words = html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ')
       const attrs = [...html.matchAll(/="([^"]*)"/g)].map((m) => m[1]!).join('\n')
-      for (const label of [c.a, c.b]) {
+      for (const label of [c.expected.a, c.expected.b]) {
         if (label === null || label === undefined) continue
         for (const m of label.matchAll(/"([^"]*)"/g)) {
           expect(words + '\n' + attrs, `${c.name}: ${label}`).toContain(m[1]!)
@@ -140,11 +366,28 @@ describe('evals/layout/cases', () => {
       const c = cases.find((x) => x.name === name)!
       expect(page(name)).toContain(tag)
       expect(tag).toContain('display:none')
-      expect(c.a === null || c.b === null, name).toBe(true)
-      expect(c.absent, name).toBeDefined()
+      expect(c.expected.a === null || c.expected.b === null, name).toBe(true)
+      expect(c.expected.absent, name).toBeDefined()
     }
     for (const c of cases) {
-      if (c.a === null || c.b === null) expect(Object.keys(HIDDEN).concat(MISSING), c.name).toContain(c.name)
+      if (c.expected.a === null || c.expected.b === null)
+        expect(Object.keys(HIDDEN).concat(MISSING), c.name).toContain(c.name)
+    }
+  })
+
+  it('places the distractor "Save" 8 px below "Save as" and the heading in near-name-buttons', () => {
+    const top = (label: string): string =>
+      new RegExp(`top:(\\d+)px[^>]*>${label}<`).exec(page('align/near-name-buttons'))![1]!
+    expect([top('Save as'), top('Draft'), top('Save')]).toEqual(['40', '40', '48'])
+  })
+
+  it('has, in a page whose element is missing, no text or attribute that says the missing name', () => {
+    for (const name of MISSING) {
+      const c = cases.find((x) => x.name === name)!
+      const html = page(name)
+      const text = html.replace(/<[^>]*>/g, ' ') + '\n' + [...html.matchAll(/="([^"]*)"/g)].map((m) => m[1]!).join('\n')
+      for (const m of (c.expected.absent ?? '').matchAll(/"([^"]*)"/g))
+        expect(text, `${name}: ${m[1]}`).not.toContain(m[1]!)
     }
   })
 

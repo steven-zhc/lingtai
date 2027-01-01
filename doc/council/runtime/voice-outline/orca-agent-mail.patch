@@ -1,0 +1,30 @@
+--- register.ts
++++ register.ts
+@@ -6,6 +6,16 @@
+ const MAX_CORRECTIONS = 5
+ const BYPASS = /^\s*(原话|raw)\s*[:：]/i
+ const FROM_THE_PERSON = new Set(['composer', 'bridge', 'sdk'])
++// Orca's SDK uses the same origin kind for people and orchestration mail.
++// Match only its framed mail (not a raw: token somewhere in human speech).
++// This bypass is for dictation formatting only; it grants no action approval.
++const ORCA_MAIL_HEADER = /^──── From: [^\r\n]+ \((?:status|dispatch|worker_done|merge_ready|escalation|handoff|decision_gate|question)\) ────\r?\nSubject: [^\r\n]+\r?\n/
++const ORCA_MAIL_DIVIDER = /(?:^|\r?\n)─{60}(?:\r?\n|$)/
++const isOrcaAgentMail = (text: string, origin: string) =>
++  origin === 'sdk' &&
++  process.env.CLAUDE_CODE_ENTRYPOINT === 'orca' &&
++  ORCA_MAIL_HEADER.test(text) &&
++  ORCA_MAIL_DIVIDER.test(text)
+ const DOUBTS = '===疑似听错==='
+ 
+ const HEARD_RIGHT = '理解正确'
+@@ -66,6 +76,10 @@
+       return next(e)
+     }
+ 
++    if (isOrcaAgentMail(e.text, e.origin.kind)) {
++      return next(e)
++    }
++
+     const withWords = (text: string, words: string) =>
+       next({
+         ...e,

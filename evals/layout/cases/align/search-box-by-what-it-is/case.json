@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align left of the search box and the heading \"Results\""
+  },
+  "expected": {
+    "result": "pass",
+    "a": "searchbox \"Filter tickets\"",
+    "b": "heading \"Results\""
+  },
+  "why": "the search box and the heading both start at 100 px; the text box \"Your name\" is 10 px to the right",
+  "heldOut": true
+}

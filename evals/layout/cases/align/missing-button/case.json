@@ -1,0 +1,13 @@
+{
+  "input": {
+    "step": "check: align left of the heading \"Invoice\" and the button \"Export\""
+  },
+  "expected": {
+    "result": "fail",
+    "a": "heading \"Invoice\"",
+    "b": null,
+    "absent": "button \"Export\""
+  },
+  "why": "the page has a button \"Print\" and no \"Export\", so the step is red as not found",
+  "heldOut": true
+}

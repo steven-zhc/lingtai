@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align left of the heading \"Old Mill\" and the button \"Edit\" under \"Notices\" of the branch \"Old Mill\""
+  },
+  "expected": {
+    "result": "pass",
+    "a": "heading \"Old Mill\"",
+    "b": "button \"Edit\" #3"
+  },
+  "why": "the Edit button under Notices of Old Mill starts where the heading Old Mill starts",
+  "heldOut": true
+}

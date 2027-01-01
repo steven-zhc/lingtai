@@ -1,0 +1,23 @@
+{
+  "name": "@lingtai/evals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./adopt": "./adopt.ts",
+    "./define": "./define.ts",
+    "./summary": "./summary.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@lingtai/verify": "workspace:*",
+    "effect": "^4.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.11"
+  }
+}

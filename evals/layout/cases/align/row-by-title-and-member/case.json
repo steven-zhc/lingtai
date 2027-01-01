@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align top of the button \"Renew\" in the row of \"The Salt Road\" lent to Jon Marsh and the button \"Return\" in the row of \"The Salt Road\" lent to Jon Marsh"
+  },
+  "expected": {
+    "result": "fail",
+    "a": "button \"Renew\" #50",
+    "b": "button \"Return\" #50"
+  },
+  "why": "in row 50 the \"Return\" button is 3 px lower than \"Renew\", while every other row has them level",
+  "heldOut": false
+}
