@@ -1,6 +1,6 @@
 # eval 用来做什么，怎么跑
 
-最终决定 · 2026-12-31 · 已批准 · 代码按 `c3b2f0d2b` 核对
+最终决定 · 2026-12-31 批准；屏幕上显示什么，2027-01-01 批准 · 代码按 `c3b2f0d2b` 核对
 
 ## 一句话
 
@@ -115,12 +115,13 @@
 export const RULES = {
   runsPerCase: 3,        // 每道题先考三遍
   confirmRuns: 3,        // 只错一遍的，再考三遍
-  changedBy: 2,          // 一道题至少差两遍，才算变好或变差
-  worseBy: 0.05,         // 做对的遍数少 5% 或更多……
-  worseAtLeast: 3,       // ……而且至少少 3 遍，不建议采用
-  sharedAtLeast: 0.8,    // 给建议时，共同的题在两次里都要占八成以上
-}
+  sharedAtLeast: 80,     // 给建议时，共同的题在两次里都要占 80% 以上
+  fewerRunsAtLeast: 3,   // 做对的遍数至少少 3 遍……
+  fewerShareAtLeast: 5,  // ……而且少了 5% 或更多，不建议采用
+} as const
 ```
+
+“一道题至少差两遍，才算变好或变差”不在这些数字里，写在同一个文件的 `listOf` 里。
 
 - **不放进 `grader.ts`。** grader 只看一道题做得对不对；采用的规则看的是整次考试，还要和在用的那一版比。
 - **所有 eval 用同一个标准，不能自己放宽。** 以后真有哪个要允许错几道，也写在这一处。
@@ -226,7 +227,7 @@ export default defineEval({
 
 **怎么调提示词：** 在自己的分支上直接改正式的那份，然后跑考试。结果里会记下提示词的哈希，原文也会存一份，所以每次考的是哪一版都查得到。
 
-不想翻代码，就跑 `pnpm evals --list`：
+不想翻代码，就跑 `pnpm evals --list`（还没做）：
 
 ```
 layout        packages/verify/src/run.ts  placePrompt (bdae62c4535a)
@@ -246,8 +247,8 @@ seed-params   packages/verify/src/seed-loop.ts  paramsPrompt (…)
 | `pnpm evals layout --full`，考全部 | git 仓库：`evals/layout/results/<时间>.md` 是报告，同名的 `.json` 是数据 |
 | `pnpm evals layout/align`，只考一个场景 | 本机：`LINGTAI_HOME/evals/layout/<时间>/result.json` |
 | `pnpm evals layout`，不带 `--full` | 本机，同上。留到最后的题没考，所以也算只考一部分 |
-| `pnpm evals layout act --full`，几个 eval | 一个 eval 一个结果文件，各放各的文件夹 |
-| `pnpm evals --full`，所有 eval | 同上，一个一个地考 |
+| `pnpm evals layout act --full`，几个 eval（还没做） | 一个 eval 一个结果文件，各放各的文件夹 |
+| `pnpm evals --full`，所有 eval（还没做） | 同上，一个一个地考 |
 
 结果文件里有模型的回答。完整的调用记录（`call-1.json`）只留在本机。
 
@@ -484,7 +485,7 @@ pnpm evals --dry layout/align/off-left-2px
 
 ```json
 {
-  "format": 1,
+  "format": 2,
   "run": "2027-01-05-0930",
   "eval": "layout",
   "kind": "full",
@@ -502,6 +503,7 @@ pnpm evals --dry layout/align/off-left-2px
   },
   "agent": "claude-code",
   "model": "claude-haiku-5-5",
+  "productionModel": "claude-haiku-5-5",
   "cases": [
     {
       "name": "align/headings-near-names",
@@ -546,15 +548,15 @@ pnpm evals --dry layout/align/off-left-2px
   ],
   "notRun": [],
   "ended": "finished",
+  "stoppedBy": null,
   "live": null,
   "against": null,
   "rules": {
     "runsPerCase": 3,
     "confirmRuns": 3,
-    "changedBy": 2,
-    "worseBy": 0.05,
-    "worseAtLeast": 3,
-    "sharedAtLeast": 0.8
+    "sharedAtLeast": 80,
+    "fewerRunsAtLeast": 3,
+    "fewerShareAtLeast": 5
   },
   "advice": {
     "reason": "还没有在用的版本可比，所以要求一道都不错。align/headings-near-names 把 “Queue” 认成了 “Queued”，先修这一项。",
@@ -567,13 +569,15 @@ pnpm evals --dry layout/align/off-left-2px
     "version": 1
   },
   "commit": "c3b2f0d2b",
-  "uncommittedChanges": false,
+  "uncommittedChanges": [],
   "startedAt": "2027-01-05T09:30:12Z",
   "seconds": 142,
   "cost": {
     "pricedUsd": 0.041,
-    "unpricedCalls": 0
-  }
+    "unpricedCalls": 0,
+    "waitedSeconds": 410
+  },
+  "recordsLost": []
 }
 ```
 
@@ -584,17 +588,20 @@ pnpm evals --dry layout/align/off-left-2px
 | `format` | 格式的版本号。读到不认识的版本会直说，不会猜 |
 | `run`、`eval`、`kind` | 哪一次，考哪个 eval，`full` 考全部还是 `part` 只考一部分 |
 | `prompt` | 哪个文件的哪个函数，提示词的哈希和全文。`texts` 是用 `entry.ts` 里固定的样例生成的完整提示词，每条分支一份；`answerForm` 是要求模型回答的格式；`hash` 从这两样算出来，看得出是哪一版。`recipeHash` 是配方加的话的哈希，没有就是 `null` |
-| `agent`、`model` | 用哪种 agent、哪个模型 |
+| `agent`、`model`、`productionModel` | 用哪种 agent、考的哪个模型、现在正式用的是哪个模型 |
 | `cases` | 该考的遍数都考完的题 |
 | `notRun` | 哪些题没考，为什么。程序或模型服务出错也写在这里 |
 | `ended` | 怎么结束的：`finished` 考完了，`interrupted` 中途断了。只有 `finished` 的能当作以后比较的起点 |
+| `stoppedBy` | 中途断了的原因是哪一类，考完了就是 `null` |
 | `live` | 考的时候 `live.json` 里的内容，没有就是 `null` |
 | `against` | 这次和哪一次比的。没有可比的写 `null` |
 | `rules` | 考试时 `adopt.ts` 里的数字 |
 | `advice` | 总结和建议，**理由在前**。`recommend`：`adopt` 建议采用、`keep` 不建议、`unknown` 没法判断。`model` 是写建议的模型，没问 agent 时写 `null`。`costUsd` 是写总结花的钱。只考一部分时，整个 `advice` 是 `null` |
 | `grader` | 哪种打分方式，规则第几版。不一样的两次不能比 |
-| `commit`、`uncommittedChanges` | 考试时的代码版本，有没有还没提交的改动 |
-| `startedAt`、`seconds`、`cost` | 开始时间、用时、总花费（包括写总结的）。`unpricedCalls` 是查不到价格的次数 |
+| `commit`、`uncommittedChanges` | 考试时的代码版本，和还没提交的文件；没有就是空的列表 |
+| `startedAt`、`seconds` | 开始时间、考试用时（不算写总结） |
+| `cost` | 只算考试，不算写总结；写总结的钱在 `advice.costUsd`。`pricedUsd` 是查得到价格的部分，`unpricedCalls` 是查不到价格的次数，`waitedSeconds` 是每次等模型的时间加起来 |
+| `recordsLost` | 哪些调用记录没能存到本机 |
 
 **每道题和每一遍**
 
@@ -715,7 +722,7 @@ Lingtai 现在就有一处是反的：看截图判断对错的提示词，格式
 
 ## 跑完怎么看
 
-**只看报告这一个文件。** 考完，屏幕上写出结论和报告的路径。样例见 [report-example.md](report-example.md)。报告用中文写，顺序固定：
+**屏幕上看结论，细节看报告这一个文件。** 样例见 [report-example.md](report-example.md)。报告用中文写，顺序固定：
 
 | | 写什么 |
 |---|---|
@@ -730,6 +737,42 @@ Lingtai 现在就有一处是反的：看截图判断对错的提示词，格式
 - **没有在用的版本**，就没有第 4 部分，第 5 部分只列做错的题。
 - **没考完**，标题写“没法判断”，并写明断在哪里。
 - **只考一部分**，标题写变好、变差、有好有坏、没变化或没法比，不写建议。
+- **花费**写三个数：考试、写总结、合计。查不到价格的，写明这只是已知的部分。
+
+### 屏幕上显示什么
+
+付费考试时，屏幕分三段。数字是编的：
+
+```
+layout：全部的题，2027-01-05-0930
+- 模型：claude-haiku-5-5（claude-code），和生产用的一样
+- 提示词：packages/verify/src/run.ts 的 placePrompt，哈希 896b2053ddf0
+- 题：24 道，其中留到最后的 8 道；每道考 3 遍，只错一遍的再考 3 遍；同时考 4 道
+- 上限：$5，其中 $1 留给总结（claude-sonnet-5-6）
+…
+[3/24] 对  align/off-left-2px  3 / 3  6.3 秒
+[4/24] 考完 留到最后的一道题
+…
+# layout：建议采用
+两道名字相近的题这次都认对了，花费和时间差不多，可以采用。
+- 题：对 24 / 共 24 道；遍数：对 72 / 共 72 遍
+- 留到最后的题：考完 8 道，做错 0 道
+- 花费：一共 $0.0545（考试 $0.0491，总结 $0.0054）
+- 考试用时：60.1 秒；等考试模型的时间加起来：179.5 秒（都不算写总结）
+- 要采用：pnpm evals layout --adopt 2027-01-05-0930
+evals/layout/results/2027-01-05-0930.md
+```
+
+1. **开始，问模型之前：** 考什么、哪个模型、提示词和它的哈希、打分方式、哪个提交、几道题、花费上限、在用的是哪一次。有没提交的改动只写有几处，不写文件名。
+2. **考的时候：** 免费检查、考试、写总结，各有一行会动的加载提示；考完一道写一行。输出到文件或在 CI 里，没有会动的那行，其余照写。
+3. **结束：** 结论和理由、做对几道、和在用的比、花费、用时、采用的命令，最后是报告的路径。
+
+- **留到最后的题，每道都写同一句话**，不写题名、对错和用时，因为按顺序能猜出是哪道。做错几道只在最后写总数。
+- **用时是考试的用时**，写明不算写总结。
+- **采用的命令**，只在考完全部、结果存进了仓库、考的就是正式用的模型时才写。考的是别的模型，就写要先把正式用的改过来并提交。“不建议采用”的也写，因为由你决定。
+- **理由里如果带出了留到最后的题名、某项判错的原文或本机路径**，屏幕上只写“总结见报告。”。能认出照抄的，认不出换了说法的。
+- **只考一部分**，没有理由和采用的命令。报告的路径写成 `$LINGTAI_HOME/…`，不写电脑上的个人路径。
+- `--dry`、`--against`、`--adopt` 的输出不变。
 
 **怎么比：**
 
@@ -740,15 +783,17 @@ Lingtai 现在就有一处是反的：看截图判断对错的提示词，格式
 
 ## 命令
 
+现在付费考试只支持 layout，表里 act 的命令要等 act 做出来才能用。写着“还没做”的，命令也还没有。
+
 | 命令 | 做什么 | 花钱吗 |
 |---|---|---|
-| `pnpm evals --list` | 有哪些 eval，各用什么提示词、模型和 grader，上次结果如何，之后变过没有 | 不花 |
-| `pnpm evals --history act` | 历次结果，一行一次 | 不花 |
+| `pnpm evals --list`（还没做） | 有哪些 eval，各用什么提示词、模型和 grader，上次结果如何，之后变过没有 | 不花 |
+| `pnpm evals --history act`（还没做） | 历次结果，一行一次 | 不花 |
 | `pnpm evals --dry` | 检查标准答案对不对 | 不花 |
 | `pnpm evals act/click` | 只考一部分 | 花 |
 | `pnpm evals act --full` | 考全部 | 花 |
 | `pnpm evals act --full --model <模型>` | 用另一个模型考全部 | 花 |
-| `pnpm evals --full` | 所有 eval，一个一个地考全部。加 `--model` 就是用新模型全考一遍 | 花 |
+| `pnpm evals --full`（还没做） | 所有 eval，一个一个地考全部。加 `--model` 就是用新模型全考一遍 | 花 |
 | `pnpm evals act --adopt <某次>` | 决定采用那一次考的那一版：写 `live.json`，并提交。报告里会印好这条命令 | 不花 |
 | `pnpm evals act --adopt none` | 在用的这版没考过：删掉 `live.json`，并提交 | 不花 |
 | `pnpm evals act --against <某次>` | 拿最近一次的结果和那次比，只看，不给建议 | 不花 |
@@ -764,7 +809,7 @@ Lingtai 现在就有一处是反的：看截图判断对错的提示词，格式
 5. **seed 的参数（#1940）。** 它不是能力，也不用浏览器，正好用来证明这一套真的通用。
 6. **act 的点击和填写**，然后让 `fill` 能选下拉框（现在不能，`packages/verify/src/playwright.ts:512-528`），再做下拉框、按键、悬停、滚动。
 7. **用脚本生成几张大页面**，给 act 和 layout 出更难的题。
-8. **用起来觉得需要再做：** `--history`、一条命令考几个 eval。
+8. **用起来觉得需要再做：** `--list`、`--history`、一条命令考几个 eval、不写名字的 `--full`。
 9. **之后：** 值和状态、数量、判断失败原因（#1938）、用模型打分。审代码（#1941）等“让 agent 干活”那一类做出来再说；它用 Codex，要先能从 token 算出花费（现在查不到，`packages/agent/src/codex.ts:24`）。
 
 能力清单里有两样和这里重复，都拿掉：`passed` 由 `live.json` 代替，`falseAlarms` 不再需要，因为一道都不能错。能力的开关（`use`）不变。
