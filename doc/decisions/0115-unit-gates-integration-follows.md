@@ -88,19 +88,19 @@ Postgres behaviour must never be answered by SQLite.
    `createDb(` or `createPostgres…(` without being listed, or a listed one no
    longer does.
 
-10. **No connection string under test goes through a pooler.**
-    `LINGTAI_TEST_DATABASE_URL` points at the direct host
-    (`db.<project-ref>.supabase.co:5432` on Supabase), not a transaction pooler,
-    whose dropped connections make a red mean nothing.
+10. **Postgres tests need a direct or session connection.** Prefer a direct
+    `LINGTAI_TEST_DATABASE_URL`. If that URL is pooled, set
+    `LINGTAI_TEST_DIRECT_DATABASE_URL` for the same test database. Migrations
+    and `LISTEN`/`NOTIFY` use the direct connection; a pooled URL alone is
+    refused.
 
 ## Consequences
 
 - A red `build` is worth reading: it is about the change.
 - Some real claims lose their gate. The one that matters most is the Next build
-  in `apps/release/integration/build.test.ts`, the only check that sees a
-  server-only import reaching a `"use client"` graph; it is caught after merge.
-- `main` is not proven green by whatever merged into it. An integration
-  regression can land and is caught later.
+  in `apps/release/integration/build.test.ts`, the check that sees a
+  server-only import reaching a `"use client"` graph. CI runs integration on
+  PRs into `main` and pushes to `main`.
 - On a machine with no Postgres test URL, the `ON_POSTGRES` files assert
   nothing. That shows as skips in vitest's own count, not as a silent pass.
 - Adding a Postgres-reaching integration file means adding it to

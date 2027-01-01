@@ -35,7 +35,7 @@ event should carry, and the log is replayed on every projection rebuild.
 
 2. **The set is closed and is one array.** `PLUGINS` in
    `packages/recipe/src/recipe.ts`; `ActionKind` and `StepAction` are derived
-   from it, so a new plugin edits one place. Today there are fourteen:
+   from it, so a new plugin edits one place. The current declarations include:
 
    | key | may be declared at |
    |---|---|
@@ -49,15 +49,14 @@ event should carry, and the log is replayed on every projection rebuild.
    | `merge` | `merge` |
    | `close`, `labels`, `refs` | `end` |
    | `backlog` | no step (`at: {}`; refused everywhere, by a sentence naming where the bar is read) |
+   | `acceptance` | `implement` |
+   | `verify` | `build` |
 
    [0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) adds two,
-   not yet built: `acceptance` at `design` (an agent writes the ticket's
-   acceptance script; `replay: 'safe'`, since `design` is redone whole) and
-   `verify` at `build` (runs that script in a declared environment).
-   [0134](0134-cases-are-built-from-a-list-of-abilities.md) adds one more, not yet
-   built: `claims` at `design` (lists what the ticket asks for and chooses how each
-   is checked). It, `acceptance` and `verify` are then put in place by the recipe's
-   `verify:` block and are refused in a step's list.
+   `acceptance` at `implement` (an agent writes cases from the ticket beside the
+   implementer) and `verify` at `build` (runs those cases in a declared
+   environment). The project's recipe decides whether they run. [0134](0134-cases-are-built-from-a-list-of-abilities.md)
+   proposes `claims` at `design` (the ticket's claims and how to check them).
 
    [doc/plugins/index.md](../plugins/index.md) has a page per plugin, and
    `packages/recipe/unit/plugin-pages.test.ts` fails when that table and `at`

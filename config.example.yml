@@ -26,11 +26,9 @@ database:
   # `postgres` or `sqlite`; nothing here means *not set up*, and every command
   # that opens the log refuses by name until `lingtai init` writes one.
   store: postgres
-  # One URL. It stands in for both the pooled and the session-mode connection,
-  # because 1.0's store has no split. **It must not go through a transaction
-  # pooler** (#157): LISTEN/NOTIFY breaks there without erroring. On Supabase
-  # the direct host is `db.<project-ref>.supabase.co:5432`; the
-  # `...pooler.supabase.com` one is what the dashboard offers first.
+  # Prefer a direct or session URL. LISTEN/NOTIFY and migrations need one;
+  # a transaction pooler alone does not work. If this URL is pooled, export
+  # LINGTAI_DIRECT_DATABASE_URL for the same database.
   #
   # A LINGTAI_DATABASE_URL exported into a process wins, and decides postgres
   # for that process — which is what makes CI, launchd and a container work with
@@ -156,4 +154,6 @@ limits:
 # the few files on `@lingtai/event-store/test/postgres`'s ON_POSTGRES list need
 # LINGTAI_TEST_DATABASE_URL (and, behind a pooler, LINGTAI_TEST_DIRECT_DATABASE_URL)
 # exported into the shell that runs them — its own database, never this one's,
-# and not through a pooler either — and are skipped where it is not.
+# with a direct or session connection for migrations and LISTEN/NOTIFY — and
+# are skipped where it is not. A pooled test URL works only when paired with
+# LINGTAI_TEST_DIRECT_DATABASE_URL for the same database.

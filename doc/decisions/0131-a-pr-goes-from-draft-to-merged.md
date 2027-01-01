@@ -277,6 +277,9 @@ branch, the review's changes, and the merge back. One topic, one ADR.
      refuses by name, saying the adapter is next. Credentials are never in a
      recipe: they are `~/.lingtai/config.yml`'s (`jenkins.user`,
      `jenkins.token`), per [0117](0117-configuration-is-config-yml-and-the-environment.md).
+     The resolved live recipe decides the required names. The repository's
+     check workflow covers format, lint, typecheck and unit tests; its
+     integration workflow runs SQLite and Postgres legs on PRs into `main`.
 
 7. **A PR is marked ready only on the head CI passed.** After CI is green,
    step 10 reads the PR's head: the commit CI checked → marked ready, *In

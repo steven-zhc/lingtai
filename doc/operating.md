@@ -839,6 +839,14 @@ Onboarding is done. How you actually run work is next.
 
 ## Running work
 
+### PR checks
+
+The [check workflow](../.github/workflows/check.yml) runs format, lint,
+typecheck and unit tests. The [integration workflow](../.github/workflows/integration.yml)
+runs SQLite and Postgres legs on PRs into `main` and pushes to `main`.
+The live project's `pr.ci.required` in its recipe determines which checks a
+Lingtai PR waits on; the repository's `.lingtai/config.yaml` is not that recipe.
+
 Two things have to exist before anything runs, and both refuse loudly rather
 than degrading:
 
@@ -1154,13 +1162,13 @@ refused when it resolves, with the `sandbox` setting to use instead.
 
 **Shutdown is a stop the process does not come back from**
 ([0030](decisions-archive/0030-shutting-down-safely.md)). It appends and returns; the
-daemon reads it before its next turn, finishes the attempt in flight and exits. The
-boundary is the *attempt* and not the agent — the gates, the merge lane and the
-`end` point all run after the agent exits — so a drain can take as long as the
-recipe's `runtime.limits.wall` (`1h` here, `2h` by default). The command says so
+daemon reads it before its next turn, finishes every active attempt and in-flight
+PR work, then exits. The boundary is the *attempt* and not the agent — the gates,
+the merge lane and the `end` point all run after the agent exits. One run is
+bounded by `runtime.limits.run.wall`, which defaults to `2h`. The command says so
 rather than leaving it looking hung. There is no default timeout, deliberately:
 `--timeout 20m` exists for somebody who has decided to accept what it does when
-it trips, which is stop taking work, **leave the agent running** and exit.
+it trips; a timeout can leave workers running.
 
 **A drain lasts until the next start** (0126): `ConductorStarted` ends it, and
 `lingtai resume` does not touch it. Without that, a request nothing acted on

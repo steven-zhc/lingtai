@@ -111,8 +111,8 @@ time, while the loop is still being learned.** It is recorded here rather than
 in a commit message because the next person to consider turning it on deserves
 the reason it went off.
 
-**A managed repository that is not Lingtai should almost certainly have this
-on.** There, a watched path is rare, and a hold means something.
+Choose watched paths by risk and expected hold frequency. A managed repository
+may keep controls in its checkout, where a hold can protect them.
 
 ## Turning it on
 

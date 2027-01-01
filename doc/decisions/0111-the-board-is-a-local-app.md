@@ -47,8 +47,8 @@ budget.
    keep-alive comment. The seq is the SSE event id, and a reconnect resumes from
    `Last-Event-ID` exclusive, so a reconnect replays what it missed. The same
    socket carries `health` frames (projection lag and the daemon's beacon). The
-   Queued column is the exception: being queued is a fact about GitHub, asked on
-   render (`apps/board/src/lib/queued.ts`).
+   Queued column combines log cards with the configured ticket source, asked on
+   render (`apps/board/src/lib/board.ts`).
 4. **Every control is a Server Action that appends an event**
    (`apps/board/src/app/actions.ts`): approve, answer, requeue, close, edit
    prompt, send attempt, run now, accept or decline a backlog finding, resume.
@@ -92,7 +92,7 @@ budget.
     off the stream via `RunRequest.traceTools`, redacted as the socket redacts)
     appear between them. The fixer writes under `fix:<round>`, a judge agent under
     `judge:<when>`. Only the conductor writes the `RUN_LOG_END` (`end`) line.
-11. **Landed deletes the log; anything else keeps it.** The conductor decides in
+11. **Landing normally deletes the log; owed publication can keep it.** The conductor decides in
     the run's finalizer (`runLog.close(didLand ? "delete" : "keep")`).
     `reconcile`'s `findOrphanLogs` removes logs whose work item has landed and
     reports, never removes, a log with no `RunStarted` behind it, and the same
