@@ -1,19 +1,19 @@
 # 0134 — A case is built only from a list of abilities, each measured on its own; a model answers small questions and code decides
 
-**Status** proposed · 2026-12-29 · not built (0.18). The discussion was a session
+**Status** proposed · 2026-12-29 · amended 2026-12-31: an eval advises, and a person turns an ability on · partly built (0.18): the list, and the layout eval. The discussion was a session
 with the operator on 2026-12-29. Until a part of this is built, what runs is
 [0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) as it stands.
 
 | Problem | Answer |
 |---|---|
 | Cases are written unevenly and some cannot run | they are written in steps, and may use only an ability on the list |
-| A check's result cannot be trusted | each ability has its own eval cases and its own score |
+| A check's result cannot be trusted | each ability has its own eval cases and its own result |
 | A command line or a phone is to be tested later | the way an application is reached is named, a *surface* |
 
 This ADR says what can be verified and how cases are written.
 [0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) says how they are
 run and what a red one does. [0133](0133-a-prompt-is-measured-by-evals.md) says
-how an eval is run, recorded and paid for.
+how an eval is run, graded, compared, recorded and paid for.
 
 ## Context
 
@@ -91,10 +91,11 @@ Nothing says whether a change makes the checks more accurate or less.
    Opening a page, clicking, typing and making data are **actions**. They check
    nothing, and they are measured too.
 
-   **An ability or an action is off until it has passed, and what is off is never
+   **An ability or an action is off until a person turns it on, and what is off is never
    offered to the cases agent.** That includes every one in use on 2026-12-29: they
-   all go off first and come back one at a time. One that asks a model passes its
-   eval. One that is code alone passes its unit tests. A claim that only an ability
+   all go off first and come back one at a time. One that asks a model is as a rule
+   turned on after its eval advises adopting it (0133 §7), and the person may decide
+   otherwise. One that is code alone is turned on once its unit tests pass. A claim that only an ability
    still off could check is marked *cannot be tested*, naming it.
 
    **An ability answers with where it looked, and not only yes or no.** It gives the
@@ -121,15 +122,15 @@ Nothing says whether a change makes the checks more accurate or less.
    what is wrong is red. No such request has failed
    yet: in the saved traces of seven LocalLibrary projects, every one of 127 requests for Bootstrap was answered.
 
-   One that passed and later fails its eval stays on until a person turns it off or
+   One that is on and later does badly in its eval stays on until a person turns it off or
    makes it record-only. **Nothing lowers it by itself.**
 
-   **The list keeps what an entry passed with: the prompt's version and the model's
-   full name.** Where either is now another, the entry is *not measured since it
-   changed*. The list, `lingtai doctor` and the eval's summary say so, and a person
-   decides whether to run the eval again or turn it off. A step's model is named in
-   full for this, and not by an alias such as `haiku`, which moves to a new model with
-   no change here.
+   **What is in use is named by the eval's `live.json`, and the list does not repeat it**
+   (0133 §7). So an entry keeps `use`, and loses `passed` and `falseAlarms`. After a
+   prompt or a model changes, `pnpm evals <eval> --adopt <run>` records it, and
+   `pnpm evals --list` shows where the two differ. A person decides whether to
+   run the eval again or turn the entry off. A step's model is named in full for this,
+   and not by an alias such as `haiku`, which moves to a new model with no change here.
 
    Until the list has what an ordinary case needs (open a page, make its data, click
    and type, read the page's text), this repository's recipe declares no acceptance.
@@ -296,20 +297,20 @@ Nothing says whether a change makes the checks more accurate or less.
    - *Writing:* given a ticket, are all the claims there, is the ability right, are
      the slots right, and was a question asked where one was needed and only there?
 
-   **What passes.** Each eval case runs three times, and is right only if all three
-   are. A *miss* (a fault not found) and a *false alarm* (a fault that is not there)
-   are counted apart. No miss is allowed. Each ability sets its own limit for false
-   alarms; for layout it is one case. No other wrong answer is allowed: no answer, an
-   element not found, and the wrong element each make a case not right, and each is
-   reported on its own. A run that did not finish passes nothing, and the held-out cases
-   have to pass too.
+   **The standard.** How often a case runs, when it is right, and how a run is compared and
+   advised on are 0133 §7. No wrong answer is allowed: no answer, an element that is
+   there and not found, and the wrong element each make a run wrong, and each is reported on its own. Where a model
+   decides the result, a *miss* (a fault not found) and a *false alarm* (a fault that is not
+   there) are wrong too, and are counted apart. Where code decides it, as in layout, the
+   elements named rightly and a wrong result are a fault of the case or the code, and not of
+   the model (0133 §6). The held-out cases count as the ordinary ones do.
 
    **The eval cases.** Some should pass and some should fail. Some are small pages
    made for the purpose, and some are built from a real application's own markup and
    styles, with made-up content. Each has its styles in the file, so that an eval needs
    no other server. About a third are
    held out: not looked at while a prompt is being changed, and run at the end. A
-   prompt is changed until the ordinary cases pass, so their passing does not show
+   prompt may be tuned to the ordinary cases, so their passing does not show
    that it works on a page it was not tuned to. The held-out cases show that. Whoever
    writes a case decides whether it is held out, and the held-out ones test the same
    kinds of thing as the ordinary ones. Every miss found in real use is added.
@@ -323,7 +324,7 @@ Nothing says whether a change makes the checks more accurate or less.
    a slip that has one reading, such as a space in a field's name. Otherwise the
    call is made once more, from the start. The command's own budget flag is not relied
    on: it is read after the money is spent. The runner counts what each call cost and
-   stops at its cap (0133). A call ended early has no receipt, so its cost is not known:
+   stops at its cap (0133 §8). A call ended early has no receipt, so its cost is not known:
    the eval runner counts $0.10 for it towards the cap, and reports it as unpriced.
 
 8. **Appearance is recorded only, until a person decides otherwise.** People judge a
@@ -387,11 +388,11 @@ the ticket, which would follow the events of §3 and changes nothing here.
    are not good enough, this ADR changes before more is built. Done (*The trial*).
 5. What an ordinary case needs: actions, the seed's params, text on the page.
 6. Writing in four steps, as functions with their own evals, and nothing in the pipeline
-   calls them until they have passed. Then the one `verify:` block, the `claims` plugin,
+   calls them until they are adopted. Then the one `verify:` block, the `claims` plugin,
    asking early, the names, and the translation taken out.
-7. Acceptance goes back into the recipe, with the abilities that have passed.
+7. Acceptance goes back into the recipe, with the abilities that are on.
 8. The rest, one at a time: values, counts, states, styles. Each is used by the next
-   ticket once it passes.
+   ticket once it is on.
 9. Appearance compared with people.
 
-Tickets are opened for 2 and 3. The rest wait for the first score.
+The evals are built in the order of 0133.

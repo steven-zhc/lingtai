@@ -92,7 +92,7 @@ How these appear:
 
 ## Words in the evals
 
-An eval measures one prompt on cases whose right answer is known
+An eval measures a prompt with a model, on cases whose expected result a person has settled
 ([0133](decisions/0133-a-prompt-is-measured-by-evals.md),
 [0134](decisions/0134-cases-are-built-from-a-list-of-abilities.md) §7).
 
@@ -101,6 +101,10 @@ An eval measures one prompt on cases whose right answer is known
 | **Ability** | One thing a case may ask to have checked, measured by its own eval: `layout` is one. | |
 | **Ordinary case** | An eval case that may be read and run as often as needed while a prompt is being changed. | |
 | **Held-out case** | An eval case that is not looked at while a prompt is being changed, and is run at the end. It shows whether the prompt also works on a page it was not tuned to. Marked `"heldOut": true` in its `case.json`. | *held* alone, which reads as a ticket's hold |
+| **Adopt** (采用) | To put a prompt and model to use: deploy one for the first time, or change the one in use. An eval advises it, and a person decides. | *pass*, *upgrade*, *apply* |
+| **The standard** | No case is wrong. A case is right when its three runs are, or when one of them is wrong and three more are all right. | |
+| **Wavered** (有波动) | A case has one right run more or less, of its first three, than with the version in use. Two or three is *better* or *worse*. | |
+| **Fault** | The case or the code is wrong, and not the model. It interrupts the run. | |
 | **Miss** | A fault on the page that the answer did not find. | |
 | **False alarm** | A fault the answer named that is not on the page. | |
 
