@@ -64,8 +64,10 @@ const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'evals-flow-'))
   home = mkdtempSync(join(tmpdir(), 'evals-home-'))
-  mkdirSync(join(root, 'evals/layout/cases/align/a'), { recursive: true })
-  writeFileSync(join(root, 'evals/layout/cases/align/a/page.html'), '<p>a</p>')
+  for (const c of cases) {
+    mkdirSync(join(root, `evals/layout/cases/${c.scenario}/${c.case}`), { recursive: true })
+    writeFileSync(join(root, `evals/layout/cases/${c.scenario}/${c.case}/page.html`), `<p>${c.case}</p>`)
+  }
   writeFileSync(join(root, 'code.ts'), 'export {}\n')
   git('init', '-q')
   git('config', 'user.name', 'x')
