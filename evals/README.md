@@ -7,6 +7,10 @@ settled, and compares the result with the version in use
 [doc/README.md](../doc/README.md) for where it lives now; the words are in
 [doc/glossary.md](../doc/glossary.md), *Words in the evals*).
 
+`pnpm evals --list` is free: it prints, for each eval, its prompt, model, grader and cases, the run in
+use, the last finished full run, and whether the prompt or the model is different since. It says that
+something *is different*, never that a run is needed.
+
 Nothing forces a run. Run one when you have changed a prompt, its answer form or its model, and
 want to know whether that is better. It costs money, and it is outside every suite and CI.
 How to write cases and graders is in [grading.md](grading.md).

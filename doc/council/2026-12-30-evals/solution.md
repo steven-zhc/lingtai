@@ -227,16 +227,19 @@ export default defineEval({
 
 **怎么调提示词：** 在自己的分支上直接改正式的那份，然后跑考试。结果里会记下提示词的哈希，原文也会存一份，所以每次考的是哪一版都查得到。
 
-不想翻代码，就跑 `pnpm evals --list`（还没做）：
+不想翻代码，就跑 `pnpm evals --list`（#2032）：
 
 ```
-layout        packages/verify/src/run.ts  placePrompt (bdae62c4535a)
-              模型 claude-haiku-5-5   grader 第 1 版
-              align 11 题，留到最后 5 题   space 3 题，留到最后 1 题
-              上次考全部：2027-01-05-0930 不建议采用；从那以后，提示词的哈希和模型没变
-seed-params   packages/verify/src/seed-loop.ts  paramsPrompt (…)
-              还没考过全部
+layout
+- 提示词：packages/verify/src/run.ts 的 placePrompt，哈希 896b2053ddf0
+- 模型：claude-haiku-5-5（claude-code）
+- 评分：code 第 1 版
+- 题：24 道（align 19 道、space 5 道），其中留到最后的 8 道
+- 在用的：2027-01-01-1634，提示词和模型都没变
+- 上次考全部：2027-01-01-1634，建议采用，对 24 / 共 24 道，提示词和模型都没变
 ```
+
+每个 eval 一段，两段之间空一行。它只说“哪里不一样了”，不说“该跑了”：什么都不逼人跑。
 
 ## 目录怎么管理
 
@@ -787,7 +790,7 @@ evals/layout/results/2027-01-05-0930.md
 
 | 命令 | 做什么 | 花钱吗 |
 |---|---|---|
-| `pnpm evals --list`（还没做） | 有哪些 eval，各用什么提示词、模型和 grader，上次结果如何，之后变过没有 | 不花 |
+| `pnpm evals --list` | 有哪些 eval，各用什么提示词、模型和 grader，上次结果如何，之后变过没有 | 不花 |
 | `pnpm evals --history act`（还没做） | 历次结果，一行一次 | 不花 |
 | `pnpm evals --dry` | 检查标准答案对不对 | 不花 |
 | `pnpm evals act/click` | 只考一部分 | 花 |
@@ -809,7 +812,7 @@ evals/layout/results/2027-01-05-0930.md
 5. **seed 的参数（#1940）。** 它不是能力，也不用浏览器，正好用来证明这一套真的通用。
 6. **act 的点击和填写**，然后让 `fill` 能选下拉框（现在不能，`packages/verify/src/playwright.ts:512-528`），再做下拉框、按键、悬停、滚动。
 7. **用脚本生成几张大页面**，给 act 和 layout 出更难的题。
-8. **用起来觉得需要再做：** `--list`、`--history`、一条命令考几个 eval、不写名字的 `--full`。
+8. **用起来觉得需要再做：** `--history`、一条命令考几个 eval、不写名字的 `--full`。
 9. **之后：** 值和状态、数量、判断失败原因（#1938）、用模型打分。审代码（#1941）等“让 agent 干活”那一类做出来再说；它用 Codex，要先能从 token 算出花费（现在查不到，`packages/agent/src/codex.ts:24`）。
 
 能力清单里有两样和这里重复，都拿掉：`passed` 由 `live.json` 代替，`falseAlarms` 不再需要，因为一道都不能错。能力的开关（`use`）不变。

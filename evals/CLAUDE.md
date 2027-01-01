@@ -13,6 +13,7 @@ Read before you work here:
 
 | Command | Who runs it |
 |---|---|
+| `pnpm evals --list` | You, freely. It calls no model and opens no browser: what each eval measures, the run in use, and whether the prompt or model is different since |
 | `pnpm evals --dry`, `pnpm evals --dry layout/align` | You, freely. It calls no model |
 | `pnpm evals layout --against <run>` | You, freely. It compares saved results |
 | `pnpm evals layout --adopt none` | You, when your change turned `unit/live.test.ts` red. It marks the current prompt unmeasured and makes a commit; say so in the PR |
