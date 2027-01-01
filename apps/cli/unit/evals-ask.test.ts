@@ -237,7 +237,7 @@ describe('a call cut short has its record, and a stop is published before any re
     const controller = new AbortController()
     if (cancelled) controller.abort()
     const ledger = newLedger()
-    const gate = Deferred.makeUnsafe<void>()
+    const release = Deferred.makeUnsafe<void>()
     const halts: (string | null)[] = []
     let at = 0
     const { model } = recorded(
@@ -249,13 +249,13 @@ describe('a call cut short has its record, and a stop is published before any re
         caseName: 'c',
         // The record's write waits: whatever the ledger says now is what another case would see.
         write: () =>
-          Effect.sync(() => void halts.push(ledger.halt?.by ?? null)).pipe(Effect.andThen(Deferred.await(gate))),
+          Effect.sync(() => void halts.push(ledger.halt?.by ?? null)).pipe(Effect.andThen(Deferred.await(release))),
         abort: () => {},
       },
     )
     const ask = () =>
       Effect.runFork(model.ask({ prompt: 'p', schema: {}, model: 'm', signal: controller.signal, callId: 'c:s' }))
-    return { ledger, gate, halts, ask }
+    return { ledger, release, halts, ask }
   }
 
   it('latches out-of-usd while the record is still being written', async () => {
@@ -264,7 +264,7 @@ describe('a call cut short has its record, and a stop is published before any re
     await new Promise((r) => setTimeout(r, 5))
     expect(h.halts).toEqual(['cap'])
     expect(h.ledger.halt).not.toBeNull()
-    Effect.runSync(Deferred.succeed(h.gate, undefined))
+    Effect.runSync(Deferred.succeed(h.release, undefined))
     expect(await Effect.runPromise(Fiber.join(fiber))).toMatchObject({ failure: STOPPED })
   })
 
@@ -273,7 +273,7 @@ describe('a call cut short has its record, and a stop is published before any re
     const fiber = h.ask()
     await new Promise((r) => setTimeout(r, 5))
     expect(h.halts).toEqual(['case'])
-    Effect.runSync(Deferred.succeed(h.gate, undefined))
+    Effect.runSync(Deferred.succeed(h.release, undefined))
     await Effect.runPromise(Fiber.join(fiber))
   })
 
@@ -282,7 +282,7 @@ describe('a call cut short has its record, and a stop is published before any re
     const fiber = h.ask()
     await new Promise((r) => setTimeout(r, 5))
     // The first record's write is the first to wait; let it through.
-    Effect.runSync(Deferred.succeed(h.gate, undefined))
+    Effect.runSync(Deferred.succeed(h.release, undefined))
     await new Promise((r) => setTimeout(r, 5))
     expect(h.halts).toEqual([null, 'case'])
     expect(h.ledger.halt).toMatchObject({ kind: 'service' })
