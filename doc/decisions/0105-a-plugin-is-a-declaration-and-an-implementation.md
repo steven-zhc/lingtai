@@ -63,6 +63,10 @@ event should carry, and the log is replayed on every projection rebuild.
    disagree. The set is not closed against new work: a plugin doing something
    no code did before joins by the same rules — a key, a schema, an `at`.
 
+   Test a declared `human:` hold at `proposed` without `--no-merge`: that flag
+   injects a separate human action and cannot prove the declared hold fires.
+   `packages/conductor/unit/conduct-a-whole-attempt.test.ts` covers this path.
+
 3. **An entry names its plugin by key.** A step's list entry is a `name:` plus
    exactly one plugin key and that plugin's fields (GitHub Actions' shape);
    `pluginNaming` refuses an entry carrying zero or two keys. `name` is the one
