@@ -120,10 +120,10 @@ Direct。Focused/Full 默认在存在实质性未决问题时进行 Grilling；D
 | Automation | 对应 Bot | 日程（America/Chicago） | 产出 | 当前记录状态 |
 | --- | --- | --- | --- | --- |
 | `Lingtai Daily Project Brief` | Daily Steward | 每天 08:00 | 昨日及项目最新状态、阻塞、最多三条建议 | 手动测试及 12-31 08:00 定时触发已通过；因安全修复暂停 |
-| `Lingtai Weekly Improvement Review` | Improvement Scout | 每周一 09:00 | 完整上一周复盘、2–3 条有证据的建议、周报文件 | 手动测试成功；安全复测与群投递尚未完成，已暂停 |
+| `Lingtai Weekly Improvement Review` | Improvement Scout | 每周一 09:00 | 完整上一周复盘、最多三条有证据的建议、按需归档的周报 | 手动测试成功；安全复测与群投递尚未完成，已暂停 |
 
 每月第一个星期一的周报增加有针对性的架构、ADR/术语一致性检查；不另建一个定时 Bot。
-周报归档路径为 `doc/reviews/weekly/YYYY-MM-DD.md`（被复盘周的星期日）。首份实测周报为
+日报只读，周报仅在有实质内容时可写入归档，路径为 `doc/reviews/weekly/YYYY-MM-DD.md`（被复盘周的星期日）。首份实测周报为
 [2026-12-27.md](../reviews/weekly/2026-12-27.md)。日报与周报采用对应独立 Prompt；不自动
 调整 Issues、发布评论、派发开发或启动 Council。默认原生 automation Chat 投递，目标是两个
 Group 成员 Chat 统一投递到 Lingtai Operations。后者尚待配置和端到端验证。

@@ -3,7 +3,7 @@
 ## Current status (2026-12-30)
 
 **V3 installed by owner on Studio; live human input and real Council worker
-callbacks verified.** See [the V3 live test record](../../2026-12-30-voice-outline-v3-validation/record.md).
+callbacks verified.**
 A fresh ordinary Claude session retained the outline/confirmation flow, and
 fresh Chair proposal and review callbacks passed without manual confirmation,
 including real idle-item and SOUL/MEMORY preambles. This does not certify
@@ -39,8 +39,7 @@ native rerun was blocked by the execution environment's potential external-data
 transmission check. The owner subsequently installed the exact V3 hash;
 the installer output was not independently captured in this retest.
 
-**Earlier V2 installed and passed live local validation.** See
-[the V2 test record](../../2026-12-30-voice-outline-v2-validation/record.md).
+**Earlier V2 installed and passed live local validation.**
 A human SDK input was outlined and required sending confirmation; an
 independent Chair/Reliability question/status exchange completed without
 confirmation, with both original bodies retained verbatim.
@@ -50,7 +49,6 @@ confirmation, with both original bodies retained verbatim.
 
 V1 was installed and tested live: Bot-to-Bot mail passed in both directions,
 but ordinary human input no longer got a confirmation. **V1 is defective.**
-[Retest evidence and root cause](../../2026-12-30-voice-outline-retest/record.md).
 
 The original voice-outline plugin treats SDK, composer and bridge input as
 potentially spoken. Orca uses SDK for both agent mail and personal input.
