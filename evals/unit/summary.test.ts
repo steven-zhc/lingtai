@@ -60,6 +60,13 @@ describe('the summary agent (#2016)', () => {
     expect(summaryAsk(open, {}).schema).toBe(ADVISE_FORM)
   })
 
+  it('tells the agent that as good, as cheap and much faster is worth adopting (#2035)', () => {
+    const rule =
+      'As good, at about the same cost and much faster is worth adopting too; a small difference in time is not a reason, because the network alone can cause it.'
+    expect(summaryAsk(open, {}).prompt).toContain(rule)
+    expect(summaryAsk(keep, {}).prompt).not.toContain(rule)
+  })
+
   it('carries the report’s words and the rules against repeating the counts', () => {
     const { prompt } = summaryAsk(open, {})
     for (const w of [

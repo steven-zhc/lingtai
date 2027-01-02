@@ -171,7 +171,7 @@ set both `until` and `red` on the attempt seed, of which only one may be set
    | 3 | on the shared cases, the version in use meets the standard and this one does not | do not adopt |
    | 4 | on the shared cases, the run is *worse*, or the right runs fell by 5% or more, and by at least 3 | do not adopt |
    | 5 | there is no `live.json`, and the run meets the standard | the agent decides |
-   | 6 | anything else | the agent decides, weighing cost and time: as good and much cheaper is worth adopting |
+   | 6 | anything else | the agent decides, weighing cost and time: as good and much cheaper is worth adopting, and so is as good, at about the same cost and much faster; a small difference in time is not a reason, because the network alone can cause it |
 
    - **A case runs three times, and is right when all three are.** Where one of the three is
      wrong, it runs three times more, and is right when all of those are. Otherwise it is
