@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align top of the heading \"Update Readme\" in the column \"In Progress\" and the heading \"Create first milestone\""
+  },
+  "expected": {
+    "result": "pass",
+    "a": "heading \"Update Readme\" #2",
+    "b": "heading \"Create first milestone\""
+  },
+  "why": "three columns have a card \"Update Readme\"; the one in In Progress starts level with \"Create first milestone\"",
+  "heldOut": false
+}

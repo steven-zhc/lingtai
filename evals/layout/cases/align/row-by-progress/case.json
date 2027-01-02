@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align middle of the link \"Edit\" in the row that is 12% complete and the link \"Delete\" in the row that is 12% complete"
+  },
+  "expected": {
+    "result": "pass",
+    "a": "link \"Edit\" #5",
+    "b": "link \"Delete\" #5"
+  },
+  "why": "all nine rows have one project name, so only the progress says which row; its Edit and Delete are level",
+  "heldOut": false
+}
