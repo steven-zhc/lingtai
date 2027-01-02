@@ -32,6 +32,8 @@ export interface Facts {
   runsPerCase: number
   capUsd: number
   asideUsd: number
+  /** What is kept for the feedback on the wrong cases (#2037), on a part run too. */
+  feedbackUsd: number
   summaryModel: string
   was: Was
 }
@@ -70,8 +72,8 @@ export function before(f: Facts): string[] {
     `- 提交：${f.commit ?? '不知道'}，${changes}`,
     `- 题：${cases}；每道考 ${f.runsPerCase} 遍，只错一遍的再考 ${f.runsPerCase} 遍；同时考 ${f.atOnce} 道`,
     f.full
-      ? `- 上限：$${f.capUsd}，其中 $${f.asideUsd} 留给总结（${f.summaryModel}）`
-      : `- 上限：$${f.capUsd}，不做总结`,
+      ? `- 上限：$${f.capUsd}，其中 $${f.asideUsd} 留给总结（${f.summaryModel}），$${f.feedbackUsd} 留给反馈`
+      : `- 上限：$${f.capUsd}，其中 $${f.feedbackUsd} 留给反馈，不做总结`,
     `- 在用的：${inUse(f.was)}`,
   ]
 }
@@ -86,6 +88,7 @@ export const freeCheckMoving = (done: number, cases: number): string => `免费�
 export const examPlain = (cases: number): string => `正在考：共 ${cases} 道题`
 export const examMoving = (done: number, cases: number): string => `正在考：考完 ${done} / ${cases} 道`
 export const summaryPlain = (model: string): string => `正在写总结（${model}）`
+export const feedbackPlain = (model: string): string => `正在写反馈（${model}）`
 
 /**
  * The line of a case that finished: `[3/24] 对  align/a  3 / 3  6.3 秒`. A held-out case is decided on `heldOut`
@@ -158,6 +161,20 @@ export interface After {
   scrub: (text: string) => string
 }
 
+/** The one line on the feedback (#2037): counts only, never the model's words. Null where there is none. */
+export function feedbackLine(r: RunResult): string | null {
+  const f = r.feedback ?? null
+  if (f === null) return null
+  const n = r.cases.filter((c) => (c.feedback ?? null) !== null).length
+  const m = f.missing.length
+  if (n === 0) return m === 0 ? null : `- 反馈：${m} 道错题都没写成，见报告`
+  const main =
+    f.groups === null
+      ? `- 反馈：${n} 道错题写了反馈，见报告`
+      : `- 反馈：${n} 道错题归纳成 ${f.groups.length} 个问题，见报告`
+  return m === 0 ? main : `${main}；另有 ${m} 道没写成`
+}
+
 /** The lines between the heading and the report's path. */
 export function after(r: RunResult, i: After): string[] {
   const lines: string[] = []
@@ -182,8 +199,13 @@ export function after(r: RunResult, i: After): string[] {
     lines.push('- 没法和在用的比')
   }
 
+  const fb = feedbackLine(r)
+  if (fb !== null) lines.push(fb)
+
   lines.push(`- ${costText(r)}`)
-  lines.push(`- 考试用时：${secs(r.seconds)}；等考试模型的时间加起来：${secs(r.cost.waitedSeconds)}（都不算写总结）`)
+  lines.push(
+    `- 考试用时：${secs(r.seconds)}；等考试模型的时间加起来：${secs(r.cost.waitedSeconds)}（都不算写总结和写反馈）`,
+  )
 
   if (!finished) {
     const broke = r.notRun.find((n) => n.stopped !== null)

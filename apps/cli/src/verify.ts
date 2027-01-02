@@ -113,7 +113,14 @@ export interface Reader {
  * The claude-code runtime, tool-free, as the model port. Every call has a run id of its own. A call that
  * names a file to `read` goes to `reader`'s runtime instead, which can read that directory and nothing else.
  */
-export const runtimeModel = (runtime: Runtime, where: Where, env: Record<string, string>, reader?: Reader): Model => ({
+export const runtimeModel = (
+  runtime: Runtime,
+  where: Where,
+  env: Record<string, string>,
+  reader?: Reader,
+  /** What one call may cost at the most; the evals' feedback asks for less than the $0.50 every other caller keeps. */
+  usd = 0.5,
+): Model => ({
   ask: (q) => {
     let use: { runtime: Runtime; where: Where } = { runtime, where }
     if (q.read !== undefined) {
@@ -138,7 +145,7 @@ export const runtimeModel = (runtime: Runtime, where: Where, env: Record<string,
         outputSchema: q.schema,
         // No `turns`: a schema answer is a forced tool call, and a one-turn cap that ends every call
         // unanswered is the failure to avoid. Bounded by time and money instead.
-        limits: { wallMs: 120_000, usd: 0.5 },
+        limits: { wallMs: 120_000, usd },
         signal: q.signal,
         // A file to read is never repaired: whether the Read was refused is on the receipt, and a repair has none.
         ...(q.misfit === 'end' ? { onMisfit: q.read !== undefined ? ('end' as const) : ('repair' as const) } : {}),

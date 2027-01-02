@@ -4,6 +4,7 @@
  */
 import { type LiveRecord, RULES, caseRight, hashOf, promptHashOf, readLive } from '@lingtai/evals/adopt'
 import type { Item } from '@lingtai/evals/define'
+import type { CaseFeedback, Group } from '@lingtai/evals/feedback'
 import type { JsonSchema } from '@lingtai/verify'
 import { Effect } from 'effect'
 
@@ -32,6 +33,8 @@ export interface CaseRecord {
   expected: unknown
   right: boolean
   runs: RunRecord[]
+  /** Where the feedback on this wrong case was written (#2037); missing in an older result, which reads as none. */
+  feedback?: CaseFeedback | null
 }
 
 export interface NotRun {
@@ -48,6 +51,18 @@ export interface Advice {
   recommend: 'adopt' | 'keep' | 'unknown'
   model: string | null
   /** Null where a call had no price. Not part of `cost`, which is the exam's alone. */
+  costUsd: number | null
+}
+
+/** What the feedback on the wrong ordinary cases came to (ADR 0133 §7, #2037). It decides nothing. */
+export interface RunFeedback {
+  /** Null where fewer than two cases were to be put together, and where putting together failed. */
+  groups: Group[] | null
+  /** The cases whose feedback was not written, and why. */
+  missing: { case: string; why: 'failed' | 'limit' | 'stopped' }[]
+  /** Null where no call was made. */
+  model: string | null
+  /** 0 where no call was made, null where a call had no price. Not part of `cost`. */
   costUsd: number | null
 }
 
@@ -78,6 +93,8 @@ export interface RunResult {
   /** The run it was compared with, or null. */
   against: string | null
   advice: Advice | null
+  /** Null where the exam was interrupted or no ordinary case is wrong; missing in an older result, which reads as null. */
+  feedback?: RunFeedback | null
   rules: typeof RULES
   grader: { kind: string; version: number }
   commit: string

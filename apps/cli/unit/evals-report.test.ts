@@ -3,7 +3,7 @@ import { RULES } from '@lingtai/evals/adopt'
 import { describe, expect, it } from 'vitest'
 
 import { costText, reportOf, secs, usd } from '../src/evals/report.ts'
-import type { CaseRecord, RunRecord, RunResult } from '../src/evals/store.ts'
+import { type CaseRecord, type RunRecord, type RunResult, readResult } from '../src/evals/store.ts'
 
 const run = (over: Partial<RunRecord> = {}): RunRecord => ({
   output: { a: 'e1' },
@@ -466,5 +466,158 @@ describe('the 花费 line of a full run (#2023)', () => {
   it('exports the formats the screen will share', () => {
     expect(usd(0.5)).toBe('$0.5000')
     expect(secs(1.25)).toBe('1.3 秒')
+  })
+})
+
+describe('the feedback on the wrong cases (#2037)', () => {
+  const fb = (feedback: string, cause: 'prompt' | 'model' | 'case' | 'unsure' = 'prompt') => ({
+    reason: '为什么',
+    feedback,
+    cause,
+  })
+  const wrong = (name: string, n: number, feedback?: ReturnType<typeof fb>): CaseRecord => ({
+    ...kase(name, Array.from({ length: n }, wrongRun), false),
+    ...(feedback === undefined ? {} : { feedback }),
+  })
+  const f = (over: Partial<NonNullable<RunResult['feedback']>> = {}): NonNullable<RunResult['feedback']> => ({
+    groups: null,
+    missing: [],
+    model: 'claude-sonnet-5-6',
+    costUsd: 0.04,
+    ...over,
+  })
+  const part = (cases: CaseRecord[], feedback: RunResult['feedback']) => reportOf(result({ cases, feedback }))
+  const GUESS = '这是推测，改完要重考。'
+
+  it('puts the cases together by problem, in the order given, marked as a guess', () => {
+    const text = part(
+      [
+        wrong('align/a', 3, fb('x')),
+        wrong('align/b', 3, fb('x')),
+        wrong('align/c', 2, fb('x')),
+        wrong('space/d', 3, fb('y', 'case')),
+      ],
+      f({
+        groups: [
+          {
+            ...fb('没说有两个同名按钮时怎么选。\n建议加一句"按描述里的区域选"'),
+            cases: ['align/a', 'align/b', 'align/c'],
+          },
+          { ...fb('标准答案可能写错了，先核对答案', 'case'), cases: ['space/d'] },
+        ],
+      }),
+    )
+    expect(text).toContain(
+      `### 反馈归纳\n\n${GUESS}\n\n1. 提示词 · 3 道题，错 8 遍：没说有两个同名按钮时怎么选。 建议加一句"按描述里的区域选"。题：\`align/a\`、\`align/b\`、\`align/c\`\n2. 题目 · 1 道题，错 3 遍：标准答案可能写错了，先核对答案。题：\`space/d\``,
+    )
+    // After the table of the wrong cases, before the prompt.
+    expect(text.indexOf('## 做错的题')).toBeLessThan(text.indexOf('### 反馈归纳'))
+    expect(text.indexOf('### 反馈归纳')).toBeLessThan(text.indexOf('## 提示词'))
+  })
+
+  it('shows one case as it is, with no grouping', () => {
+    const text = part([wrong('align/a', 3, fb('改一句', 'model'))], f())
+    expect(text).toContain(`### 反馈\n\n${GUESS}\n\n1. 模型 · 1 道题，错 3 遍：改一句。题：\`align/a\``)
+    expect(text).not.toContain('没归纳成')
+  })
+
+  it('lists two or more that were not put together, one line each', () => {
+    const text = part([wrong('align/a', 3, fb('甲', 'unsure')), wrong('align/b', 1, fb('乙'))], f())
+    expect(text).toContain(
+      `### 反馈\n\n${GUESS}\n\n没归纳成，逐题列出：\n\n1. 说不准 · 1 道题，错 3 遍：甲。题：\`align/a\`\n2. 提示词 · 1 道题，错 1 遍：乙。题：\`align/b\``,
+    )
+  })
+
+  it('counts the cases that are missing, and says why, last', () => {
+    const text = part(
+      [wrong('align/a', 3, fb('甲')), wrong('align/b', 3), wrong('align/c', 3), wrong('align/d', 3)],
+      f({
+        missing: [
+          { case: 'align/b', why: 'failed' },
+          { case: 'align/c', why: 'limit' },
+          { case: 'align/d', why: 'stopped' },
+        ],
+      }),
+    )
+    expect(text).toContain('没写成的：3 道，没答成 1 道，到了上限 1 道，被打断 1 道')
+    expect(text).toContain('甲')
+  })
+
+  it('has the heading and the last line alone where all are missing', () => {
+    const text = part(
+      [wrong('align/a', 3)],
+      f({ missing: [{ case: 'align/a', why: 'failed' }], model: null, costUsd: 0 }),
+    )
+    expect(text).toContain('### 反馈\n\n没写成的：1 道，没答成 1 道')
+    expect(text).not.toContain(GUESS)
+  })
+
+  it('has nothing where feedback is null, or the field is missing from an older result', () => {
+    const cases = [wrong('align/a', 3)]
+    expect(part(cases, null)).not.toContain('反馈')
+    const older = result({ cases })
+    delete (older as Partial<RunResult>).feedback
+    expect(reportOf(older)).not.toContain('反馈')
+  })
+
+  it('never names a held-out case', () => {
+    const held = { ...wrong('align/zz-held', 3, fb('SECRET')), heldOut: true }
+    const text = reportOf(
+      result({
+        kind: 'full',
+        cases: [wrong('align/a', 3, fb('甲')), held],
+        feedback: f({ groups: [{ ...fb('甲'), cases: ['align/a', 'align/zz-held'] }] }),
+      }),
+    )
+    expect(text).not.toMatch(/zz-held|SECRET/)
+  })
+
+  describe('the 花费 line names each thing that was asked', () => {
+    const tail = '；没有价格的调用 0 个（各按 $0.10 算进上限，不在这个数里）'
+    const advice = (costUsd: number | null) => ({ reason: 'r', recommend: 'keep' as const, model: 'm', costUsd })
+    const base = (over: Partial<RunResult>) =>
+      result({ kind: 'full', cost: { pricedUsd: 0.04912745, unpricedCalls: 0, waitedSeconds: 3 }, ...over })
+
+    it('has the total over the exam, the summary and the feedback', () => {
+      expect(costText(base({ advice: advice(0.00539), feedback: f({ costUsd: 0.0123 }) }))).toBe(
+        `花费：一共 $0.0668（考试 $0.0491，总结 $0.0054，反馈 $0.0123）${tail}`,
+      )
+    })
+
+    it('has the total over the exam and the feedback on a part', () => {
+      expect(costText(base({ kind: 'part', feedback: f({ costUsd: 0.0123 }) }))).toBe(
+        `花费：一共 $0.0614（考试 $0.0491，反馈 $0.0123）${tail}`,
+      )
+    })
+
+    it('has no total where the feedback or the summary has no price', () => {
+      expect(costText(base({ advice: advice(0.00539), feedback: f({ costUsd: null }) }))).toBe(
+        `花费：考试 $0.0491，总结 $0.0054，反馈的价格不知道${tail}`,
+      )
+      expect(costText(base({ advice: advice(null), feedback: f({ costUsd: 0.01 }) }))).toBe(
+        `花费：考试 $0.0491，总结的价格不知道，反馈 $0.0100${tail}`,
+      )
+    })
+
+    it('is as before where no feedback call was made', () => {
+      expect(costText(base({ feedback: f({ model: null, costUsd: 0 }) }))).toBe(`花费：$0.0491${tail}`)
+      expect(costText(base({ advice: advice(0.00539), feedback: null }))).toBe(
+        `花费：一共 $0.0545（考试 $0.0491，总结 $0.0054）${tail}`,
+      )
+    })
+  })
+})
+
+describe('a saved result from before the feedback (#2037)', () => {
+  it('is read with both fields missing, and reported as it was', () => {
+    const older = result()
+    delete (older as Partial<RunResult>).feedback
+    const read = readResult(JSON.stringify(older))
+    expect('result' in read).toBe(true)
+    const r = 'result' in read ? read.result : older
+    expect(r.feedback).toBeUndefined()
+    expect(r.cases.every((c) => c.feedback === undefined)).toBe(true)
+    expect(reportOf(r)).toBe(reportOf(older))
+    expect(reportOf(r)).not.toContain('### 反馈')
   })
 })
