@@ -126,6 +126,10 @@ interface Setup {
   summary?: (n: number) => ModelAnswer
   /** The summary's model cannot be started. */
   noSummaryModel?: boolean
+  /** What the feedback agent answers to its nth call (from 1); absent, a usable answer for the case, or for the groups. */
+  feedback?: (n: number, q: SummaryAsk) => ModelAnswer | undefined
+  /** The feedback's model cannot be started. */
+  noFeedbackModel?: boolean
 }
 
 /** What the summary agent was asked. */
@@ -144,6 +148,9 @@ function setup(o: Setup = {}) {
   const files = new Map<string, string>()
   const asked: Ask[] = []
   const summaryAsked: SummaryAsk[] = []
+  const feedbackAsked: SummaryAsk[] = []
+  /** Who was asked, in order: `summary` or `feedback`. */
+  const order: string[] = []
   const counts = new Map<string, number>()
   const launched = { n: 0 }
   const s = { cwds: [] as string[], commits: [] as { evalName: string; subject: string }[] }
@@ -223,6 +230,7 @@ function setup(o: Setup = {}) {
           ? Effect.fail({ message: 'cannot start the summary' })
           : Effect.succeed<Model>({
               ask: (q) => {
+                order.push('summary')
                 summaryAsked.push({
                   prompt: q.prompt,
                   schema: q.schema,
@@ -234,9 +242,43 @@ function setup(o: Setup = {}) {
                 return Effect.succeed(r)
               },
             }),
+      makeFeedbackModel: () =>
+        o.noFeedbackModel === true
+          ? Effect.fail({ message: 'cannot start the feedback' })
+          : Effect.succeed<Model>({
+              ask: (q) => {
+                order.push('feedback')
+                const asked: SummaryAsk = {
+                  prompt: q.prompt,
+                  schema: q.schema,
+                  model: q.model,
+                  callId: q.callId,
+                  ...(q.misfit === undefined ? {} : { misfit: q.misfit }),
+                }
+                feedbackAsked.push(asked)
+                const groups = JSON.stringify(q.schema).includes('"groups"')
+                const names = [...q.prompt.matchAll(/"case": "([^"]+)"/g)].map((m) => m[1]!)
+                const usable = groups
+                  ? { groups: [{ reason: 'r', feedback: 'f', cause: 'prompt', cases: names }] }
+                  : { reason: 'r', feedback: 'f', cause: 'prompt' }
+                return Effect.succeed(o.feedback?.(feedbackAsked.length, asked) ?? ok(usable, 0.01))
+              },
+            }),
     },
   }
-  return { d, out, files, asked, summaryAsked, launched, controller, cwds: s.cwds, commits: s.commits }
+  return {
+    d,
+    out,
+    files,
+    asked,
+    summaryAsked,
+    feedbackAsked,
+    order,
+    launched,
+    controller,
+    cwds: s.cwds,
+    commits: s.commits,
+  }
 }
 
 const main = (args: string[], d: EvalsDeps) => Effect.runPromise(evalsMain(args, d))
@@ -1784,5 +1826,305 @@ describe('a paid run shows that it is working (#2025)', () => {
     spin.clear()
     secondPress({ clear: wrapped.clearActive, exit: (c) => void calls.push(`exit ${c}`) })
     expect(calls.slice(4)).toEqual(['start', 'clear', 'exit 130'])
+  })
+})
+
+describe('a paid run says why each wrong case went wrong (#2037)', () => {
+  const REPO = '/e/layout/results/2026-12-29-0905'
+  const jsonOf = (files: Map<string, string>): RunResult => JSON.parse(files.get(`${REPO}.json`)!) as RunResult
+  const wrongAll = () => ok('no')
+  const two = [caseOf('align', 'a'), caseOf('align', 'b')]
+  const three = [caseOf('align', 'a'), caseOf('align', 'b'), caseOf('space', 'c')]
+  const many = Array.from({ length: 12 }, (_, k) => caseOf('align', `c${String(k).padStart(2, '0')}`))
+
+  it('asks each wrong case, then puts them together, after the summary, and saves both fields', async () => {
+    const s = setup({ cases: three, model: wrongAll })
+    expect(await main(['layout', '--full'], s.d)).toBe(0)
+    expect(s.order).toEqual(['summary', 'feedback', 'feedback', 'feedback', 'feedback'])
+    const r = jsonOf(s.files)
+    expect(r.cases.map((c) => c.feedback)).toEqual(Array(3).fill({ reason: 'r', feedback: 'f', cause: 'prompt' }))
+    expect(r.feedback).toEqual({
+      groups: [{ reason: 'r', feedback: 'f', cause: 'prompt', cases: ['align/a', 'align/b', 'space/c'] }],
+      missing: [],
+      model: 'claude-sonnet-5-6',
+      costUsd: 0.04,
+    })
+    // The first wrong run's whole prompt is in the question, and the call ids and records are its own.
+    expect(s.feedbackAsked[0]!.prompt).toContain('P align/a')
+    expect(s.feedbackAsked.map((a) => a.callId)).toEqual([
+      'evals-layout-2026-12-29-0905-feedback-1-1',
+      'evals-layout-2026-12-29-0905-feedback-2-1',
+      'evals-layout-2026-12-29-0905-feedback-3-1',
+      'evals-layout-2026-12-29-0905-feedback-groups-1',
+    ])
+    expect(s.feedbackAsked[0]).toMatchObject({ model: 'claude-sonnet-5-6', misfit: 'end' })
+    expect(s.files.has(`${RUN}/feedback-1-1.json`)).toBe(true)
+    expect(s.files.has(`${RUN}/feedback-groups-1.json`)).toBe(true)
+    const report = s.files.get(`${REPO}.md`)!
+    expect(report).toContain('### 反馈归纳')
+    expect(report).toContain('1. 提示词 · 3 道题，错 9 遍：f。题：`align/a`、`align/b`、`space/c`')
+    expect(s.out).toContain('- 反馈：3 道错题归纳成 1 个问题，见报告')
+    // The feedback's spending is its own: the exam's cost is the exam's alone.
+    expect(r.cost.pricedUsd).toBeCloseTo(0.09)
+    expect(report).toContain('反馈 $0.0400')
+  })
+
+  it('asks a part run the same way, with no summary', async () => {
+    const s = setup({ cases: two, model: wrongAll })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(s.order).toEqual(['feedback', 'feedback', 'feedback'])
+    expect(resultOf(s.files).feedback?.groups).toHaveLength(1)
+    expect(s.out.join('\n')).toContain('- 反馈：2 道错题归纳成 1 个问题，见报告')
+  })
+
+  it('asks no second question for one wrong case, and shows its feedback as it is', async () => {
+    const s = setup({ cases: two, model: (a) => ok(a.id === 'align/a' ? 'no' : 'yes') })
+    await main(['layout'], s.d)
+    expect(s.feedbackAsked).toHaveLength(1)
+    expect(resultOf(s.files).feedback).toMatchObject({ groups: null, missing: [] })
+    expect(s.files.get(`${RUN}/report.md`)).toContain('### 反馈\n')
+    expect(s.files.get(`${RUN}/report.md`)).toContain('1. 提示词 · 1 道题，错 3 遍：f。题：`align/a`')
+    expect(s.out).toContain('- 反馈：1 道错题写了反馈，见报告')
+  })
+
+  it('asks nothing where every ordinary case is right, and says nothing of feedback', async () => {
+    const s = setup({ cases: two })
+    await main(['layout', '--full'], s.d)
+    expect(s.feedbackAsked).toHaveLength(0)
+    expect(jsonOf(s.files).feedback).toBeNull()
+    expect(s.files.get(`${REPO}.md`)).not.toContain('反馈')
+    expect(s.out.filter((l) => l.startsWith('- 反馈'))).toEqual([])
+    expect(s.out.join('\n')).not.toContain('正在写反馈')
+  })
+
+  it('asks nothing where only a held-out case is wrong', async () => {
+    const cases = [caseOf('align', 'a'), caseOf('align', 'zz-held', { heldOut: true })]
+    const s = setup({ cases, model: (a) => ok(a.id === 'align/zz-held' ? 'no' : 'yes') })
+    await main(['layout', '--full'], s.d)
+    expect(s.feedbackAsked).toHaveLength(0)
+    expect(jsonOf(s.files).feedback).toBeNull()
+  })
+
+  it('never shows a held-out case, its page or its expected result to the feedback, nor in what is new', async () => {
+    const cases = [
+      caseOf('align', 'a'),
+      caseOf('align', 'zz-held', { heldOut: true, expected: 'SECRET-EXPECTED' }),
+      caseOf('align', 'b'),
+    ]
+    const s = setup({ cases, model: wrongAll })
+    await main(['layout', '--full'], s.d)
+    expect(s.feedbackAsked.length).toBeGreaterThan(0)
+    for (const a of s.feedbackAsked) expect(a.prompt).not.toMatch(/zz-held|SECRET-EXPECTED/)
+    const r = jsonOf(s.files)
+    expect(JSON.stringify(r.feedback)).not.toMatch(/zz-held|SECRET-EXPECTED/)
+    expect(r.cases.find((c) => c.heldOut)?.feedback).toBeUndefined()
+    const fresh = [...s.files].filter(([p]) => p.includes('/feedback-')).map(([, t]) => t)
+    expect(fresh.length).toBeGreaterThan(0)
+    for (const t of fresh) expect(t).not.toMatch(/zz-held|SECRET-EXPECTED/)
+    const report = s.files.get(`${REPO}.md`)!
+    const section = report.slice(report.indexOf('### 反馈'), report.indexOf('## 提示词'))
+    expect(section).not.toMatch(/zz-held|SECRET-EXPECTED/)
+  })
+
+  it('asks nothing of an exam that was interrupted', async () => {
+    const c = new AbortController()
+    c.abort()
+    const s = setup({ cases: two, model: wrongAll, signal: c.signal })
+    expect(await main(['layout'], s.d)).toBe(1)
+    expect(s.feedbackAsked).toHaveLength(0)
+    expect(resultOf(s.files).feedback).toBeNull()
+  })
+
+  it('asks about 10 cases at the most, and the others are past the limit', async () => {
+    const s = setup({ cases: many, model: wrongAll })
+    await main(['layout'], s.d)
+    expect(s.feedbackAsked).toHaveLength(11)
+    const f = resultOf(s.files).feedback!
+    expect(f.missing).toEqual([
+      { case: 'align/c10', why: 'limit' },
+      { case: 'align/c11', why: 'limit' },
+    ])
+    expect(s.out.join('\n')).toContain('- 反馈：10 道错题归纳成 1 个问题，见报告；另有 2 道没写成')
+    expect(s.files.get(`${RUN}/report.md`)).toContain('没写成的：2 道，到了上限 2 道')
+  })
+
+  it('makes no call that could go over $0.50, and says limit for the cases it did not ask', async () => {
+    const four = ['a', 'b', 'c', 'd'].map((n) => caseOf('align', n))
+    const s = setup({
+      cases: four,
+      model: wrongAll,
+      feedback: (n, q) =>
+        q.callId.includes('groups') ? undefined : ok({ reason: 'r', feedback: 'f', cause: 'model' }, 0.2),
+    })
+    await main(['layout'], s.d)
+    const f = resultOf(s.files).feedback!
+    // 0.2 spent, then 0.4: a third case would be 0.4 + 0.1 + 0.1 kept for putting together, over 0.5. The groups
+    // are asked with the $0.10 that was kept, and what they really cost (0.01) is what counts.
+    expect(s.feedbackAsked.map((a) => a.callId.slice(-3))).toEqual(['1-1', '2-1', 's-1'])
+    expect(f.missing.map((m) => m.why)).toEqual(['limit', 'limit'])
+    expect(f.costUsd).toBeCloseTo(0.41)
+  })
+
+  it('says failed, not limit, for a case whose first call failed and whose retry the money no longer allows', async () => {
+    const four = ['a', 'b', 'c', 'd'].map((n) => caseOf('align', n))
+    const s = setup({
+      cases: four,
+      model: wrongAll,
+      feedback: (n, q) =>
+        q.callId.includes('groups')
+          ? undefined
+          : n === 4
+            ? bad('error: boom', 0.1)
+            : ok({ reason: 'r', feedback: 'f', cause: 'model' }, 0.1),
+    })
+    await main(['layout'], s.d)
+    expect(s.feedbackAsked.map((a) => a.callId.slice(-3)).slice(0, 4)).toEqual(['1-1', '2-1', '3-1', '4-1'])
+    expect(s.files.has(`${RUN}/feedback-4-1.json`)).toBe(true)
+    expect(s.files.has(`${RUN}/feedback-4-2.json`)).toBe(false)
+    expect(resultOf(s.files).feedback?.missing).toEqual([{ case: 'align/d', why: 'failed' }])
+  })
+
+  it('makes no new call five minutes after the first', async () => {
+    let t = 0
+    const s = setup({
+      cases: three,
+      model: wrongAll,
+      now: () => new Date(Date.parse('2026-12-29T09:05:00Z') + t),
+      feedback: () => {
+        t += 6 * 60_000
+        return undefined
+      },
+    })
+    await main(['layout'], s.d)
+    expect(s.feedbackAsked).toHaveLength(1)
+    expect(resultOf(s.files).feedback?.missing).toEqual([
+      { case: 'align/b', why: 'limit' },
+      { case: 'space/c', why: 'limit' },
+    ])
+  })
+
+  it('does not try again a call that ended at its own money limit', async () => {
+    const s = setup({
+      cases: two,
+      model: wrongAll,
+      feedback: (n) => (n === 1 ? bad('out-of-usd: 0.10', 0.11) : undefined),
+    })
+    await main(['layout'], s.d)
+    expect(s.feedbackAsked.map((a) => a.callId)).toEqual([
+      'evals-layout-2026-12-29-0905-feedback-1-1',
+      'evals-layout-2026-12-29-0905-feedback-2-1',
+    ])
+    expect(resultOf(s.files).feedback?.missing).toEqual([{ case: 'align/a', why: 'failed' }])
+  })
+
+  it('tries a failed call once more, and an unusable answer once more, and not a third time', async () => {
+    const failed = setup({
+      cases: [caseOf('align', 'a')],
+      model: wrongAll,
+      feedback: (n) => (n === 1 ? bad('error: x') : undefined),
+    })
+    await main(['layout'], failed.d)
+    expect(failed.feedbackAsked.map((a) => a.callId.slice(-3))).toEqual(['1-1', '1-2'])
+    expect(resultOf(failed.files).cases[0]!.feedback).toMatchObject({ cause: 'prompt' })
+    expect(failed.files.has(`${RUN}/feedback-1-2.json`)).toBe(true)
+
+    const unusable = setup({
+      cases: [caseOf('align', 'a')],
+      model: wrongAll,
+      feedback: (n) => (n === 1 ? ok({ reason: 'r', feedback: ' ', cause: 'prompt' }) : undefined),
+    })
+    await main(['layout'], unusable.d)
+    expect(unusable.feedbackAsked).toHaveLength(2)
+    expect(resultOf(unusable.files).feedback?.missing).toEqual([])
+
+    const never = setup({ cases: [caseOf('align', 'a')], model: wrongAll, feedback: () => bad('error: x') })
+    await main(['layout'], never.d)
+    expect(never.feedbackAsked).toHaveLength(2)
+    expect(resultOf(never.files).feedback?.missing).toEqual([{ case: 'align/a', why: 'failed' }])
+    expect(never.files.get(`${RUN}/report.md`)).toContain('没写成的：1 道，没答成 1 道')
+    expect(never.out).toContain('- 反馈：1 道错题都没写成，见报告')
+  })
+
+  it('leaves the cases as they were where the groups cannot be read, and tries that once more', async () => {
+    const s = setup({
+      cases: two,
+      model: wrongAll,
+      feedback: (n, q) =>
+        q.callId.includes('groups')
+          ? ok({ groups: [{ reason: 'r', feedback: 'f', cause: 'prompt', cases: ['align/a'] }] })
+          : undefined,
+    })
+    await main(['layout'], s.d)
+    expect(s.feedbackAsked.filter((a) => a.callId.includes('groups'))).toHaveLength(2)
+    const f = resultOf(s.files).feedback!
+    expect(f.groups).toBeNull()
+    expect(s.files.get(`${RUN}/report.md`)).toContain('没归纳成，逐题列出：')
+    expect(s.out).toContain('- 反馈：2 道错题写了反馈，见报告')
+  })
+
+  it('asks no further once Ctrl+C has come: what is written is kept, and the rest is stopped', async () => {
+    const controller = new AbortController()
+    const s = setup({
+      cases: three,
+      model: wrongAll,
+      signal: controller.signal,
+      feedback: (n) => {
+        if (n === 1) controller.abort()
+        return undefined
+      },
+    })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(s.feedbackAsked).toHaveLength(1)
+    const r = resultOf(s.files)
+    expect(r.ended).toBe('finished')
+    expect(r.cases[0]!.feedback).toBeDefined()
+    expect(r.feedback?.missing).toEqual([
+      { case: 'align/b', why: 'stopped' },
+      { case: 'space/c', why: 'stopped' },
+    ])
+    expect(s.files.get(`${RUN}/report.md`)).toContain('被打断 2 道')
+  })
+
+  it('writes every case of the 10 as failed, and spends nothing, where the model cannot be started', async () => {
+    const s = setup({ cases: two, model: wrongAll, noFeedbackModel: true })
+    expect(await main(['layout'], s.d)).toBe(0)
+    expect(s.feedbackAsked).toHaveLength(0)
+    expect(resultOf(s.files).feedback).toEqual({
+      groups: null,
+      missing: [
+        { case: 'align/a', why: 'failed' },
+        { case: 'align/b', why: 'failed' },
+      ],
+      model: null,
+      costUsd: 0,
+    })
+  })
+
+  it('changes no grade, cost, advice or exit code, whether the feedback works or fails', async () => {
+    const run = async (o: Partial<Setup>) => {
+      const s = setup({ cases: three, model: wrongAll, ...o })
+      const code = await main(['layout', '--full'], s.d)
+      const r = jsonOf(s.files)
+      return {
+        code,
+        right: r.cases.map((c) => c.right),
+        cost: { pricedUsd: r.cost.pricedUsd, unpricedCalls: r.cost.unpricedCalls },
+        advice: r.advice,
+        ended: r.ended,
+      }
+    }
+    const works = await run({})
+    expect(await run({ feedback: () => bad('error: x') })).toEqual(works)
+    expect(await run({ noFeedbackModel: true })).toEqual(works)
+  })
+
+  it('keeps a feedback record that could not be written in recordsLost', async () => {
+    const s = setup({
+      cases: [caseOf('align', 'a')],
+      model: wrongAll,
+      writeFails: (p) => (p.endsWith('feedback-1-1.json') ? 'ENOSPC' : null),
+    })
+    await main(['layout'], s.d)
+    expect(resultOf(s.files).recordsLost).toEqual([expect.stringContaining('feedback-1-1.json')])
   })
 })

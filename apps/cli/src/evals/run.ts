@@ -43,6 +43,7 @@ import { type Spinner, oraSpinner } from '../steps.ts'
 import { runtimeModel } from '../verify.ts'
 import {
   CAP_USD,
+  FEEDBACK_ASIDE_USD,
   STOPPED,
   SUMMARY_ASIDE_USD,
   type RunState,
@@ -52,6 +53,7 @@ import {
   stop,
 } from './ask.ts'
 import { type Case, type Read, readCases } from './cases.ts'
+import { type WrongCase, feedbackOf } from './feedback.ts'
 import {
   type CasesFacts,
   type InUseFacts,
@@ -306,6 +308,8 @@ export interface RealDeps {
   makeModel: () => Effect.Effect<Model, { message: string }, Scope.Scope>
   /** The summary's own port (#2016), with a launch of its own; absent, the summary cannot be started. */
   makeSummaryModel?: () => Effect.Effect<Model, { message: string }, Scope.Scope>
+  /** The feedback's own port (#2037), with a launch and a $0.10 limit for a call of its own; absent, it cannot be started. */
+  makeFeedbackModel?: () => Effect.Effect<Model, { message: string }, Scope.Scope>
 }
 
 /** One flag of the command: the usage text and the check of the arguments are both made from these rows. */
@@ -1295,6 +1299,7 @@ function realRun(
       runsPerCase: RULES.runsPerCase,
       capUsd: CAP_USD,
       asideUsd: SUMMARY_ASIDE_USD,
+      feedbackUsd: FEEDBACK_ASIDE_USD,
       summaryModel: SUMMARY_MODEL,
       was,
     })) {
@@ -1313,8 +1318,11 @@ function realRun(
         // A record is never half-kept: a Ctrl+C that lands during the write neither loses it nor skips the report.
         Effect.uninterruptible,
       )
-    // A full run keeps $1 back for its summary before the first case is asked.
-    const ledger = newLedger(full ? CAP_USD - SUMMARY_ASIDE_USD : CAP_USD)
+    // A full run keeps $1 back for its summary, and every run $0.50 for its feedback, before the first case is asked.
+    const ledger = newLedger(
+      CAP_USD - (full ? SUMMARY_ASIDE_USD : 0) - FEEDBACK_ASIDE_USD,
+      full ? 'summary-and-feedback' : 'feedback',
+    )
     // The first Ctrl+C ends the run as interrupted, and it is saved; a second kills the process (see the bottom).
     const onCtrlC = () => stop(ledger, { by: 'ctrl-c', why: 'Ctrl+C', caseName: null, kind: null })
     if (deps.signal.aborted) onCtrlC()
@@ -1329,9 +1337,11 @@ function realRun(
         const runs: RunRecord[] = []
         /** The first prompt this case sent: its hash is the case's `promptHash` (ADR 0133 §9). */
         let sent: string | null = null
+        /** The prompt of the first wrong run, for the feedback; never kept for a held-out case. */
+        let firstWrong: { prompt: string; n: number } | null = null
         for (let n = 1; n <= RULES.runsPerCase + RULES.confirmRuns; n++) {
           if (n === confirm && !needsConfirming(runs.map((r) => r.right))) break
-          if (ledger.halt !== null) return { done: null }
+          if (ledger.halt !== null) return { done: null, firstWrong: null }
           // A held-out case is in no path, stamp or text that is shared: its case hash stands in for its name.
           const hash = hashes.get(c.name)!
           const dir = c.heldOut ? join(runDir, 'heldOut', hash, String(n)) : join(runDir, c.scenario, c.case, String(n))
@@ -1356,7 +1366,7 @@ function realRun(
               ? `evals-${loaded.name}-${run}-heldOut-${hash}-${n}`
               : `evals-${loaded.name}-${run}-${c.scenario}-${c.case}-${n}`,
           )
-          if ('stopped' in r) return { done: null }
+          if ('stopped' in r) return { done: null, firstWrong: null }
           if ('fault' in r) {
             const kind = stoppedOf(r.fault)
             deps.out(c.heldOut ? `故障（${r.fault.kind}）${labelOf(c)}` : lineOf(loaded, r))
@@ -1369,15 +1379,18 @@ function realRun(
               caseName: c.name,
               kind,
             })
-            return { done: null }
+            return { done: null, firstWrong: null }
           }
           if (n === 1) sent = state.prompt
           yield* write(join(dir, 'grade.json'), `${JSON.stringify(r.items, null, 2)}\n`)
+          const right = r.right && !state.firstFailed
+          if (!right && firstWrong === null && !c.heldOut && state.prompt !== null)
+            firstWrong = { prompt: state.prompt, n }
           runs.push({
             output: r.output,
             secondCall: r.recovered === null ? null : { recovered: r.recovered },
             items: r.items,
-            right: r.right && !state.firstFailed,
+            right,
             costUsd: state.costUsd,
             seconds: state.ms / 1000,
           })
@@ -1397,7 +1410,7 @@ function realRun(
             finishedLine(finished, cases.length, c.heldOut ? { heldOut: true, name: '', runs: [] } : { ...record }),
           )
           progress.set(examMoving(finished, cases.length))
-          return { done: record }
+          return { done: record, firstWrong }
         })
       })
 
@@ -1467,12 +1480,54 @@ function realRun(
           progress,
         })
       : null
+    // The feedback is asked after the summary, and changes no grade, comparison, advice or exit code (#2037). A
+    // held-out case never reaches it: `firstWrong` is null for one, and it is filtered again here.
+    const wrongCases: WrongCase[] = draft.cases.flatMap((c, k): WrongCase[] => {
+      const first = ended.flatMap((e) => (e.done === null ? [] : [e]))[k]?.firstWrong ?? null
+      if (c.heldOut || c.right || first === null) return []
+      const run = c.runs[first.n - 1]!
+      return [
+        {
+          name: c.name,
+          prompt: first.prompt,
+          answerForm: loaded.ev.prompt.answerForm,
+          output: run.output,
+          expected: c.expected,
+          items: run.items,
+          runsWrong: c.runs.filter((x) => !x.right).length,
+          runs: c.runs.length,
+        },
+      ]
+    })
+    const asked =
+      draft.ended === 'finished' && wrongCases.length > 0
+        ? yield* feedbackOf({
+            cases: wrongCases,
+            make: real.makeFeedbackModel?.(),
+            itemName: (id) => loaded.grader.items[id]?.short ?? id,
+            scrub,
+            write,
+            runDir,
+            callPrefix: `evals-${loaded.name}-${run}-feedback`,
+            now: real.now,
+            signal: deps.signal,
+            progress,
+          })
+        : null
     const result = sealed(
       {
         ...draft,
+        cases:
+          asked === null
+            ? draft.cases
+            : draft.cases.map((c) => {
+                const fb = asked.byCase.get(c.name)
+                return fb === undefined ? c : { ...c, feedback: fb }
+              }),
         against: compared.tag === 'compared' ? compared.comparison.against : null,
         advice,
-        // The summary's own records are written after `draft` copied the list: read it again.
+        feedback: asked?.feedback ?? null,
+        // The summary's and the feedback's own records are written after `draft` copied the list: read it again.
         recordsLost: [...recordsLost],
       },
       scrub,
@@ -1616,19 +1671,14 @@ export const examRuntime = () => createRuntime('claude-code', { tools: 'none' })
  * system prompt. Without them Claude Code's own prompt and tools are 14,000 tokens beside about 400 of ours, and a
  * trial's first call cost $0.058 against $0.037 for the exam.
  */
-export const summaryRuntime = (binary?: string) =>
+export const summaryRuntime = (
+  binary?: string,
+  system = 'You write the reason at the top of an eval report, from the facts you are given, in the form you are asked for.',
+) =>
   createClaudeCodeRuntime({
     ...(binary === undefined ? {} : { binary }),
     permissionMode: 'default',
-    extraArgs: [
-      '--setting-sources',
-      'project,local',
-      '--strict-mcp-config',
-      '--tools',
-      '',
-      '--system-prompt',
-      'You write the reason at the top of an eval report, from the facts you are given, in the form you are asked for.',
-    ],
+    extraArgs: ['--setting-sources', 'project,local', '--strict-mcp-config', '--tools', '', '--system-prompt', system],
   })
 
 /** Where the summary differs in its environment: no prompt caching, which a one-off call cannot use. */
@@ -1637,6 +1687,7 @@ export const SUMMARY_ENV = { DISABLE_PROMPT_CACHING: '1' }
 const startedModel = (
   make: () => Runtime,
   env: Record<string, string>,
+  usd?: number,
 ): Effect.Effect<Model, { message: string }, Scope.Scope> =>
   Effect.gen(function* () {
     const fail = (e: unknown) => ({ message: `cannot start the model: ${e instanceof Error ? e.message : String(e)}` })
@@ -1648,7 +1699,7 @@ const startedModel = (
         Effect.ignore,
       ),
     )
-    return runtimeModel(runtime, where, runnableEnv(env))
+    return runtimeModel(runtime, where, runnableEnv(env), undefined, usd)
   })
 
 /** The claude-code runtime, tool-free, as the eval's model port: what `verify run` builds (`verify.ts`). */
@@ -1656,6 +1707,21 @@ export const realModel = () => startedModel(examRuntime, {})
 
 /** The summary's model port, with its own launch. */
 export const realSummaryModel = () => startedModel(() => summaryRuntime(), SUMMARY_ENV)
+
+/** What the feedback's one call may cost at the most (#2037): $0.10, where the exam's is $0.50. */
+export const FEEDBACK_CALL_LIMIT_USD = 0.1
+
+/** The feedback's port: the summary's flags and environment, a system prompt that fits these questions, $0.10 a call. */
+export const realFeedbackModel = () =>
+  startedModel(
+    () =>
+      summaryRuntime(
+        undefined,
+        'You say why a prompt failed on a case and what to change, from the facts you are given, in the form you are asked for.',
+      ),
+    SUMMARY_ENV,
+    FEEDBACK_CALL_LIMIT_USD,
+  )
 
 /** The files a real run writes, as Effects. */
 export const nodeFs: RealDeps['fs'] = {
@@ -1920,6 +1986,7 @@ if (import.meta.main) {
       fs: nodeFs,
       makeModel: realModel,
       makeSummaryModel: realSummaryModel,
+      makeFeedbackModel: realFeedbackModel,
     },
   })
   const exit = await Effect.runPromiseExit(main)

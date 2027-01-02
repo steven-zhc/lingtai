@@ -76,14 +76,16 @@ A paid run (`pnpm evals layout/align`, `pnpm evals layout --full`) writes to the
 
 **At the start,** a title line, `全部的题` (all the cases) or `一部分的题` (a part of them), then seven lines that
 begin `- `: `模型` (model), `提示词` (prompt), `评分` (grader), `提交` (commit), `题` (cases), `上限` (cap) and
-`在用的` (the version in use). A full run's cap line says how much of it is kept for the summary. A part run's says
+`在用的` (the version in use). A full run's cap line says how much of it is kept for the summary and for the feedback
+(`$1 留给总结（model），$0.5 留给反馈`). A part run's keeps `$0.5` for the feedback and says
 `不做总结` (no summary), because a part run writes none and so pays for none.
 
 **While it runs,** each wait begins with a plain line:
 
 - `先免费检查 24 道题，不调用模型` (first a free check of 24 cases, no model called);
 - `正在考：共 24 道题` (examining: 24 cases in all);
-- `正在写总结（model）` (writing the summary), on a full run only.
+- `正在写总结（model）` (writing the summary), on a full run only;
+- `正在写反馈（model）` (writing the feedback), where a wrong ordinary case is asked about.
 
 On a terminal that shows colour, outside CI, a moving line is drawn over the plain one: `正在考：考完 3 / 24 道`
 (examining: 3 of 24 done). A pipe, a terminal without colour, or CI gets the plain lines only.
@@ -101,20 +103,24 @@ describe an order, because cases are asked in the order of their names.
 - `留到最后的题：考完 X 道，做错 Y 道` (held-out cases: X done, Y wrong): this is where you learn how many
   held-out cases were wrong, and not which;
 - the comparison with the version in use;
+- `反馈：…` (feedback): one line of counts, where the run was finished and an ordinary case was wrong:
+  `n 道错题归纳成 g 个问题，见报告` (n cases put together into g problems), `n 道错题写了反馈，见报告` where one, or not
+  put together, with `；另有 m 道没写成` (m could not be written) added, or `m 道错题都没写成` where none was. It has
+  counts and never the model's words;
 - `花费` (cost) and the two times, below;
 - where the run did not finish, `没有考完` (not finished) and why;
 - on a finished full run saved in the repository, `要采用` (to adopt) with the command.
 
 A line that the write to the repository failed may follow the path.
 
-**The cost** is the exam's price alone on a part run. On a full run where the summary was priced it is
-`一共 $t（考试 $x，总结 $y）` (in all $t: exam $x, summary $y); where the summary's price is not known, `考试 $x，总结的价格不知道`
-(exam $x, the summary's price unknown). `已知的` (known) comes first when some calls had no price. The line always
+**The cost** on a part run is the exam's price, with the feedback's where it was written (`考试 $x，反馈 $z`, in all $t). On a full run where the summary was priced it is
+`一共 $t（考试 $x，总结 $y，反馈 $z）` (in all $t: exam $x, summary $y, feedback $z; a part has no summary); where the summary's or
+the feedback's price is not known, there is no total: `考试 $x，总结 $y，反馈的价格不知道`. `已知的` (known) comes first when some calls had no price. The line always
 ends with the count of calls with no price: each counts $0.10 toward the cap and is not in the number. The summary is
-never added into the exam's cost, so that two runs compare without it.
+never added into the exam's cost, nor is the feedback, so that two runs compare without them.
 
 **The times** on the screen are `考试用时` (exam time) and `等考试模型的时间加起来（都不算写总结）` (time spent waiting
-for the exam model; neither counts the summary).
+for the exam model; neither counts the summary or the feedback).
 
 ## Reading a report
 
@@ -143,10 +149,15 @@ Below it:
   were wrong, or one of the three more was.
 - `## 和在用的比` (or `## 和 <run> 比` under `--against`), where there is something to compare with — the
   comparison, in lists: `变好的`, `变差的`, `新做错的`, `新做对的`, `有波动的`, `两次都错的`.
-- `## 做错的题` — the cases that came out wrong, with each item's reason.
+- `## 做错的题` — the cases that came out wrong, with each item's reason. After the table, where a model was asked,
+  `### 反馈归纳` (feedback put together by problem) or `### 反馈` (feedback case by case, where one case or the
+  answers could not be put together): each line has the cause (`提示词`, `模型`, `题目` or `说不准`), how many cases and wrong
+  runs, what to change and the cases' names. It is a guess (`这是推测，改完要重考`), asked only about ordinary cases
+  (at most 10, those with the most wrong runs first) and never about a held-out one. `没写成的：n 道` counts those that
+  could not be written, by `没答成` (failed), `到了上限` (limit) and `被打断` (stopped). It decides nothing.
 - Two times: `这次一共用了` (the whole run) and `等模型的时间加起来` (time spent waiting for the model). Both
   measure the exam and leave the summary out.
-- `花费` (cost): the exam and the summary together where both are priced, as in *On the screen*.
+- `花费` (cost): the exam, the summary and the feedback together where all are priced, as in *On the screen*.
 - `生产代码又问了一次的：N 遍，其中第二次答对了 M 遍` — how often production asked again.
 
 The comparison uses the first three runs of the cases both results have.
@@ -177,6 +188,7 @@ A **part run** is not saved to the repository: its `result.json` and `report.md`
 
 The model calls of a run are kept under `LINGTAI_HOME` too. In saved text a path under `LINGTAI_HOME` is written
 `$LINGTAI_HOME`.
-The record of each call is `call-<n>.json` (a run's questions) or `summary-<n>.json` (the summary's). Each holds
+The record of each call is `call-<n>.json` (a run's questions) `summary-<n>.json` (the summary's), `feedback-<k>-<n>.json` (the feedback on the k-th case asked, its n-th try) or
+`feedback-groups-<n>.json` (putting the feedback together). Each holds
 `answer`, `failure`, `costUsd` and `unpriced`, and `usage` where the runtime reported it; `call-<n>.json` also holds
 `callId`. Where `usage` is missing, it was not recorded, which is not zero.

@@ -6,6 +6,7 @@
   "exports": {
     "./adopt": "./adopt.ts",
     "./define": "./define.ts",
+    "./feedback": "./feedback.ts",
     "./summary": "./summary.ts"
   },
   "scripts": {

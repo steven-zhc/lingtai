@@ -10,6 +10,8 @@ import { Clock, Effect } from 'effect'
 export const CAP_USD = 5
 /** Kept back from a full run's exam for its summary: two attempts at the most a call may cost (#2016). */
 export const SUMMARY_ASIDE_USD = 1
+/** Kept back from every run's exam for the feedback on its wrong cases (#2037). */
+export const FEEDBACK_ASIDE_USD = 0.5
 /** What one call may cost at the most (`limits.usd` of `runtimeModel`): kept back for each call that is out. */
 export const RESERVE_USD = 0.5
 /** What a call with no price, or one cut short, counts as. */
@@ -41,14 +43,17 @@ export interface Ledger {
   halt: Halt | null
   /** What the exam may spend: `CAP_USD`, less what a full run keeps back for its summary. */
   capUsd: number
+  /** What the money below `CAP_USD` is kept for: the summary and the feedback, or the feedback alone. */
+  keptFor: 'summary-and-feedback' | 'feedback'
 }
-export const newLedger = (capUsd: number = CAP_USD): Ledger => ({
+export const newLedger = (capUsd: number = CAP_USD, keptFor: Ledger['keptFor'] = 'feedback'): Ledger => ({
   priced: 0,
   unpriced: 0,
   ms: 0,
   asking: 0,
   halt: null,
   capUsd,
+  keptFor,
 })
 export const totalOf = (l: Ledger): number => l.priced + l.unpriced * UNPRICED_USD
 /** The first stop stays: a later one is a consequence of it. */
@@ -129,7 +134,7 @@ export function recorded(inner: Model, o: RecordedOptions): { model: Model; stat
       if (ledger.halt === null && totalOf(ledger) + (ledger.asking + 1) * RESERVE_USD > ledger.capUsd) {
         stop(ledger, {
           by: 'cap',
-          why: `已经花了 $${totalOf(ledger).toFixed(2)}，还有 ${ledger.asking} 个调用没回来，再问一次可能超过 $${ledger.capUsd}${ledger.capUsd < CAP_USD ? `（$${CAP_USD - ledger.capUsd} 留给了最后的总结）` : ''}`,
+          why: `已经花了 $${totalOf(ledger).toFixed(2)}，还有 ${ledger.asking} 个调用没回来，再问一次可能超过 $${ledger.capUsd}${ledger.capUsd < CAP_USD ? (ledger.keptFor === 'feedback' ? `（$${FEEDBACK_ASIDE_USD} 留给了最后的反馈）` : `（$${SUMMARY_ASIDE_USD} 留给了最后的总结，$${FEEDBACK_ASIDE_USD} 留给了反馈）`) : ''}`,
           caseName: null,
           kind: null,
         })

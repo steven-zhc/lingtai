@@ -37,6 +37,12 @@ There is no model grader yet. When the first is written (0133 §6): the reason c
 both are required; each score has a meaning with an example; one item at a time; and a person's own scores
 are written first, to compare against.
 
+## Every answer a model gives
+
+The fields come in one order, in the answer form and in the prompt: `reason`, then `feedback` where there is
+one, then the conclusion, all required (0133 §6). This holds for a grader's answer, the summary's and the
+feedback's, and a new answer form follows it.
+
 ## Version
 
 `version` in `define.ts`: *one more whenever what it grades, or how, changes: two versions are not compared.*
