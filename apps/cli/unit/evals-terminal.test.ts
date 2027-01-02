@@ -23,6 +23,7 @@ const facts = (over: Partial<Facts> = {}): Facts => ({
   runsPerCase: 3,
   capUsd: 5,
   asideUsd: 1,
+  feedbackUsd: 0.5,
   summaryModel: 'claude-sonnet-5-6',
   was: { tag: 'none' },
   ...over,
@@ -41,7 +42,7 @@ describe('the block before a paid run', () => {
       '- 评分：code 第 1 版',
       '- 提交：c0d11b190，没有没提交的改动',
       '- 题：24 道，其中留到最后的 8 道；每道考 3 遍，只错一遍的再考 3 遍；同时考 4 道',
-      '- 上限：$5，其中 $1 留给总结（claude-sonnet-5-6）',
+      '- 上限：$5，其中 $1 留给总结（claude-sonnet-5-6），$0.5 留给反馈',
       '- 在用的：2027-01-01-1634（claude-haiku-5-5）',
     ])
     expect(lines.some((l) => l.startsWith('# '))).toBe(false)
@@ -51,7 +52,7 @@ describe('the block before a paid run', () => {
     const lines = before(facts({ target: 'layout/align', full: false, cases: 3, heldOut: 0 }))
     expect(lines[0]).toBe('layout/align：一部分的题，2027-01-05-0930')
     expect(lines[5]).toBe('- 题：3 道；每道考 3 遍，只错一遍的再考 3 遍；同时考 4 道')
-    expect(lines[6]).toBe('- 上限：$5，不做总结')
+    expect(lines[6]).toBe('- 上限：$5，其中 $0.5 留给反馈，不做总结')
   })
 
   it('says --model beside the one production uses', () => {
@@ -142,7 +143,7 @@ describe('the result after a run (#2026)', () => {
     expect(text).toContain('Looks fine.')
     expect(text).toContain('- 题：对 1 / 共 2 道，1 道没考完；遍数：对 2 / 共 2 遍')
     expect(text).toContain('- 留到最后的题：考完 1 道，做错 1 道')
-    expect(text).toContain('考试用时：60.1 秒；等考试模型的时间加起来：179.5 秒（都不算写总结）')
+    expect(text).toContain('考试用时：60.1 秒；等考试模型的时间加起来：179.5 秒（都不算写总结和写反馈）')
     expect(text).toContain('- 要采用：pnpm evals layout --adopt 2027-01-05-0930')
     expect(text).not.toMatch(/zz-held|hidden-too/i)
   })

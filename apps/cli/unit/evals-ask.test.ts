@@ -6,7 +6,16 @@ import type { Model, ModelAnswer } from '@lingtai/verify'
 import { Deferred, Effect, Fiber } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { CAP_USD, RESERVE_USD, STOPPED, SUMMARY_ASIDE_USD, newLedger, recorded, totalOf } from '../src/evals/ask.ts'
+import {
+  CAP_USD,
+  FEEDBACK_ASIDE_USD,
+  RESERVE_USD,
+  STOPPED,
+  SUMMARY_ASIDE_USD,
+  newLedger,
+  recorded,
+  totalOf,
+} from '../src/evals/ask.ts'
 
 const ok = (answer: unknown = 'yes', costUsd: number | null = 0.01): ModelAnswer => ({ answer, costUsd, failure: null })
 const bad = (failure: string, costUsd: number | null = 0.01): ModelAnswer => ({ answer: null, costUsd, failure })
@@ -351,13 +360,15 @@ describe('a call cut short has its record, and a stop is published before any re
 describe('a full run keeps $1 of the cap for its summary (#2016)', () => {
   it('stops the exam $1 sooner than a part would', async () => {
     const full = rig([ok('yes', 0.01)])
-    full.ledger.capUsd = CAP_USD - SUMMARY_ASIDE_USD
+    full.ledger.capUsd = CAP_USD - SUMMARY_ASIDE_USD - FEEDBACK_ASIDE_USD
+    full.ledger.keptFor = 'summary-and-feedback'
     full.ledger.priced = 3.6
     expect(await full.ask()).toMatchObject({ failure: 'stopped' })
     expect(full.ledger.halt?.by).toBe('cap')
-    expect(full.ledger.halt?.why).toContain('$4')
-    expect(full.ledger.halt?.why).toContain('留给了最后的总结')
+    expect(full.ledger.halt?.why).toContain('$3.5')
+    expect(full.ledger.halt?.why).toContain('$1 留给了最后的总结，$0.5 留给了反馈')
     const part = rig([ok('yes', 0.01)])
+    part.ledger.capUsd = CAP_USD - FEEDBACK_ASIDE_USD
     part.ledger.priced = 3.6
     expect(await part.ask()).toMatchObject({ answer: 'yes', failure: null })
   })
@@ -366,5 +377,15 @@ describe('a full run keeps $1 of the cap for its summary (#2016)', () => {
     expect(newLedger().capUsd).toBe(5)
     expect(newLedger(CAP_USD - SUMMARY_ASIDE_USD).capUsd).toBe(4)
     expect(SUMMARY_ASIDE_USD).toBe(1)
+  })
+
+  it('keeps $0.50 for the feedback of a part too, and says what the money is for (#2037)', async () => {
+    const part = rig([ok('yes', 0.01)])
+    part.ledger.capUsd = CAP_USD - FEEDBACK_ASIDE_USD
+    part.ledger.priced = 4.2
+    expect(await part.ask()).toMatchObject({ failure: 'stopped' })
+    expect(part.ledger.halt?.why).toContain('$0.5 留给了最后的反馈')
+    expect(part.ledger.halt?.why).not.toContain('总结')
+    expect(FEEDBACK_ASIDE_USD).toBe(0.5)
   })
 })

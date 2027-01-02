@@ -8,6 +8,7 @@ import type { CaseRecord, Earlier, RunResult } from './store.ts'
 
 export const ADVICE_WORD = { adopt: '建议采用', keep: '不建议采用', unknown: '没法判断' } as const
 const sum = (ns: readonly number[]) => ns.reduce((a, b) => a + b, 0)
+const flat = (t: string) => t.replace(/\s+/gu, ' ').trim()
 const unique = (xs: readonly string[]) => [...new Set(xs)]
 export const usd = (n: number) => `$${n.toFixed(4)}`
 export const secs = (n: number) => `${n.toFixed(1)} 秒`
@@ -35,10 +36,20 @@ export function costText(r: RunResult): string {
   const partial = r.cost.unpricedCalls > 0
   const tail = `；没有价格的调用 ${r.cost.unpricedCalls} 个（各按 $0.10 算进上限，不在这个数里）`
   const advice = r.advice ?? null
-  if (advice === null || advice.model === null) return `花费：${usd(exam)}${tail}`
+  const feedback = r.feedback ?? null
+  // What was asked after the exam, in the order it was asked: the summary, then the feedback.
+  const asked: { word: string; usd: number | null }[] = [
+    ...(advice !== null && advice.model !== null ? [{ word: '总结', usd: advice.costUsd }] : []),
+    ...(feedback !== null && feedback.model !== null ? [{ word: '反馈', usd: feedback.costUsd }] : []),
+  ]
+  if (asked.length === 0) return `花费：${usd(exam)}${tail}`
   const examWord = partial ? '考试已知的' : '考试'
-  if (advice.costUsd === null) return `花费：${examWord} ${usd(exam)}，总结的价格不知道${tail}`
-  return `花费：${partial ? '已知的' : ''}一共 ${usd(exam + advice.costUsd)}（${examWord} ${usd(exam)}，总结 ${usd(advice.costUsd)}）${tail}`
+  if (asked.some((a) => a.usd === null)) {
+    const parts = asked.map((a) => (a.usd === null ? `${a.word}的价格不知道` : `${a.word} ${usd(a.usd)}`))
+    return `花费：${examWord} ${usd(exam)}，${parts.join('，')}${tail}`
+  }
+  const total = exam + sum(asked.map((a) => a.usd!))
+  return `花费：${partial ? '已知的' : ''}一共 ${usd(total)}（${examWord} ${usd(exam)}，${asked.map((a) => `${a.word} ${usd(a.usd!)}`).join('，')}）${tail}`
 }
 
 /** `layout/align` where every case is of one scenario, else the eval. */
@@ -84,6 +95,44 @@ const wrongOf = (c: CaseRecord): string =>
         return failed.length > 0 ? failed : ['第一次提问没有得到回答']
       }),
   ).join('；')
+
+export const CAUSE_WORD = { prompt: '提示词', model: '模型', case: '题目', unsure: '说不准' } as const
+const WHY_WORD = { failed: '没答成', limit: '到了上限', stopped: '被打断' } as const
+export const FEEDBACK_GUESS = '这是推测，改完要重考。'
+
+/**
+ * `### 反馈归纳` or `### 反馈` (#2037): the model's guesses, put together by problem where they could be. Only the
+ * ordinary cases are named: a held-out case is never asked, and a name that is one is left out all the same.
+ */
+export function feedbackLines(r: RunResult): string[] {
+  const f = r.feedback ?? null
+  if (f === null) return []
+  const byName = new Map(r.cases.filter((c) => !c.heldOut).map((c) => [c.name, c]))
+  const wrongRuns = (n: string) => byName.get(n)?.runs.filter((x) => !x.right).length ?? 0
+  const line = (k: number, g: { cause: keyof typeof CAUSE_WORD; feedback: string; cases: readonly string[] }) => {
+    const names = g.cases.filter((n) => byName.has(n))
+    return `${k}. ${CAUSE_WORD[g.cause]} · ${names.length} 道题，错 ${names.reduce((a, n) => a + wrongRuns(n), 0)} 遍：${flat(g.feedback)}。题：${names.map((n) => `\`${n}\``).join('、')}`
+  }
+  const single = r.cases.flatMap((c) =>
+    !c.heldOut && (c.feedback ?? null) !== null ? [{ ...c.feedback!, cases: [c.name] }] : [],
+  )
+  const out: string[] = []
+  if (f.groups !== null) {
+    out.push('### 反馈归纳', '', FEEDBACK_GUESS, '', ...f.groups.map((g, k) => line(k + 1, g)))
+  } else if (single.length > 0) {
+    out.push('### 反馈', '', FEEDBACK_GUESS, '')
+    if (single.length > 1) out.push('没归纳成，逐题列出：', '')
+    out.push(...single.map((g, k) => line(k + 1, g)))
+  } else if (f.missing.length > 0) out.push('### 反馈')
+  if (f.missing.length > 0) {
+    const by = (['failed', 'limit', 'stopped'] as const)
+      .map((w) => [w, f.missing.filter((m) => m.why === w).length] as const)
+      .filter(([, n]) => n > 0)
+      .map(([w, n]) => `${WHY_WORD[w]} ${n} 道`)
+    out.push('', `没写成的：${f.missing.length} 道，${by.join('，')}`)
+  }
+  return out
+}
 
 /** What a full report knows that the result does not carry: the runs before it, and where its JSON was saved. */
 export interface ReportContext {
@@ -370,6 +419,9 @@ export function reportOf(r: RunResult, ctx: ReportContext = {}): string {
     )
   }
   lines.push('')
+
+  const fbLines = feedbackLines(r)
+  if (fbLines.length > 0) lines.push(...fbLines, '')
 
   lines.push('## 提示词', '')
   if (ctx.was?.tag === 'run' && compared.tag === 'compared') {
