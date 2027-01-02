@@ -37,7 +37,7 @@ Use the report's words, and no others for the same things:
 - held-out cases: 留到最后的题`
 
 const ADVISE = `Then give your advice. "adopt": put this prompt and model to use. "keep": do not.
-Weigh what got better and worse, cost and time. As good and much cheaper is worth adopting. So is a better one at about the same cost. A version with nothing in use to compare with is normally worth adopting, unless it costs or takes too much.`
+Weigh what got better and worse, cost and time. As good and much cheaper is worth adopting. So is a better one at about the same cost. As good, at about the same cost and much faster is worth adopting too; a small difference in time is not a reason, because the network alone can cause it. A version with nothing in use to compare with is normally worth adopting, unless it costs or takes too much.`
 
 const EXPLAIN =
   'Code has already decided: do not adopt, and the report says so. Say what went wrong and what to look at first. Do not advise.'
