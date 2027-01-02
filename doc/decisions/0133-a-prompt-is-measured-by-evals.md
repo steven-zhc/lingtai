@@ -120,6 +120,11 @@ set both `until` and `red` on the attempt seed, of which only one may be set
    against a written `rubric.md`, and 4 passes. It does not count until a person has scored
    about 20 of the same answers and the two have been compared. No eval has a model grader yet.
 
+   **Every answer a model gives has its fields in one order**: `reason`, then `feedback` where
+   there is one, then the conclusion, all required, in the form and in the prompt. This covers
+   the summary's and the feedback's answers as it does a grader's. The unit test above is
+   about graders.
+
    **Every grader has one form, and the runner knows only that.** A `Grader` has a `kind`,
    a version, its items and one function: given a case's input, its expected result and the
    actual one, it returns each item with a reason and a result, or a *fault*: the case or the
@@ -198,6 +203,12 @@ set both `until` and `red` on the attempt seed, of which only one may be set
      model's answers. Of the held-out cases it sees how many were wrong and in which
      items. Where it fails twice, rows 2 to 4 stand and the others become *cannot tell*.
    - It is advice. A person decides, and nothing is changed by itself.
+   - **After a paid run, a model says why each wrong ordinary case went wrong and what to
+     change** (`evals/feedback.ts`, #2037). It is asked after the summary, about a case's first
+     wrong run, at most 10 cases and one call each, and then once more to put the answers
+     together by problem. It sees the prompt that was sent and what code worked out, never a
+     held-out case. It is a guess, marked so in the report, and decides nothing: the grades,
+     the comparison, the advice and the exit code are the same without it.
 
    **`live.json` has to match the code.** A free unit test checks that the run it names
    finished and had the prompt's present hash, and the present model where code names it.
@@ -226,8 +237,11 @@ set both `until` and `red` on the attempt seed, of which only one may be set
    measured is a wrong answer, as it is in production. A grader that fails twice interrupts
    the run.
 
-   **One command stops at $5**, whichever evals it was given, with the summary's cost set
-   aside first. A call with no price counts as $0.10.
+   **One command stops at $5**, whichever evals it was given, with the summary's cost ($1,
+   a full run only) and the feedback's ($0.50, every run) set aside first. A call with no
+   price counts as $0.10. One feedback call is stopped at $0.10, and none is made that could
+   take the feedback over $0.50 or start five minutes after its first; its cost is its own
+   and is not in the exam's.
 
 9. **A run writes one report for people, and the JSON it is made from.** The JSON holds the
    prompt's file, function and hash, its full text for each of the `samples` and the form of
@@ -235,7 +249,7 @@ set both `until` and `red` on the attempt seed, of which only one may be set
    of the prompt sent, and its runs, each with the model's answer, the graded items, cost and
    time; the cases not run and why; how the run ended; the `live.json` it was run beside, what it was
    compared with, and the rules' numbers; the grader's kind and version; the commit, and whether anything was not
-   committed; and the advice. Whatever can be counted from these is not stored. It holds no
+   committed; the advice; and the feedback, on each wrong case and as groups of them. Whatever can be counted from these is not stored. It holds no
    personal path and no session's id. Results are never changed or deleted by the command.
 
    **The report is the only file a person has to read.** It is Markdown in Chinese, made
@@ -244,7 +258,8 @@ set both `until` and `red` on the attempt seed, of which only one may be set
    comparison with the version in use, in cases, runs, scenarios, cost and time; each case
    that got better, got worse, is newly wrong or newly right, wavered or is still wrong,
    and why; and the prompt, as the lines that changed and a full example for each sample.
-   A part has the same report without advice.
+   A part has the same report without advice. The wrong cases' feedback follows their table,
+   put together by problem and marked a guess, and a result from before it has none.
 
    A full run is written to `evals/<eval>/results/`, whatever it advises, and is
    committed by `--adopt` or by a person. A part is written under `LINGTAI_HOME/evals/`, as
