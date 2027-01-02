@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align middle of the edit icon beside the link \"#8\" and the link \"#8\""
+  },
+  "expected": {
+    "result": "fail",
+    "a": "link #41",
+    "b": "link \"#8\""
+  },
+  "why": "the edit icons have no name and every card has one; the icon beside \"#8\" is drawn 6 px lower than it would be, so it is not level with the number",
+  "heldOut": false
+}

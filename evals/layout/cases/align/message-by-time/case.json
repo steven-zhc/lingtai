@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align left of the checkbox of the message from yesterday and the heading \"Inbox\" above the list of messages"
+  },
+  "expected": {
+    "result": "fail",
+    "a": "checkbox #5",
+    "b": "heading \"Inbox\" #2"
+  },
+  "why": "the checkboxes have no name and the senders and subjects are the same; the checkbox starts right of the heading",
+  "heldOut": true
+}

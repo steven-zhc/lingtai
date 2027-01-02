@@ -7,7 +7,9 @@ How to add to an eval. Running one is in [README.md](README.md).
 A case is a folder `cases/<scenario>/<name>/` with `case.json` and what it asks about.
 
 - **One difficulty** per case. Say which in `why`.
-- **Made-up data**, nothing from the network.
+- **Made-up data, or a public page whose licence allows changing and publishing it**, with its source, its
+  changes and its licence in the file. Real tickets, spending and personal details stay out, as do pages of
+  ordinary web sites. A page loads nothing from the network.
 - **An expected result a person settled.** Not what the model answered once.
 - **Held out** (`"heldOut": true`) where it is a question no ordinary case asks.
 

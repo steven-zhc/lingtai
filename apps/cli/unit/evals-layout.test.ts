@@ -1,6 +1,6 @@
 /**
  * The runner of `pnpm evals` (#2011) against the real `evals/` directory, a fake browser and a fake server: the eval is
- * loaded by the loader the command uses, so the entry loading and the twenty cases parsing are witnessed here. What no
+ * loaded by the loader the command uses, so the entry loading and the thirty cases parsing are witnessed here. What no
  * unit can say is whether a label is true as Chromium draws it: `integration/evals-layout.test.ts` does.
  */
 import { fileURLToPath } from 'node:url'
@@ -58,7 +58,7 @@ function synthesized(c: AnyCase): { snapshot: string; rects: Record<string, Rect
   if (step.includes('same space') && step.endsWith('in the window')) {
     if (a !== null) rects[a] = { left: ok ? 540 : 500, top: 0, right: ok ? 740 : 700, bottom: 50 }
   } else if (step.includes('same space')) {
-    if (a !== null) rects[a] = { left: 100, top: 0, right: ok ? 200 : 150, bottom: 50 }
+    if (a !== null) rects[a] = { left: 100, top: 25, right: ok ? 200 : 150, bottom: 75 }
     if (b !== null) rects[b] = { left: 0, top: 0, right: 300, bottom: 100 }
   } else {
     if (a !== null) rects[a] = { left: 100, top: 100, right: 200, bottom: 150 }
@@ -232,23 +232,23 @@ describe('--dry, free, on what is there', () => {
     return { code, ...s }
   }
 
-  it('checks all twenty cases of every eval there is, with no name', async () => {
+  it('checks all thirty cases of every eval there is, with no name', async () => {
     const r = await dry(['--dry'])
-    expect(r.out.filter((l) => l.startsWith('对  '))).toHaveLength(24)
-    // 18 is the fake browser's number: it draws each page from its labels. Only `pnpm evals --dry layout` shows Chromium's.
-    expect(r.out.at(-1)).toBe('对 24 / 共 24 · 18 个不同的问题')
+    expect(r.out.filter((l) => l.startsWith('对  '))).toHaveLength(30)
+    // 24 is the fake browser's number: it draws each page from its labels. Only `pnpm evals --dry layout` shows Chromium's.
+    expect(r.out.at(-1)).toBe('对 30 / 共 30 · 24 个不同的问题')
     expect(r.code).toBe(0)
     expect(r.served).toEqual([`${evalsDir}/layout/cases`])
   })
 
   it('checks one eval, one scenario and one case by their names', async () => {
     const all = await dry(['--dry', 'layout'])
-    expect(all.out.at(-1)).toBe('对 24 / 共 24 · 18 个不同的问题')
+    expect(all.out.at(-1)).toBe('对 30 / 共 30 · 24 个不同的问题')
     const align = await dry(['--dry', 'layout/align'])
-    expect(align.out.filter((l) => l.startsWith('对  align/'))).toHaveLength(19)
-    expect(align.out.at(-1)).toMatch(/^对 19 \/ 共 19 · \d+ 个不同的问题$/)
+    expect(align.out.filter((l) => l.startsWith('对  align/'))).toHaveLength(24)
+    expect(align.out.at(-1)).toMatch(/^对 24 \/ 共 24 · \d+ 个不同的问题$/)
     const space = await dry(['--dry', 'layout/space'])
-    expect(space.out.at(-1)).toMatch(/^对 5 \/ 共 5 · \d+ 个不同的问题$/)
+    expect(space.out.at(-1)).toMatch(/^对 6 \/ 共 6 · \d+ 个不同的问题$/)
     const one = await dry(['--dry', 'layout/align/off-left-2px'])
     expect(one.out).toEqual(['对  align/off-left-2px', '对 1 / 共 1 · 1 个不同的问题'])
     expect(one.code).toBe(0)

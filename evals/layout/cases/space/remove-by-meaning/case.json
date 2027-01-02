@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: same space above and below of the button that removes the project that is 87% complete in the row of that project"
+  },
+  "expected": {
+    "result": "pass",
+    "a": "link \"Delete\" #7",
+    "b": "row #10"
+  },
+  "why": "the page says \"Delete\", and a button \"Remove\" above the table is another thing; the row has the same space above and below it",
+  "heldOut": true
+}

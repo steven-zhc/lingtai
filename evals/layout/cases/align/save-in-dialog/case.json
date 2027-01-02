@@ -1,0 +1,12 @@
+{
+  "input": {
+    "step": "check: align bottom of the button \"Close\" at the bottom of the dialog and the button \"Save changes\" in the dialog"
+  },
+  "expected": {
+    "result": "pass",
+    "a": "button \"Close\" #3",
+    "b": "button \"Save changes\" #2"
+  },
+  "why": "the page has three buttons \"Close\" and two \"Save changes\"; the two at the bottom of the dialog end level",
+  "heldOut": false
+}

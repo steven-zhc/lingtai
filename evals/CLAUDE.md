@@ -38,6 +38,8 @@ Read before you work here:
 - **Leave held-out cases out of prompt work.** Tune on the ordinary cases. A held-out case that led
   to a change of the prompt becomes an ordinary one: set `"heldOut": false`.
 - **Fix the prompt, not the case**, when a model gets a right case wrong.
-- **Made-up data only.** Real board pages hold real tickets and spend. A large `page.html`
-  is the output of [`pages/make.ts`](pages/make.ts), unchanged: for a different one, add a page there.
+- **Made-up data, or a public page whose licence allows changing and publishing it**, with its source, its
+  changes and its licence in the file. Real board pages hold real tickets and spend: they stay out, as do
+  personal details and pages of ordinary web sites. A large made-up `page.html` is the output of
+  [`pages/make.ts`](pages/make.ts), unchanged: for a different one, add a page there.
 - **Import the prompt from production**, never copy its text here.

@@ -99,8 +99,11 @@ set both `until` and `red` on the attempt seed, of which only one may be set
 5. **A case is a folder.** Its `case.json` has `input`, which is all the model sees with
    the page; `expected`, which only the grader sees; `why`, for people; and `heldOut`. It
    may have `from`, the place a page was modelled on. A person settles the expected
-   result. A case tests one difficulty, uses made-up data and loads nothing from the
-   network. About a third of an eval's cases are held out (0134 §7).
+   result. A case tests one difficulty and loads nothing from the network. Its data is made
+   up, or it is a public page whose licence allows changing and publishing it, with its
+   source, its changes and its licence in the file. Real tickets, spending and personal
+   details stay out, as do pages of ordinary web sites. About a third of an eval's cases
+   are held out (0134 §7).
 
    `pnpm evals --dry` gives each case its right answer and grades it, and asks no model.
    Every case has to come out right. Otherwise the case is wrong. Cases that send the model

@@ -1,5 +1,5 @@
 /**
- * The twenty-four layout cases in `evals/layout/cases` hold to the form (#1997): each `case.json` reads through
+ * The thirty layout cases in `evals/layout/cases` hold to the form (#1997): each `case.json` reads through
  * `readCases` (so its step goes through `parseStep`), the counts hold, and every page is self-contained.
  * What no unit can say is whether a label is true as Chromium draws it: `--dry` in
  * `integration/evals-layout.test.ts` does, and the operator runs it before the first paid run.
@@ -29,7 +29,7 @@ const { cases: read, refused } = await Effect.runPromise(readCases(layout.ev, di
 const cases = read.map((c) => ({ ...c, expected: c.expected as Expected, step: (c.input as { step: string }).step }))
 const page = (name: string): string => readFileSync(`${dir}/${name}/page.html`, 'utf8')
 
-/** The sha-256 of each page: a page is the case, so a byte changed is a case changed. Three pages are the ones #2012 wrote; the rest are as they were before the move. */
+/** The sha-256 of each page: a page is the case, so a byte changed is a case changed. Three pages are the ones #2012 wrote, six are AdminLTE's four (#2038); the rest are as they were before the move. */
 const PAGE_SHA256: Record<string, string> = {
   'align/align-centre': '7265c8cb367c25efffdb8b5d497804a00c6655d3c7202d0ca15addbde9b2f078',
   'align/align-right': '1762633d8623b9ea5dfe2440c0fcd4ea32d63ad4d53c882d2b59e14b66980165',
@@ -55,6 +55,12 @@ const PAGE_SHA256: Record<string, string> = {
   'space/space-equal-in-container': 'e91b86430f09121432d752ed802f5b3c08574e739787d45bd2efd5dd592cfecc',
   'space/space-equal-in-window': 'bb31cd204366b851c6b29964c125c863d068e2a6832fe8e263e176e4a3882cd8',
   'space/space-in-window': 'cf1fe4e9c938a89ccabe9c2db0b51ddf2e15ef89980779855419212d287c0c84',
+  'align/row-by-progress': '88f83a39df706996b8a869f7fcb844f759f7393fe5f9c512d3679f7a8d6f5de0',
+  'align/card-in-column': 'dd912cfa0801c6dff93171ebd130b66779a58762789e7d83be8fc9cefebd92bb',
+  'align/icon-beside-number': 'dd912cfa0801c6dff93171ebd130b66779a58762789e7d83be8fc9cefebd92bb',
+  'align/save-in-dialog': 'e7cb80b0e811939f8e57d53e8ec1eae515f77c246d94bcc529a491a6d5fffd82',
+  'align/message-by-time': '2401f0f3013d0bb8448a041c915745f8f7a0e27e3809364b19f4a3a89298e201',
+  'space/remove-by-meaning': '88f83a39df706996b8a869f7fcb844f759f7393fe5f9c512d3679f7a8d6f5de0',
 }
 
 /** The case form has no field for "hidden", so the pages whose element is hidden are listed here. */
@@ -119,7 +125,7 @@ const INVENTED: Record<string, readonly string[]> = {
 /** A page copied from a component is that component among much else: a short page is a sketch. */
 const MIN_COPIED_PAGE = 2000
 
-/** The twenty-four cases: the four #2019 wrote on two large pages (two pages, each in two folders), then seventeen as they were in `cases/<name>/case.json` before they moved into `align/` and `space/` (#2011), and the three held out that #2012 wrote. */
+/** The thirty cases: the four #2019 wrote on two large pages (two pages, each in two folders), then seventeen as they were in `cases/<name>/case.json` before they moved into `align/` and `space/` (#2011), the three held out that #2012 wrote, and last the six on four large public pages (#2038). */
 const TABLE: readonly (readonly [string, string, 'pass' | 'fail', boolean, string])[] = [
   [
     'align/row-by-title-and-member',
@@ -289,17 +295,59 @@ const TABLE: readonly (readonly [string, string, 'pass' | 'fail', boolean, strin
     false,
     'the heading has 4 px more space on its left than on its right',
   ],
+  [
+    'align/row-by-progress',
+    'check: align middle of the link "Edit" in the row that is 12% complete and the link "Delete" in the row that is 12% complete',
+    'pass',
+    false,
+    'all nine rows have one project name, so only the progress says which row; its Edit and Delete are level',
+  ],
+  [
+    'align/card-in-column',
+    'check: align top of the heading "Update Readme" in the column "In Progress" and the heading "Create first milestone"',
+    'pass',
+    false,
+    'three columns have a card "Update Readme"; the one in In Progress starts level with "Create first milestone"',
+  ],
+  [
+    'align/icon-beside-number',
+    'check: align middle of the edit icon beside the link "#8" and the link "#8"',
+    'fail',
+    false,
+    'the edit icons have no name and every card has one; the icon beside "#8" is drawn 6 px lower than it would be, so it is not level with the number',
+  ],
+  [
+    'align/save-in-dialog',
+    'check: align bottom of the button "Close" at the bottom of the dialog and the button "Save changes" in the dialog',
+    'pass',
+    false,
+    'the page has three buttons "Close" and two "Save changes"; the two at the bottom of the dialog end level',
+  ],
+  [
+    'align/message-by-time',
+    'check: align left of the checkbox of the message from yesterday and the heading "Inbox" above the list of messages',
+    'fail',
+    true,
+    'the checkboxes have no name and the senders and subjects are the same; the checkbox starts right of the heading',
+  ],
+  [
+    'space/remove-by-meaning',
+    'check: same space above and below of the button that removes the project that is 87% complete in the row of that project',
+    'pass',
+    true,
+    'the page says "Delete", and a button "Remove" above the table is another thing; the row has the same space above and below it',
+  ],
 ]
 
 describe('evals/layout/cases', () => {
-  it('reads twenty-four cases and refuses none', () => {
+  it('reads thirty cases and refuses none', () => {
     expect(refused).toEqual([])
-    expect(cases).toHaveLength(24)
+    expect(cases).toHaveLength(30)
   })
 
-  it('has nineteen under align/ and five under space/', () => {
-    expect(cases.filter((c) => c.scenario === 'align')).toHaveLength(19)
-    expect(cases.filter((c) => c.scenario === 'space')).toHaveLength(5)
+  it('has twenty-four under align/ and six under space/', () => {
+    expect(cases.filter((c) => c.scenario === 'align')).toHaveLength(24)
+    expect(cases.filter((c) => c.scenario === 'space')).toHaveLength(6)
   })
 
   it('keeps each case: its step, expected result, why, heldOut and page', () => {
@@ -312,9 +360,9 @@ describe('evals/layout/cases', () => {
     expect(Object.keys(PAGE_SHA256).sort()).toEqual(TABLE.map((r) => r[0]).sort())
   })
 
-  it('has twelve faulty pages and eight held out', () => {
-    expect(cases.filter((c) => c.expected.result === 'fail')).toHaveLength(12)
-    expect(cases.filter((c) => c.heldOut)).toHaveLength(8)
+  it('has fourteen faulty pages and ten held out', () => {
+    expect(cases.filter((c) => c.expected.result === 'fail')).toHaveLength(14)
+    expect(cases.filter((c) => c.heldOut)).toHaveLength(10)
   })
 
   it('has at least four built from a board component', () => {
