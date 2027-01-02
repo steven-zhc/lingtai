@@ -33,7 +33,6 @@ import {
   needsHistory,
 } from '@lingtai/evals/adopt'
 import { type Call, type Eval, Fault, type Grader, type Item } from '@lingtai/evals/define'
-import { type CaseFeedback } from '@lingtai/evals/feedback'
 import { SUMMARY_MODEL, factsOf, readSummary, summaryAsk } from '@lingtai/evals/summary'
 import { type Browser, type Model, type ModelAnswer } from '@lingtai/verify'
 import { chromiumInstalled, chromiumRefusal, launchBrowser, loadPlaywright } from '@lingtai/verify/playwright'

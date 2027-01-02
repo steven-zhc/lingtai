@@ -240,3 +240,93 @@ describe('the result after a run (#2026)', () => {
     })
   })
 })
+
+describe('the line on the feedback (#2037)', () => {
+  const wrongCase = (name: string, fed: boolean): CaseRecord =>
+    ({
+      name,
+      heldOut: false,
+      right: false,
+      runs: [{ right: false, items: [], costUsd: 0.01, seconds: 1 }],
+      ...(fed ? { feedback: { reason: 'r', feedback: 'SECRET-TEXT', cause: 'prompt' } } : {}),
+    }) as unknown as CaseRecord
+  const withFeedback = (cases: CaseRecord[], feedback: RunResult['feedback']): RunResult =>
+    ({
+      run: '2027-01-05-0930',
+      eval: 'layout',
+      kind: 'part',
+      model: 'claude-a-1',
+      productionModel: 'claude-a-1',
+      cases,
+      notRun: [],
+      ended: 'finished',
+      stoppedBy: null,
+      live: null,
+      advice: null,
+      seconds: 1,
+      cost: { pricedUsd: 0.05, unpricedCalls: 0, waitedSeconds: 1 },
+      feedback,
+    }) as unknown as RunResult
+  const lines = (r: RunResult) => after(r, { compared: { tag: 'none' }, json: null, scrub: (t) => t })
+  const f = (over: Partial<NonNullable<RunResult['feedback']>>) => ({
+    groups: null,
+    missing: [],
+    model: 'm',
+    costUsd: 0.01,
+    ...over,
+  })
+  const group = { reason: 'r', feedback: 'SECRET-TEXT', cause: 'prompt' as const, cases: ['a'] }
+
+  it('says how many were put together into how many problems', () => {
+    const r = withFeedback(
+      [wrongCase('a', true), wrongCase('b', true), wrongCase('c', true)],
+      f({ groups: [group, group] }),
+    )
+    expect(lines(r)).toContain('- 反馈：3 道错题归纳成 2 个问题，见报告')
+  })
+
+  it('says how many have feedback where one, or where they were not put together', () => {
+    expect(lines(withFeedback([wrongCase('a', true)], f({})))).toContain('- 反馈：1 道错题写了反馈，见报告')
+    expect(lines(withFeedback([wrongCase('a', true), wrongCase('b', true)], f({})))).toContain(
+      '- 反馈：2 道错题写了反馈，见报告',
+    )
+  })
+
+  it('adds how many are missing', () => {
+    const r = withFeedback([wrongCase('a', true), wrongCase('b', false)], f({ missing: [{ case: 'b', why: 'limit' }] }))
+    expect(lines(r)).toContain('- 反馈：1 道错题写了反馈，见报告；另有 1 道没写成')
+    const g = withFeedback(
+      [wrongCase('a', true), wrongCase('b', true), wrongCase('c', false)],
+      f({ groups: [group], missing: [{ case: 'c', why: 'failed' }] }),
+    )
+    expect(lines(g)).toContain('- 反馈：2 道错题归纳成 1 个问题，见报告；另有 1 道没写成')
+  })
+
+  it('says all are missing, and has no line where there is no feedback', () => {
+    const r = withFeedback(
+      [wrongCase('a', false), wrongCase('b', false)],
+      f({
+        missing: [
+          { case: 'a', why: 'failed' },
+          { case: 'b', why: 'stopped' },
+        ],
+      }),
+    )
+    expect(lines(r)).toContain('- 反馈：2 道错题都没写成，见报告')
+    expect(lines(withFeedback([wrongCase('a', false)], null)).filter((x) => x.startsWith('- 反馈'))).toEqual([])
+    const older = withFeedback([wrongCase('a', false)], null)
+    delete (older as Partial<RunResult>).feedback
+    expect(lines(older).filter((x) => x.startsWith('- 反馈'))).toEqual([])
+  })
+
+  it('never prints what the model wrote', () => {
+    const r = withFeedback([wrongCase('a', true)], f({ groups: [group] }))
+    expect(lines(r).join('\n')).not.toContain('SECRET-TEXT')
+  })
+
+  it('is placed after the comparison and before the cost', () => {
+    const l = lines(withFeedback([wrongCase('a', true)], f({})))
+    const at = l.findIndex((x) => x.startsWith('- 反馈'))
+    expect(l[at + 1]).toMatch(/^- 花费/)
+  })
+})
