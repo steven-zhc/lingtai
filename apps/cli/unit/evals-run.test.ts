@@ -1965,6 +1965,25 @@ describe('a paid run says why each wrong case went wrong (#2037)', () => {
     expect(f.costUsd).toBeCloseTo(0.41)
   })
 
+  it('says failed, not limit, for a case whose first call failed and whose retry the money no longer allows', async () => {
+    const four = ['a', 'b', 'c', 'd'].map((n) => caseOf('align', n))
+    const s = setup({
+      cases: four,
+      model: wrongAll,
+      feedback: (n, q) =>
+        q.callId.includes('groups')
+          ? undefined
+          : n === 4
+            ? bad('error: boom', 0.1)
+            : ok({ reason: 'r', feedback: 'f', cause: 'model' }, 0.1),
+    })
+    await main(['layout'], s.d)
+    expect(s.feedbackAsked.map((a) => a.callId.slice(-3)).slice(0, 4)).toEqual(['1-1', '2-1', '3-1', '4-1'])
+    expect(s.files.has(`${RUN}/feedback-4-1.json`)).toBe(true)
+    expect(s.files.has(`${RUN}/feedback-4-2.json`)).toBe(false)
+    expect(resultOf(s.files).feedback?.missing).toEqual([{ case: 'align/d', why: 'failed' }])
+  })
+
   it('makes no new call five minutes after the first', async () => {
     let t = 0
     const s = setup({
@@ -2086,7 +2105,13 @@ describe('a paid run says why each wrong case went wrong (#2037)', () => {
       const s = setup({ cases: three, model: wrongAll, ...o })
       const code = await main(['layout', '--full'], s.d)
       const r = jsonOf(s.files)
-      return { code, right: r.cases.map((c) => c.right), cost: r.cost, advice: r.advice, ended: r.ended }
+      return {
+        code,
+        right: r.cases.map((c) => c.right),
+        cost: { pricedUsd: r.cost.pricedUsd, unpricedCalls: r.cost.unpricedCalls },
+        advice: r.advice,
+        ended: r.ended,
+      }
     }
     const works = await run({})
     expect(await run({ feedback: () => bad('error: x') })).toEqual(works)

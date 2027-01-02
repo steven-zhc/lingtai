@@ -113,7 +113,7 @@ describe an order, because cases are asked in the order of their names.
 
 A line that the write to the repository failed may follow the path.
 
-**The cost** is the exam's price alone on a part run. On a full run where the summary was priced it is
+**The cost** on a part run is the exam's price, with the feedback's where it was written (`考试 $x，反馈 $z`, in all $t). On a full run where the summary was priced it is
 `一共 $t（考试 $x，总结 $y，反馈 $z）` (in all $t: exam $x, summary $y, feedback $z; a part has no summary); where the summary's or
 the feedback's price is not known, there is no total: `考试 $x，总结 $y，反馈的价格不知道`. `已知的` (known) comes first when some calls had no price. The line always
 ends with the count of calls with no price: each counts $0.10 toward the cap and is not in the number. The summary is

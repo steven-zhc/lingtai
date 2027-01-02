@@ -119,7 +119,8 @@ export function feedbackOf(i: FeedbackInput): Effect.Effect<Asked, never, Scope.
         let why: 'stopped' | 'limit' | 'failed' = 'failed'
         for (const n of [1, 2]) {
           if (i.signal.aborted) return { why: 'stopped' as const }
-          if (!allowed(reserve)) return { why: 'limit' as const }
+          // Only a question never asked is `limit`; one that was asked and failed stays `failed`.
+          if (!allowed(reserve)) return n === 1 ? { why: 'limit' as const } : { why }
           const got = yield* ask(q, `${id}-${n}`, file(n))
           // An answer that came back and reads is kept, whatever Ctrl+C did meanwhile.
           const read1 = got.failure === null ? read(got.answer) : null

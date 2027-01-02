@@ -205,8 +205,9 @@ set both `until` and `red` on the attempt seed, of which only one may be set
    - It is advice. A person decides, and nothing is changed by itself.
    - **After a paid run, a model says why each wrong ordinary case went wrong and what to
      change** (`evals/feedback.ts`, #2037). It is asked after the summary, about a case's first
-     wrong run, at most 10 cases and one call each, and then once more to put the answers
-     together by problem. It sees the prompt that was sent and what code worked out, never a
+     wrong run, at most 10 cases and one call each (a second call for a case whose answer failed or
+     could not be read), and then once more to put the answers together by problem (likewise
+     with a retry). It sees the prompt that was sent and what code worked out, never a
      held-out case. It is a guess, marked so in the report, and decides nothing: the grades,
      the comparison, the advice and the exit code are the same without it.
 
